@@ -11,11 +11,26 @@ const CONVERSATION_ID_RE = /^conv_[A-Za-z0-9_-]{4,200}$/;
  * (manage-sdr-thread: { user_id, lead_id, agent_type }) and cannot be written by clients, unlike agent_threads.thread_id,
  * which a signed-in user can set to any value their RLS policy allows. Unknown/unretrievable conversations return null.
  */
+const LOOKUP_TIMEOUT_MS = 5000;
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const CACHE_MAX = 500;
+const metaCache = new Map(); // conversationId -> { meta, at }  (only successful lookups; the stamped metadata never changes)
+
 async function conversationMetadata(conversationId, deps = {}) {
+  const hit = metaCache.get(conversationId);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS && !deps.retrieveConversation) return hit.meta;
   try {
-    const retrieve = deps.retrieveConversation || ((id) => require('./_responses').getClient().conversations.retrieve(id));
+    // Short per-call timeout and no retries: a slow OpenAI must degrade to "not owned" quickly, not hold the request
+    // for the shared client's long default.
+    const retrieve = deps.retrieveConversation
+      || ((id) => require('./_responses').getClient().conversations.retrieve(id, { timeout: LOOKUP_TIMEOUT_MS, maxRetries: 0 }));
     const conv = await retrieve(conversationId);
-    return (conv && conv.metadata) || null;
+    const meta = (conv && conv.metadata) || null;
+    if (meta && !deps.retrieveConversation) {
+      if (metaCache.size >= CACHE_MAX) metaCache.delete(metaCache.keys().next().value);
+      metaCache.set(conversationId, { meta, at: Date.now() });
+    }
+    return meta;
   } catch (_) {
     return null;
   }
@@ -51,4 +66,4 @@ async function conversationBelongsToLead(leadId, conversationId, db = supabase, 
   return !!meta && meta.lead_id === leadId;
 }
 
-module.exports = { conversationBelongsToLead, userOwnsConversation, conversationMetadata, CONVERSATION_ID_RE };
+module.exports = { conversationBelongsToLead, userOwnsConversation, conversationMetadata, CONVERSATION_ID_RE, _metaCache: metaCache };

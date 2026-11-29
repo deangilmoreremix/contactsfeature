@@ -131,6 +131,26 @@ describe('conversationId plumbing', () => {
     expect(await conv.userOwnsConversation('u1', 'conv_victim00001', undefined as any, { retrieveConversation: async () => ({ id: 'x' }) })).toBe(false);
   });
 
+  it('looks the conversation up with a short timeout, no retries, and caches successful lookups', async () => {
+    const { conv } = load();
+    conv._metaCache.clear();
+    const retrieve = vi.fn().mockResolvedValue({ id: REAL, metadata: { user_id: 'u1', lead_id: LEAD } });
+    const rs = require(path.join(fnDir, '_responses.js'));
+    const original = rs.getClient;
+    rs.getClient = () => ({ conversations: { retrieve } });
+    try {
+      expect(await conv.conversationMetadata(REAL)).toEqual({ user_id: 'u1', lead_id: LEAD });
+      expect(await conv.conversationMetadata(REAL)).toEqual({ user_id: 'u1', lead_id: LEAD });
+      expect(retrieve).toHaveBeenCalledTimes(1); // second call served from cache
+      expect(retrieve.mock.calls[0][1]).toMatchObject({ timeout: 5000, maxRetries: 0 });
+      // failures are not cached and fail closed
+      conv._metaCache.clear();
+      retrieve.mockRejectedValueOnce(new Error('timeout'));
+      expect(await conv.conversationMetadata(REAL)).toBeNull();
+      expect(conv._metaCache.size).toBe(0);
+    } finally { rs.getClient = original; }
+  });
+
   it('buildOptions forwards a valid conversationId, drops previousResponseId, rejects junk', () => {
     const { proxy } = load();
     const ok = proxy.buildOptions({ input: 'hi', conversationId: REAL, previousResponseId: 'resp_1' });
