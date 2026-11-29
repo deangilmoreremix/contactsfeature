@@ -7,7 +7,8 @@
  *  - Shared secret:  `X-Webhook-Secret: <secret>`, HTTP Basic auth password (Postmark-style), or `?token=<secret>`
  *                    — all compared in constant time against INBOUND_EMAIL_WEBHOOK_SECRET
  *  - Mailgun:        body.signature { timestamp, token, signature } = hex hmac-sha256(timestamp + token) keyed with
- *                    MAILGUN_WEBHOOK_SECRET (timestamp within 5 minutes)
+ *                    MAILGUN_WEBHOOK_SECRET (timestamp within 5 minutes). A valid signature carries `mailgunToken`; the caller
+ *                    must pass it to claimMailgunToken() so each token is accepted once (replay protection).
  */
 const crypto = require('crypto');
 
@@ -63,10 +64,28 @@ function verifyInboundEmail(event, parsedBody, env = process.env) {
     const { timestamp, token, signature } = parsedBody.signature;
     const age = Math.abs(Date.now() / 1000 - Number(timestamp));
     if (timestamp && token && signature && Number.isFinite(age) && age <= MAX_SKEW_SECONDS
-      && safeEqual(signature, hmacHex(mailgun, `${timestamp}${token}`))) return { ok: true };
+      && safeEqual(signature, hmacHex(mailgun, `${timestamp}${token}`))) return { ok: true, mailgunToken: String(token) };
   }
 
   return { ok: false, status: 401, reason: 'Invalid webhook signature' };
 }
 
-module.exports = { verifyInboundEmail };
+/**
+ * Replay protection for Mailgun signatures: a (timestamp, token) pair is valid for 5 minutes, so without this a captured
+ * request could be re-sent within that window. The token is inserted into `inbound_webhook_tokens` (primary key);
+ * a unique violation (23505) means it was already used. Any other database error fails CLOSED (503) so a missing table
+ * can never silently disable the protection. Old rows are pruned opportunistically (older than 1 day).
+ * `db` is the service-role Supabase client.
+ */
+async function claimMailgunToken(db, token) {
+  const { error } = await db.from('inbound_webhook_tokens').insert({ token });
+  if (error) {
+    if (error.code === '23505') return { ok: false, status: 401, reason: 'Replayed webhook' };
+    return { ok: false, status: 503, reason: 'Replay protection unavailable' };
+  }
+  // Best effort; never blocks or fails the request.
+  try { await db.from('inbound_webhook_tokens').delete().lt('seen_at', new Date(Date.now() - 86400000).toISOString()); } catch (_) { /* ignore */ }
+  return { ok: true };
+}
+
+module.exports = { verifyInboundEmail, claimMailgunToken };
