@@ -35,6 +35,11 @@ beforeAll(async () => {
       user_id uuid, activity_type text, description text, metadata jsonb, user_name text);
     CREATE TABLE custom_field_values (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
       field_id uuid, value jsonb, UNIQUE (contact_id, field_id));
+    -- child tables NOT in the explicit list: discovered through their foreign key to contacts(id)
+    CREATE TABLE tasks (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE, title text);
+    CREATE TABLE notes (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE, body text);
+    CREATE TABLE odd_child (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, owner_contact uuid REFERENCES contacts(id) ON DELETE CASCADE, label text);
+    CREATE TABLE keep_on_delete (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, contact_id uuid REFERENCES contacts(id) ON DELETE SET NULL);
     CREATE TABLE deals (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE, stage text);
   `);
   await db.exec(migration);
@@ -78,6 +83,25 @@ describe('find_contact_duplicates', () => {
     await db.exec(`INSERT INTO contacts (id, name, email, user_id) VALUES ('${id(6)}', 'Zed Unique', 'zed@z.com', '${U}')`);
     const unique = await db.query(`SELECT * FROM find_contact_duplicates(ARRAY['${id(6)}']::uuid[])`);
     expect(unique.rows).toHaveLength(0);
+  });
+});
+
+describe('merge_contacts: child tables found through foreign keys', () => {
+  it('re-points tasks, notes and a differently-named FK column instead of cascading them away', async () => {
+    await seed();
+    await db.exec(`
+      INSERT INTO tasks (contact_id, title) VALUES ('${id(2)}', 'call back'), ('${id(1)}', 'send deck');
+      INSERT INTO notes (contact_id, body) VALUES ('${id(2)}', 'likes demos');
+      INSERT INTO odd_child (owner_contact, label) VALUES ('${id(2)}', 'x');
+      INSERT INTO keep_on_delete (contact_id) VALUES ('${id(2)}');
+    `);
+    const r = await db.query<{ r: any }>(`SELECT merge_contacts('${id(1)}', ARRAY['${id(2)}']::uuid[]) AS r`);
+    expect((await db.query(`SELECT title FROM tasks WHERE contact_id = '${id(1)}' ORDER BY title`)).rows).toEqual([{ title: 'call back' }, { title: 'send deck' }]);
+    expect((await db.query(`SELECT body FROM notes WHERE contact_id = '${id(1)}'`)).rows).toEqual([{ body: 'likes demos' }]);
+    expect((await db.query(`SELECT label FROM odd_child WHERE owner_contact = '${id(1)}'`)).rows).toEqual([{ label: 'x' }]);
+    // ON DELETE SET NULL tables are not touched by discovery
+    expect((await db.query(`SELECT contact_id FROM keep_on_delete`)).rows).toEqual([{ contact_id: null }]);
+    expect(r.rows[0]!.r.repointed).toMatchObject({ tasks: 1, notes: 1, odd_child: 1 });
   });
 });
 

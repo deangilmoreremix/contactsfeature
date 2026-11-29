@@ -266,12 +266,36 @@ BEGIN
   END IF;
 
   -- 1. Re-point related rows (before deleting the losers so ON DELETE CASCADE can't remove them).
-  FOREACH v_tbl IN ARRAY c_child_tables LOOP
+  -- The explicit list keeps the original order; every OTHER table with a single-column foreign key to contacts(id) that
+  -- cascades on delete (tasks, notes, agent_memory, contact_files, unified_messages, ...) is discovered from the catalog,
+  -- so a newly added child table can never be silently deleted by a merge.
+  FOR v_tbl IN
+    SELECT t FROM (
+      SELECT x AS t, 0 AS o FROM unnest(c_child_tables) x
+      UNION
+      SELECT cl.relname::text, 1
+        FROM pg_constraint con
+        JOIN pg_class cl ON cl.oid = con.conrelid AND cl.relkind = 'r'
+        JOIN pg_namespace ns ON ns.oid = cl.relnamespace AND ns.nspname = 'public'
+       WHERE con.contype = 'f' AND con.confrelid = 'public.contacts'::regclass
+         AND con.confdeltype = 'c' AND array_length(con.conkey, 1) = 1
+         AND cl.relname <> 'contacts' AND cl.relname <> ALL (c_child_tables)
+    ) q ORDER BY o, t
+  LOOP
     CONTINUE WHEN to_regclass(format('public.%I', v_tbl)) IS NULL;
-    -- Most child tables reference the contact through `contact_id`; autopilot_state and agent_threads use `lead_id`.
+    -- Most child tables reference the contact through `contact_id`; autopilot_state and agent_threads use `lead_id`;
+    -- anything else is found through its foreign key.
     SELECT column_name INTO v_col FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = v_tbl AND column_name IN ('contact_id', 'lead_id') AND data_type = 'uuid'
      ORDER BY (column_name = 'contact_id') DESC LIMIT 1;
+    IF v_col IS NULL THEN
+      SELECT att.attname::text INTO v_col
+        FROM pg_constraint con
+        JOIN pg_class cl ON cl.oid = con.conrelid
+        JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+       WHERE con.contype = 'f' AND con.confrelid = 'public.contacts'::regclass AND array_length(con.conkey, 1) = 1
+         AND cl.relname = v_tbl AND cl.relnamespace = 'public'::regnamespace LIMIT 1;
+    END IF;
     CONTINUE WHEN v_col IS NULL;
     v_n := 0;
     FOR v_tid IN EXECUTE format('SELECT ctid FROM public.%I WHERE %I = ANY ($1)', v_tbl, v_col) USING p_losers LOOP
