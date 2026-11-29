@@ -219,9 +219,20 @@ const cases: Case[] = [
     name: 'responsesFetch-style function: adaptive-playbook (now withAuth + contact ownership)',
     file: 'adaptive-playbook.js',
     body: { contact: { id: CID, name: 'Ann', company: 'Acme', title: 'CTO' }, currentStage: 'prospect', businessGoals: ['grow'], automationType: 'comprehensive', playbookType: 'comprehensive', aiProvider: 'openai' },
-    text: { strategy: { name: 'S', description: 'd', confidence: 0.8, rationale: 'r' }, phases: [], riskMitigation: [], successIndicators: [], competitivePositioning: { strengths: [], weaknesses: [], differentiation: [], winThemes: [] } },
+    text: { strategy: { name: 'S', description: 'd', confidence: 0.8, rationale: 'r' }, phases: [], riskMitigation: [], successIndicators: [], competitivePositioning: { strengths: [], weaknesses: [], differentiation: [], winThemes: [] },
+      recommendedActions: ['Book a demo'], automationSequence: [{ step: 1, channel: 'email', delayDays: 0, action: 'Intro email' }],
+      triggers: ['Opened twice'], conditions: ['No reply in 3 days'], successMetrics: ['Demo booked'], fallbackActions: ['Switch to LinkedIn'] },
     writes: 1, expectPartialOption: true,
-    extra: (_e, json) => expect(json).toMatchObject({ success: true, provider: 'openai', data: { strategy: { name: 'S' }, currentStage: 'prospect' } }),
+    extra: (_e, json) => {
+      expect(json).toMatchObject({ success: true, saved: true, provider: 'openai', data: { strategy: { name: 'S' }, currentStage: 'prospect',
+        recommendedActions: ['Book a demo'], triggers: ['Opened twice'], conditions: ['No reply in 3 days'], successMetrics: ['Demo booked'], fallbackActions: ['Switch to LinkedIn'],
+        automationSequence: [{ step: 1, channel: 'email', delayDays: 0, action: 'Intro email' }] } });
+      // The saved row carries the generated lists (the old insert targeted columns that did not exist and dropped them).
+      expect(writes.find((w) => w.table === 'adaptive_playbooks')!.row).toMatchObject({
+        contact_id: CID, name: 'S', recommended_actions: ['Book a demo'], triggers: ['Opened twice'], conditions: ['No reply in 3 days'],
+        success_metrics: ['Demo booked'], fallback_actions: ['Switch to LinkedIn'], ai_generated: true,
+      });
+    },
   },
   {
     name: 'run-ae-agent (withAuth + contact ownership, free text)',

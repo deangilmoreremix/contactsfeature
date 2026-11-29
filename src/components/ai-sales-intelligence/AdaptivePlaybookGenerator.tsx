@@ -14,6 +14,7 @@ import { PlaybookHeader } from './PlaybookHeader';
 import { StreamingProgress } from './StreamingProgress';
 import { PlaybookStrategy } from './PlaybookStrategy';
 import { PlaybookPhases } from './PlaybookPhases';
+import { PlaybookAutomation, type PlaybookAutomationData } from './PlaybookAutomation';
 import { PlaybookRisks } from './PlaybookRisks';
 
 interface Deal {
@@ -77,6 +78,7 @@ interface PlaybookStrategy {
     differentiation: string[];
     winThemes: string[];
   };
+  automation?: PlaybookAutomationData;
 }
 
 interface StreamingUpdate {
@@ -260,6 +262,14 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
             weaknesses: [],
             differentiation: ['Advanced analytics', 'Predictive recommendations'],
             winThemes: ['Innovation', 'Results-driven']
+          },
+          automation: {
+            recommendedActions: apiData.recommendedActions || [],
+            automationSequence: apiData.automationSequence || [],
+            triggers: apiData.triggers || [],
+            conditions: apiData.conditions || [],
+            successMetrics: apiData.successMetrics || [],
+            fallbackActions: apiData.fallbackActions || []
           }
         };
 
@@ -394,6 +404,8 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
             successIndicators={playbook.successIndicators}
             competitivePositioning={playbook.competitivePositioning}
           />
+
+          {playbook.automation && <PlaybookAutomation data={playbook.automation} />}
 
           {/* Action Buttons */}
           <div className="flex gap-3">

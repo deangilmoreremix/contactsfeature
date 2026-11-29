@@ -111,23 +111,32 @@ exports.handler = stream(withAuth(async (event, user) => {
         const result = shapeResult(text, currentStage, automationType);
 
         const playbookData = {
+          user_id: user.id,
           contact_id: contact.id,
+          name: (result.strategy && result.strategy.name) || '',
+          description: (result.strategy && result.strategy.description) || null,
           current_stage: currentStage,
           automation_type: automationType,
+          phases: result.phases,
           recommended_actions: result.recommendedActions,
           automation_sequence: result.automationSequence,
           triggers: result.triggers,
           conditions: result.conditions,
+          success_metrics: result.successMetrics,
+          fallback_actions: result.fallbackActions,
+          ai_generated: true,
           ai_provider: aiProvider,
           created_at: new Date().toISOString()
         };
 
-        await supabase
-          .from('adaptive_playbooks')
-          .insert(playbookData);
+        // The generated playbook is still returned when saving fails, but the failure is reported, not swallowed.
+        const { error: saveError } = await supabase.from('adaptive_playbooks').insert(playbookData);
+        if (saveError) console.error('Adaptive playbook save failed:', saveError.message);
 
         return {
           success: true,
+          saved: !saveError,
+          ...(saveError ? { warning: 'The playbook was generated but could not be saved' } : {}),
           data: result,
           provider: aiProvider,
           timestamp: new Date().toISOString()
@@ -164,6 +173,12 @@ const OUTPUT_SCHEMA = S.obj({
   riskMitigation: S.arr(S.obj({ risk: S.str, probability: S.num, impact: S.str, mitigation: S.str })),
   successIndicators: S.arr(S.obj({ metric: S.str, target: S.str, current: S.str, status: S.str })),
   competitivePositioning: S.obj({ strengths: S.strArr, weaknesses: S.strArr, differentiation: S.strArr, winThemes: S.strArr }),
+  recommendedActions: S.strArr,
+  automationSequence: S.arr(S.obj({ step: S.num, channel: S.oneOf('email', 'call', 'linkedin', 'sms', 'task'), delayDays: S.num, action: S.str })),
+  triggers: S.strArr,
+  conditions: S.strArr,
+  successMetrics: S.strArr,
+  fallbackActions: S.strArr,
 });
 
 function buildOptions(contact, currentStage, businessGoals, automationType, playbookType) {
@@ -237,8 +252,15 @@ Generate a detailed sales playbook with the following structure:
     "weaknesses": [],
     "differentiation": ["Differentiation 1", "Differentiation 2"],
     "winThemes": ["Theme 1", "Theme 2"]
-  }
-}`;
+  },
+  "recommendedActions": ["Next best action for this contact"],
+  "automationSequence": [{ "step": 1, "channel": "email|call|linkedin|sms|task", "delayDays": 0, "action": "What to do at this step" }],
+  "triggers": ["Behaviour that should start or advance the sequence, e.g. opened email twice"],
+  "conditions": ["Condition that must hold before a step runs, e.g. no reply in 3 days"],
+  "successMetrics": ["How success of the whole playbook is measured"],
+  "fallbackActions": ["What to do if the contact goes silent or declines"]
+}
+Fill every list with specific, contact-relevant entries (no placeholders).`;
 
   return {
     model: 'default',
