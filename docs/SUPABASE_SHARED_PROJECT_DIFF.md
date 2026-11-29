@@ -21,8 +21,8 @@ Read-only snapshot taken with the Supabase MCP on 2026-11-29 (project `bzxohkrxc
   `adaptive_playbooks`, `messaging_providers`, `agent_memory`, `unified_messages`, ...
 
 ## Rehearsal results (`npx vitest run tests/migration-rehearsal.test.ts`)
-- **Clean new project**: all 66 files apply now. Before this PR's fixes 3 old files failed (they fail on `main` too): `20251207171655_create_tooltip_tables.sql`, `20251212145131_initial_schema.sql`, `20260107220000_gpt_5_2_upgrade.sql`.
-- **Baseline shaped like the shared project** (repo chain installed into `public`): 45 of 66 apply. 16 old files fail on the collisions above, and they cascade into 7 of this PR's files:
+- **Clean new project**: all 67 files apply now. Before this PR's fixes 3 old files failed (they fail on `main` too): `20251207171655_create_tooltip_tables.sql`, `20251212145131_initial_schema.sql`, `20260107220000_gpt_5_2_upgrade.sql`.
+- **Baseline shaped like the shared project** (repo chain installed into `public`): 45 of 67 apply. 16 old files fail on the collisions above, and they cascade into 7 of this PR's files:
   `000500` (contact tasks/notes), `000700` (messaging, needs `emails`), `001000` (calendar), `001100` (sequences, needs `emails`), `001300` (soft delete),
   `001800` (agent memory), `002200` (index queue).
 
@@ -36,7 +36,7 @@ Options (decision needed from the project owner):
 3. Adapt the repo to the shared project's existing tables (largest change; touches app code).
 
 ## Installed (option 2): dedicated `smartcrm` schema, applied 2026-11-29
-Chosen by the project owner. Generated with `node scripts/namespace-sql.cjs smartcrm` (67 files: the 65 repo migrations, `20260401002300_fix_updated_at_triggers.sql`, and a final API-grants file) and applied in 11 batches through the Supabase MCP.
+Chosen by the project owner. Generated with `node scripts/namespace-sql.cjs smartcrm` (68 files: the 65 older repo migrations, `002300` trigger fix, `002400` permissive-policy removal, and a final API-grants file; `002300`/`002400` were applied as separate migrations after the 11 batches) and applied in 11 batches through the Supabase MCP.
 - **Created**: schema `smartcrm` with 74 tables (73 with RLS; the 74th, `agent_metadata_backup_pre_gpt52`, is an internal backup and is not granted to API roles), 258 policies, 167 indexes, 15 functions; `vector` 0.8.0 installed in schema `extensions`; storage buckets `generated-images`, `generated-thumbnails` (public, as in the repo), `contact-attachments`, `contact-documents` (private) with owner-scoped policies on `storage.objects`; `smartcrm.contacts`, `deals`, `unified_messages` added to `supabase_realtime`.
 - **Not touched**: every object in `public` (verified: `public.contacts` still has 0 rows and its single `open_all_contacts` policy), the 230 edge functions, Auth settings, `pgrst.db_schemas`.
 - **Skipped on purpose**: `20251029170000_005_insert_closing_email_templates.sql` is byte-identical to `20251029162020_005_...`; applying both inserts every closing template twice, so the live schema has 13 default templates, not 23.
@@ -50,4 +50,4 @@ Chosen by the project owner. Generated with `node scripts/namespace-sql.cjs smar
 2. **Point the app at it**: set `VITE_SUPABASE_SCHEMA=smartcrm` (Netlify build env) and `SUPABASE_SCHEMA=smartcrm` (Netlify functions env and the edge-function secrets). Default is `public`.
 3. **Auth caveat in this project**: `auth.users` has a trigger `handle_new_user` (belongs to another app) that inserts into `public.users`, whose `clerk_id` is NOT NULL. A plain Supabase Auth email/password signup therefore fails here, and SmartCRM's sign-up uses exactly that. Fix it in that app's trigger (not done: it is not ours) or use a project without it.
 4. **Anonymous sign-ins**: the advisor reports `auth_allow_anonymous_sign_ins` on every `authenticated`-role policy. If anonymous sign-ins are enabled on the project, anonymous users count as `authenticated`; keep them disabled for SmartCRM.
-5. Several policies imported from the older migrations (`emails`, `tasks`, `notes`, `deals`, ... in the first RLS rounds) were later replaced by owner-scoped ones; the final state is what is installed and is covered by the repo's SQL tests, but review the project's own advisors after exposing the schema.
+5. **Found and fixed during the install**: older migrations left `FOR ALL TO authenticated USING (true)` policies on `agent_threads`, `autopilot_state`, `calendar_events`, `outbound_agents`, `playbooks` and the tooltip tables (a policy-name mismatch kept the tightening migration from dropping them), so any signed-in user could read/write every user's rows. Migration `20260401002400` removes them, live and in the repo; `tests/namespaced-install.test.ts` now fails if any non-service-role `USING (true)` policy appears outside read-only reference data. Review the project's own advisors again after exposing the schema.

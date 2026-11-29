@@ -96,3 +96,17 @@ describe('function privileges in the namespaced install', () => {
     expect(await can('service_role', 'smartcrm.contacts_needing_embedding(integer)')).toBe(true);
   }, 120000);
 });
+
+describe('no leftover open policies', () => {
+  it('only global reference data is readable by every signed-in user, and nothing but service_role writes unrestricted', async () => {
+    const db = await makeLiveShapedDb();
+    await replayNamespaced(db);
+    const open = (await db.query<{ tablename: string; cmd: string; roles: string }>(
+      `select tablename, cmd, roles::text roles from pg_policies where schemaname='smartcrm' and (qual='true' or with_check='true') order by 1,2`)).rows;
+    const allowed = new Set(['agent_metadata', 'outbound_agents', 'playbooks', 'tooltip_categories', 'tooltip_configurations']);
+    for (const r of open) {
+      if (r.roles.includes('service_role')) continue;
+      expect({ t: r.tablename, ok: allowed.has(r.tablename) && r.cmd === 'SELECT' }).toEqual({ t: r.tablename, ok: true });
+    }
+  }, 120000);
+});
