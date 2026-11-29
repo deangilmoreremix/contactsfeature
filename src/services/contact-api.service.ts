@@ -826,7 +826,7 @@ class ContactAPIService {
       logger.info('Using Supabase for batch contact creation');
       const { data, error } = await supabase
         .from('contacts')
-        .insert(validatedContacts)
+        .insert(validatedContacts.map((c) => compositeToRow(c)))
         .select();
 
       if (error) {
@@ -834,15 +834,18 @@ class ContactAPIService {
         throw error;
       }
 
+      // Map the snake_case composite columns back to camelCase (same as createContact)
+      const created = (data || []).map((row: Contact) => compositeFromRow(row));
+
       // Cache created contacts
-      (data || []).forEach(contact => {
+      created.forEach(contact => {
         cacheService.setContact(contact.id, contact);
       });
 
       // Invalidate all contact-related cache
       cacheService.invalidateAllContacts();
 
-      return data || [];
+      return created;
     } catch (error) {
       logger.error('Batch contact creation failed', error as Error);
       throw error;

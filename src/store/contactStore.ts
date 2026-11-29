@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { Contact } from '../types';
 import { contactAPI, type ContactFilters } from '../services/contact-api.service';
 import { logger } from '../services/logger.service';
+import { projectImportedContact } from '../lib/import/projectImportedContact';
 
 // DEPRECATED: This store is deprecated in favor of useContactStore hook
 // TODO: Remove this file in v2.0.0 - all components should use useContactStore from hooks/
@@ -422,21 +423,7 @@ export const useContactStore = create<ContactStore>((set, get) => ({
     
     try {
       // Format contacts properly for API
-      const formattedContacts = newContacts.map(contact => ({
-        firstName: contact.firstName || '',
-        lastName: contact.lastName || '',
-        name: contact.name || `${contact.firstName || ''} ${contact.lastName || ''}`.trim(),
-        email: contact.email || '',
-        phone: contact.phone,
-        title: contact.title || '',
-        company: contact.company || '',
-        industry: contact.industry,
-        sources: contact.sources || ['Manual Import'],
-        interestLevel: contact.interestLevel || 'medium',
-        status: contact.status || 'lead',
-        notes: contact.notes,
-        tags: contact.tags
-      }));
+      const formattedContacts = newContacts.map((contact) => projectImportedContact(contact));
       
       const createdContacts = await contactAPI.createContactsBatch(
         formattedContacts as Parameters<typeof contactAPI.createContactsBatch>[0]

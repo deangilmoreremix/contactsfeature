@@ -18,6 +18,7 @@ import { sampleContacts } from './sampleContacts';
 import { softDeleteInState, restoreInState, destroyInState, excludeDeleted } from '../lib/contacts/softDelete';
 import { buildDuplicateContact } from '../lib/contacts/duplicateContact';
 import { handleError, logError, withErrorHandling, ERROR_CODES, ContactError } from '../utils/errorHandling';
+import { projectImportedContact } from '../lib/import/projectImportedContact';
 
 interface ContactState {
   contacts: Contact[];
@@ -392,21 +393,7 @@ export const useContactStore = create<ContactStore>((set, get) => ({
     
     try {
       // Format contacts properly for API
-      const formattedContacts = newContacts.map(contact => ({
-        firstName: contact.firstName || '',
-        lastName: contact.lastName || '',
-        name: contact.name || `${contact.firstName || ''} ${contact.lastName || ''}`.trim(),
-        email: contact.email || '',
-        phone: contact.phone,
-        title: contact.title || '',
-        company: contact.company || '',
-        industry: contact.industry,
-        sources: contact.sources || ['Manual Import'],
-        interestLevel: contact.interestLevel || 'medium',
-        status: contact.status || 'lead',
-        notes: contact.notes,
-        tags: contact.tags
-      }));
+      const formattedContacts = newContacts.map((contact) => projectImportedContact(contact));
       
       // createContactsBatch already stores locally when Supabase is not configured; any error here is a real
       // failure (validation or database) and must reach the user instead of silently importing fake local rows.

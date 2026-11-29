@@ -132,10 +132,18 @@ DROP POLICY IF EXISTS "Public can view contact attachments" ON storage.objects;
 DROP POLICY IF EXISTS "Authenticated users can upload contact attachments" ON storage.objects;
 DROP POLICY IF EXISTS "Users can delete their own attachments" ON storage.objects;
 
+-- Objects uploaded before the owner-prefixed layout live at `<contactId>/<file>`; they stay reachable (read, replace, delete)
+-- through their contact_attachments record when the contact belongs to the caller. New uploads must use `<userId>/...`.
 CREATE POLICY "contact_attachments_select_own" ON storage.objects
   FOR SELECT TO authenticated USING (
     bucket_id = 'contact-attachments'
-    AND (storage.foldername(name))[1] = (select auth.uid())::text
+    AND (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      OR EXISTS (
+        SELECT 1 FROM contact_attachments a JOIN contacts c ON c.id = a.contact_id
+         WHERE a.file_path = storage.objects.name AND c.user_id = (select auth.uid())
+      )
+    )
   );
 CREATE POLICY "contact_attachments_insert_own" ON storage.objects
   FOR INSERT TO authenticated WITH CHECK (
@@ -145,10 +153,22 @@ CREATE POLICY "contact_attachments_insert_own" ON storage.objects
 CREATE POLICY "contact_attachments_update_own" ON storage.objects
   FOR UPDATE TO authenticated USING (
     bucket_id = 'contact-attachments'
-    AND (storage.foldername(name))[1] = (select auth.uid())::text
+    AND (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      OR EXISTS (
+        SELECT 1 FROM contact_attachments a JOIN contacts c ON c.id = a.contact_id
+         WHERE a.file_path = storage.objects.name AND c.user_id = (select auth.uid())
+      )
+    )
   );
 CREATE POLICY "contact_attachments_delete_own" ON storage.objects
   FOR DELETE TO authenticated USING (
     bucket_id = 'contact-attachments'
-    AND (storage.foldername(name))[1] = (select auth.uid())::text
+    AND (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      OR EXISTS (
+        SELECT 1 FROM contact_attachments a JOIN contacts c ON c.id = a.contact_id
+         WHERE a.file_path = storage.objects.name AND c.user_id = (select auth.uid())
+      )
+    )
   );
