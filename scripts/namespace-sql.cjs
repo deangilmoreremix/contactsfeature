@@ -21,6 +21,8 @@ function namespaceSql(sql, schema = 'smartcrm') {
     .replace(/(?<![\w".])public\.(?=[A-Za-z_"%])/g, `${schema}.`)
     // the schema name as a literal: table_schema = 'public', nspname = 'public', schemaname = 'public'
     .replace(/'public'/g, `'${schema}'`)
+    // shared projects keep extensions out of `public`: install pgvector into `extensions` (already on every Supabase search_path)
+    .replace(/(create\s+extension\s+if\s+not\s+exists\s+"?vector"?)(\s*;)/gi, '$1 WITH SCHEMA extensions$2')
     // function search paths keep public (and extensions) AFTER our schema
     .replace(/(search_path\s*(?:=|TO)\s*)public\s*,\s*extensions/gi, `$1${schema}, public, extensions`)
     .replace(/(search_path\s*(?:=|TO)\s*)public(?![\w,])/gi, `$1${schema}, public`);
