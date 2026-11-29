@@ -1,34 +1,19 @@
 /**
  * Netlify Function: semantic contact search with pgvector.
  * POST { query, limit?: 20 } -> { results: [{ contact, score }], embedded: n, pending: n }
- * Embeds missing/stale contacts (content_hash) in small batches per call, scanning ALL of the owner's contacts in pages, so large databases
- * converge over a few searches; `pending` tells the client how many are still not indexed.
+ *
+ * The search path only QUERIES the index: it embeds the query and ranks with `match_contacts`. Indexing happens in the
+ * background (`ai-index-scheduled` starts OpenAI Batch embedding jobs, `ai-batch-poll` stores the vectors), so a search
+ * never scans the owner's contacts. `pending` is how many contacts are not indexed yet (or edited since), from the
+ * `unindexed_contact_count()` RPC. Cold start: when NOTHING is indexed yet, the newest INLINE_BOOTSTRAP contacts are
+ * embedded inline so a brand-new user gets results immediately instead of waiting for the first batch.
  */
 const crypto = require('crypto');
 const { supabase } = require('./_supabaseClient');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const responses = require('./_responses');
 
-const BATCH = 64;
-const PAGE_SIZE = 1000;
-/** Upper bound on contacts scanned per search (20 pages); beyond it the response says `truncated: true`. */
-const MAX_CONTACTS = Number(process.env.SEMANTIC_SEARCH_MAX_ROWS) || 20000; // env override exists so tests can reach the cap cheaply
-
-/**
- * Read every row a query returns, PAGE_SIZE at a time (PostgREST caps one response), up to `cap` rows.
- * `orderBy` must be a unique column of the queried table (contacts: id; contact_embeddings: contact_id, its primary key)
- * so pages are stable and never skip or repeat rows.
- */
-async function fetchAllPages(buildQuery, orderBy, cap = MAX_CONTACTS) {
-  const rows = [];
-  for (let from = 0; from < cap; from += PAGE_SIZE) {
-    const { data, error } = await buildQuery().order(orderBy, { ascending: true }).range(from, Math.min(from + PAGE_SIZE, cap) - 1);
-    if (error) throw new Error(error.message);
-    rows.push(...(data || []));
-    if (!data || data.length < PAGE_SIZE) return { rows, truncated: false };
-  }
-  return { rows, truncated: true };
-}
+const INLINE_BOOTSTRAP = 64;
 
 /** Text used to embed a contact (tolerates both name/firstname schemas). */
 function contactContent(c) {
@@ -54,41 +39,35 @@ exports.handler = withAuth(async (event, user) => {
   if (!process.env.OPENAI_API_KEY) return errorResponse(503, 'Semantic search is unavailable: OPENAI_API_KEY is not configured');
 
   try {
-    // Page through ALL of the owner's contacts (not just the first slice) so every contact can be indexed.
-    const { rows: list, truncated: contactsTruncated } = await fetchAllPages(
-      () => supabase.from('contacts').select('*').eq('user_id', user.id).is('deleted_at', null), 'id');
+    const { getUserClient } = require('./_supabaseClient');
+    // Service client has no auth.uid(); ranking and counting run through the owner-scoped client (RLS).
+    const userClient = getUserClient(event.headers.authorization || event.headers.Authorization);
 
-    const { rows: existing, truncated: embeddingsTruncated } = await fetchAllPages(
-      () => supabase.from('contact_embeddings').select('contact_id, content_hash').eq('user_id', user.id), 'contact_id');
-    const have = new Map(existing.map((r) => [r.contact_id, r.content_hash]));
-
-    const stale = [];
-    for (const c of list) {
-      const content = contactContent(c);
-      if (!content) continue;
-      const h = hash(content);
-      if (have.get(c.id) !== h) stale.push({ id: c.id, content, h });
-    }
-    const todo = stale.slice(0, BATCH);
-    if (todo.length) {
-      const vectors = await responses.embed(todo.map((t) => t.content));
-      const rows = todo.map((t, i) => ({
-        contact_id: t.id, user_id: user.id, embedding: JSON.stringify(vectors[i]), content_hash: t.h, updated_at: new Date().toISOString(),
-      }));
-      const { error: uErr } = await supabase.from('contact_embeddings').upsert(rows, { onConflict: 'contact_id' });
-      if (uErr) throw new Error(uErr.message);
+    let embedded = 0;
+    const { count: indexedCount, error: cErr } = await supabase.from('contact_embeddings').select('contact_id', { count: 'exact', head: true }).eq('user_id', user.id);
+    if (cErr) throw new Error(cErr.message);
+    if (!indexedCount) {
+      const { data: first, error: fErr } = await supabase.from('contacts').select('*').eq('user_id', user.id).is('deleted_at', null).order('updated_at', { ascending: false }).limit(INLINE_BOOTSTRAP);
+      if (fErr) throw new Error(fErr.message);
+      const todo = (first || []).map((c) => ({ id: c.id, content: contactContent(c) })).filter((t) => t.content).map((t) => ({ ...t, h: hash(t.content) }));
+      if (todo.length) {
+        const vectors = await responses.embed(todo.map((t) => t.content));
+        const rows = todo.map((t, i) => ({
+          contact_id: t.id, user_id: user.id, embedding: JSON.stringify(vectors[i]), content_hash: t.h, updated_at: new Date().toISOString(),
+        }));
+        const { error: uErr } = await supabase.from('contact_embeddings').upsert(rows, { onConflict: 'contact_id' });
+        if (uErr) throw new Error(uErr.message);
+        embedded = todo.length;
+      }
     }
 
     const [qVec] = await responses.embed([query]);
-    // Service client has no auth.uid(); rank in SQL via owner-scoped client instead.
-    const { getUserClient } = require('./_supabaseClient');
-    const userClient = getUserClient(event.headers.authorization || event.headers.Authorization);
     const { data: matches, error: mErr } = await userClient.rpc('match_contacts', {
       query_embedding: JSON.stringify(qVec), match_count: limit,
     });
     if (mErr) throw new Error(mErr.message);
 
-    // Load the matched contacts by id (owner-scoped), independent of which contacts were scanned for indexing above.
+    // Load the matched contacts by id (owner-scoped).
     const matchIds = (matches || []).map((m) => m.contact_id);
     const byId = new Map();
     if (matchIds.length) {
@@ -100,10 +79,14 @@ exports.handler = withAuth(async (event, user) => {
       .filter((m) => byId.has(m.contact_id))
       .map((m) => ({ contact: byId.get(m.contact_id), score: m.similarity }));
 
+    // Not-yet-indexed contacts (background indexing catches up); a failed count must not fail the search.
+    const { data: pendingCount } = await userClient.rpc('unindexed_contact_count');
+    const pending = Math.max(Number(pendingCount) || 0, 0);
+
     return {
       statusCode: 200,
       headers: CORS_HEADERS,
-      body: JSON.stringify({ results, embedded: todo.length, pending: Math.max(stale.length - todo.length, 0), ...(contactsTruncated || embeddingsTruncated ? { truncated: true } : {}) }),
+      body: JSON.stringify({ results, embedded, pending }),
     };
   } catch (e) {
     return errorResponse(500, `Semantic search failed: ${e.message}`);

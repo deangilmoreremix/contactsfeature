@@ -155,4 +155,22 @@ async function applyResults(kind, results, ctx) {
   return { applied, failed, fills };
 }
 
-module.exports = { MAX_CONTACTS_PER_BATCH, ENRICH_SCHEMA, buildRequests, enrichmentFills, applyResults, embedText, contactClue };
+/**
+ * Build + submit one OpenAI Batch for `contacts` and record it in `ai_batches`.
+ * Returns { row, skipped } where row is null when none of the contacts has enough data (nothing submitted).
+ * Shared by the user-triggered `ai-batch-submit` and the scheduled `ai-index-scheduled`.
+ */
+async function startBatch({ supabase, userId, kind, contacts }) {
+  const { endpoint, requests, skipped } = buildRequests(kind, contacts, userId);
+  if (!requests.length) return { row: null, skipped };
+  const batch = await responses.createBatch(endpoint, requests.map(({ customId, body }) => ({ customId, body })), { metadata: { user_id: userId, kind } });
+  const row = {
+    user_id: userId, kind, openai_batch_id: batch.id, input_file_id: batch.inputFileId,
+    status: batch.status, total: requests.length, contact_ids: requests.map((r) => r.contactId || r.customId),
+  };
+  const { data: saved, error } = await supabase.from('ai_batches').insert(row).select('id,kind,status,total,completed,failed,created_at').maybeSingle();
+  if (error) throw new Error(error.message);
+  return { row: saved, skipped };
+}
+
+module.exports = { startBatch, MAX_CONTACTS_PER_BATCH, ENRICH_SCHEMA, buildRequests, enrichmentFills, applyResults, embedText, contactClue };
