@@ -29,6 +29,7 @@ import { cacheService } from './cache.service';
 import { logger } from './logger.service';
 import { supabase } from './supabaseClient';
 import { compositeFromRow, compositeToRow } from '../lib/fields/compositeFields';
+import { ilikeContains } from '../lib/postgrest';
 import { encryptionService } from '../utils/encryption';
 import { Contact } from '../types/contact';
 import { normalizeContactRow } from '../lib/contacts/softDelete';
@@ -701,7 +702,8 @@ class ContactAPIService {
   private applySupabaseFilters(query: any, filters: ContactFilters): any {
     if (filters.search) {
       const search = filters.search.toLowerCase();
-      query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%,company.ilike.%${search}%`);
+      // Quoted so a term containing , ( ) * cannot break out of the filter or add conditions.
+      query = query.or([ilikeContains('name', search), ilikeContains('email', search), ilikeContains('company', search)].join(','));
     }
 
     if (filters.interestLevel && filters.interestLevel !== 'all') {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { logger } from '../services/logger.service';
+import { pgQuoted } from '../lib/postgrest';
 
 export type SortDirection = 'asc' | 'desc';
 export type FilterOperator = 
@@ -53,9 +54,7 @@ export interface UseRecordsQueryResult<T> {
 }
 
 /** A value spliced into a PostgREST `or(...)` string: double-quoted, with quote/backslash stripped, so `,` `(` `)` cannot break out. */
-function pgValue(value: unknown): string {
-  return `"${String(value ?? '').replace(/["\\]/g, '')}"`;
-}
+const pgValue = pgQuoted;
 
 /** One filter as a PostgREST condition (for `.or(...)`), or null when the operator is not expressible. */
 function filterToCondition({ field, operator, value }: FilterConfig): string | null {

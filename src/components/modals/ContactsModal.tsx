@@ -53,6 +53,8 @@ import { DashboardView } from '../contacts/views/DashboardView';
 import { TimelineView } from '../contacts/views/TimelineView';
 import { DarkModeToggle } from '../ui/DarkModeToggle';
 import Fuse from 'fuse.js';
+import { useServerContactSearch } from '../../hooks/useServerContactSearch';
+import { mergeSearchHits, SEARCH_MIN_CHARS } from '../../lib/contacts/mergeSearchHits';
 import { liveDisplay } from '../../lib/streaming/previewText';
 import type { BulkProgress } from '../../services/contact-ai.service';
 import {
@@ -102,7 +104,7 @@ const statusOptions = [
 ];
 
 export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, onNavigate }) => {
-  const { contacts, trashedContacts, updateContact, clearContacts, loadTrash } = useContactStore();
+  const { contacts, trashedContacts, updateContact, clearContacts, loadTrash, hasMore: listIsCapped, totalCount } = useContactStore();
   const { currentView } = useView();
   const { scoreBulkContacts } = useAI();
   
@@ -232,6 +234,9 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     };
   }, [isOpen, onClose, selectedContact, isImportModalOpen, isNewContactModalOpen, isSettingsModalOpen]);
 
+  // When the loaded list is only part of the database (it hit the load cap), also search the server for the typed term.
+  const { hits: serverHits, searching: serverSearching } = useServerContactSearch(searchTerm, listIsCapped);
+
   // Filter and search contacts
   const searchedAndSortedContacts = useMemo(() => {
     let result = contacts;
@@ -239,7 +244,7 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     // Apply search
     if (searchTerm.trim()) {
       const searchResults = fuse.search(searchTerm);
-      result = searchResults.map(result => result.item);
+      result = mergeSearchHits(searchResults.map(result => result.item), serverHits);
     }
 
     // Apply interest level filter
@@ -256,7 +261,7 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     result = sortContacts(result, toSortList({ by: sortBy, order: sortOrder }, thenBy));
 
     return result;
-  }, [contacts, searchTerm, activeFilter, statusFilter, sortBy, sortOrder, thenBy, fuse]);
+  }, [contacts, searchTerm, serverHits, activeFilter, statusFilter, sortBy, sortOrder, thenBy, fuse]);
 
   // Advanced nested AND/OR filters (applied on top of the quick filters above)
   const {
@@ -1068,6 +1073,13 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="h-10 pl-10 pr-4 text-sm w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-900 dark:text-gray-100 placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
                   />
+                  {listIsCapped && (
+                    <p className="absolute left-1 top-full mt-0.5 text-[11px] leading-none text-gray-500 dark:text-gray-400 whitespace-nowrap" data-testid="capped-search-note">
+                      {serverSearching && searchTerm.trim().length >= SEARCH_MIN_CHARS
+                        ? `Searching all ${totalCount.toLocaleString()} contacts…`
+                        : `Showing the first ${contacts.length.toLocaleString()} of ${totalCount.toLocaleString()} contacts; search covers all`}
+                    </p>
+                  )}
                 </div>
               </SmartTooltip>
 
