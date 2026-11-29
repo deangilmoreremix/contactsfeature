@@ -5,7 +5,7 @@
  * The search path only QUERIES the index: it embeds the query and ranks with `match_contacts`. Indexing happens in the
  * background (`ai-index-scheduled` starts OpenAI Batch embedding jobs, `ai-batch-poll` stores the vectors), so a search
  * never scans the owner's contacts. `pending` is how many contacts are not indexed yet (or edited since), from the
- * `unindexed_contact_count()` RPC. Cold start: when NOTHING is indexed yet, the newest INLINE_BOOTSTRAP contacts are
+ * `unindexed_contact_count()` RPC. Cold start: when NOTHING is indexed yet, INLINE_BOOTSTRAP contacts are
  * embedded inline so a brand-new user gets results immediately instead of waiting for the first batch.
  */
 const crypto = require('crypto');
@@ -47,7 +47,7 @@ exports.handler = withAuth(async (event, user) => {
     const { count: indexedCount, error: cErr } = await supabase.from('contact_embeddings').select('contact_id', { count: 'exact', head: true }).eq('user_id', user.id);
     if (cErr) throw new Error(cErr.message);
     if (!indexedCount) {
-      const { data: first, error: fErr } = await supabase.from('contacts').select('*').eq('user_id', user.id).is('deleted_at', null).order('updated_at', { ascending: false }).limit(INLINE_BOOTSTRAP);
+      const { data: first, error: fErr } = await supabase.from('contacts').select('*').eq('user_id', user.id).is('deleted_at', null).limit(INLINE_BOOTSTRAP);
       if (fErr) throw new Error(fErr.message);
       const todo = (first || []).map((c) => ({ id: c.id, content: contactContent(c) })).filter((t) => t.content).map((t) => ({ ...t, h: hash(t.content) }));
       if (todo.length) {

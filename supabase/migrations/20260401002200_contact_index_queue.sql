@@ -10,7 +10,20 @@
     by the scheduled indexer (`ai-index-scheduled`) to build OpenAI Batch embedding jobs.
 
   Both rely on idx `contact_embeddings_pkey (contact_id)`.
+
+  Schema drift: databases created from 002_create_contacts_table.sql have the contact timestamp as `updatedat`
+  (unquoted camelCase folds to lowercase), newer ones as `updated_at`. The "edited since indexed" check therefore
+  reads the timestamp through to_jsonb(), which works for either name and keeps these functions creatable everywhere.
 */
+
+CREATE OR REPLACE FUNCTION _contact_edited_at(c contacts)
+RETURNS timestamptz
+LANGUAGE sql
+STABLE
+SET search_path = public
+AS $$
+  SELECT coalesce(nullif(to_jsonb(c) ->> 'updated_at', ''), nullif(to_jsonb(c) ->> 'updatedat', ''))::timestamptz
+$$;
 CREATE OR REPLACE FUNCTION unindexed_contact_count()
 RETURNS integer
 LANGUAGE sql
@@ -23,7 +36,7 @@ AS $$
   LEFT JOIN contact_embeddings e ON e.contact_id = c.id
   WHERE c.user_id = (SELECT auth.uid())
     AND c.deleted_at IS NULL
-    AND (e.contact_id IS NULL OR e.updated_at < c.updated_at);
+    AND (e.contact_id IS NULL OR e.updated_at < _contact_edited_at(c));
 $$;
 
 CREATE OR REPLACE FUNCTION contacts_needing_embedding(max_rows integer DEFAULT 2000)
@@ -38,8 +51,8 @@ AS $$
   LEFT JOIN contact_embeddings e ON e.contact_id = c.id
   WHERE c.deleted_at IS NULL
     AND c.user_id IS NOT NULL
-    AND (e.contact_id IS NULL OR e.updated_at < c.updated_at)
-  ORDER BY c.updated_at ASC
+    AND (e.contact_id IS NULL OR e.updated_at < _contact_edited_at(c))
+  ORDER BY c.id
   LIMIT least(greatest(max_rows, 1), 5000);
 $$;
 
