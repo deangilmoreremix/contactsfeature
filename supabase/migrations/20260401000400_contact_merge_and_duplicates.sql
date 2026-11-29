@@ -92,6 +92,8 @@ DECLARE
   v_loser uuid;
   v_key text;
   v_lkey text;
+  v_nkey text;
+  v_actual text;
   v_cur jsonb;
   v_val jsonb;
   v_set text := '';
@@ -173,6 +175,19 @@ BEGIN
     END LOOP;
   END LOOP;
 
+  -- Explicit per-field choices, part 1: {"field": "<record id>"}. Applied BEFORE the composite unions so a chosen primary email/phone
+  -- is what the unions deduplicate against (the previous primary then becomes an extra instead of being lost).
+  FOR v_key, v_cur IN SELECT key, value FROM jsonb_each(coalesce(p_overrides, '{}'::jsonb)) LOOP
+    -- Override keys may be camelCase (firstName) while the table has firstname / first_name: match ignoring case and underscores.
+    v_nkey := lower(replace(v_key, '_', ''));
+    CONTINUE WHEN v_nkey IN ('additionalemails', 'additionalphones', 'links', 'address');
+    v_row := v_rows -> (v_cur #>> '{}');
+    CONTINUE WHEN v_row IS NULL;
+    SELECT k INTO v_actual FROM jsonb_object_keys(v_row) k WHERE lower(replace(k, '_', '')) = v_nkey LIMIT 1;
+    CONTINUE WHEN v_actual IS NULL OR lower(v_actual) = ANY (c_skip) OR lower(v_key) = ANY (c_skip);
+    v_merged := jsonb_set(v_merged, ARRAY[v_actual], v_row -> v_actual);
+  END LOOP;
+
   -- Composite fields: union the lists across ALL records (winner first) so no address, number or link is lost, and keep
   -- every merged-away primary email/phone as an extra (mirrors mergeContactRecords in src/lib/merge/mergeContacts.ts).
   -- Overrides below can still force one record's value.
@@ -238,13 +253,16 @@ BEGIN
     ));
   END IF;
 
-  -- Explicit per-field choices: {"field": "<record id>"}
+  -- Explicit per-field choices, part 2: the composite fields themselves (a forced list replaces the union).
   FOR v_key, v_cur IN SELECT key, value FROM jsonb_each(coalesce(p_overrides, '{}'::jsonb)) LOOP
-    CONTINUE WHEN lower(v_key) = ANY (c_skip);
+    -- Override keys may be camelCase (firstName) while the table has firstname / first_name: match ignoring case and underscores.
+    v_nkey := lower(replace(v_key, '_', ''));
+    CONTINUE WHEN v_nkey NOT IN ('additionalemails', 'additionalphones', 'links', 'address');
     v_row := v_rows -> (v_cur #>> '{}');
-    IF v_row IS NOT NULL AND v_row ? v_key THEN
-      v_merged := jsonb_set(v_merged, ARRAY[v_key], v_row -> v_key);
-    END IF;
+    CONTINUE WHEN v_row IS NULL;
+    SELECT k INTO v_actual FROM jsonb_object_keys(v_row) k WHERE lower(replace(k, '_', '')) = v_nkey LIMIT 1;
+    CONTINUE WHEN v_actual IS NULL OR lower(v_actual) = ANY (c_skip) OR lower(v_key) = ANY (c_skip);
+    v_merged := jsonb_set(v_merged, ARRAY[v_actual], v_row -> v_actual);
   END LOOP;
 
   IF p_dry_run THEN

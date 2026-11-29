@@ -86,6 +86,33 @@ describe('find_contact_duplicates', () => {
   });
 });
 
+describe('merge_contacts: overrides', () => {
+  it('maps camelCase override keys (firstName, lastName, aiScore) to the table\'s lowercase columns', async () => {
+    await seed();
+    await db.query(`SELECT merge_contacts('${id(1)}', ARRAY['${id(2)}']::uuid[], '{"lastName": "${id(2)}", "aiScore": "${id(2)}"}'::jsonb)`);
+    const w = (await db.query<any>(`SELECT lastname, aiscore FROM contacts WHERE id = '${id(1)}'`)).rows[0];
+    expect(w).toEqual({ lastname: 'L', aiscore: 40 });
+  });
+
+  it('applies a chosen primary email/phone BEFORE building the extras: the previous primary becomes an extra, the new primary is not duplicated', async () => {
+    await seed();
+    await db.query(`SELECT merge_contacts('${id(1)}', ARRAY['${id(2)}']::uuid[], '{"email": "${id(2)}", "phone": "${id(2)}"}'::jsonb)`);
+    const w = (await db.query<any>(`SELECT email, phone, additional_emails, additional_phones FROM contacts WHERE id = '${id(1)}'`)).rows[0];
+    expect(w.email).toBe('ADA@other.com');
+    expect(w.additional_emails.map((e: any) => e.value)).toEqual(['ada@acme.com']);
+    expect(w.phone).toBe('5551234567');
+    expect(w.additional_phones.map((e: any) => e.value)).toEqual(['+1 555-123-4567']);
+  });
+
+  it('an override of a composite field itself still wins over the union', async () => {
+    await seed();
+    await db.exec(`UPDATE contacts SET links = '[{"label":"Website","url":"https://winner.dev"}]' WHERE id = '${id(1)}'; UPDATE contacts SET links = '[{"label":"Website","url":"https://loser.dev"}]' WHERE id = '${id(2)}';`);
+    await db.query(`SELECT merge_contacts('${id(1)}', ARRAY['${id(2)}']::uuid[], '{"links": "${id(2)}"}'::jsonb)`);
+    const w = (await db.query<any>(`SELECT links FROM contacts WHERE id = '${id(1)}'`)).rows[0];
+    expect(w.links.map((l: any) => l.url)).toEqual(['https://loser.dev']);
+  });
+});
+
 describe('merge_contacts: child tables found through foreign keys', () => {
   it('re-points tasks, notes and a differently-named FK column instead of cascading them away', async () => {
     await seed();
