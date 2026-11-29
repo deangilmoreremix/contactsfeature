@@ -189,6 +189,16 @@ exports.handler = async (event) => {
       user_id: contact.user_id || ownerId || null,
     });
 
+    // A contact in the trash keeps its history (the inbound message is stored above) but must never trigger automated
+    // outreach: skip the autopilot / auto-reply branch entirely.
+    if (contact.deleted_at) {
+      return {
+        statusCode: 200,
+        headers: CORS_HEADERS,
+        body: JSON.stringify({ processed: true, contactId: contact.id, autoReply: false, reason: 'Contact is in the trash' }),
+      };
+    }
+
     const { data: autopilotState } = await supabase
       .from('autopilot_state')
       .select('*')

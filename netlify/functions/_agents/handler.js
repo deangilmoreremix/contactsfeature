@@ -43,7 +43,7 @@ function createSdrHandler(slug) {
       if (!contact) return errorResponse(404, 'Contact not found');
 
       // The thread must be this lead's own agent_threads row (contact ownership was checked above).
-      if (conversationId && !(await conversationBelongsToLead(contact.id, conversationId))) return errorResponse(404, 'Conversation not found');
+      if (conversationId && !(await conversationBelongsToLead(contact.id, conversationId, undefined, undefined, user.id))) return errorResponse(404, 'Conversation not found');
 
       const agentCtx = {
         supabase, userId: user.id, contact, personaId, goal, conversationId,

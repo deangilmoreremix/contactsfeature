@@ -115,8 +115,10 @@ describe('conversationId plumbing', () => {
     expect(await conv.userOwnsConversation('u1', 'conv_otherthread1', db, deps)).toBe(false);
     expect(await conv.userOwnsConversation('u2', REAL, db, deps)).toBe(false);
     expect(await conv.userOwnsConversation('u1', 'resp_123', db, deps)).toBe(false);
-    expect(await conv.conversationBelongsToLead(LEAD, REAL, db, deps)).toBe(true);
-    expect(await conv.conversationBelongsToLead('other-lead', REAL, db, deps)).toBe(false);
+    expect(await conv.conversationBelongsToLead(LEAD, REAL, db, deps, 'u1')).toBe(true);
+    expect(await conv.conversationBelongsToLead('other-lead', REAL, db, deps, 'u1')).toBe(false);
+    expect(await conv.conversationBelongsToLead(LEAD, REAL, db, deps, 'u2')).toBe(false);
+    expect(await conv.conversationBelongsToLead(LEAD, REAL, db, deps)).toBe(false); // no caller id -> closed
   });
 
   it('a forged agent_threads row pointing at ANOTHER user\'s conversation grants nothing (the P1 case)', async () => {
@@ -125,10 +127,18 @@ describe('conversationId plumbing', () => {
     tables.agent_threads.push({ id: 'forged', lead_id: LEAD, thread_id: 'conv_victim00001' });
     const deps = { retrieveConversation: async (id: string) => ({ id, metadata: { user_id: 'u2', lead_id: 'other-lead' } }) };
     expect(await conv.userOwnsConversation('u1', 'conv_victim00001', undefined as any, deps)).toBe(false);
-    expect(await conv.conversationBelongsToLead(LEAD, 'conv_victim00001', undefined as any, deps)).toBe(false);
+    expect(await conv.conversationBelongsToLead(LEAD, 'conv_victim00001', undefined as any, deps, 'u1')).toBe(false);
     // unretrievable / unstamped conversations are not owned either
     expect(await conv.userOwnsConversation('u1', 'conv_victim00001', undefined as any, { retrieveConversation: async () => { throw new Error('404'); } })).toBe(false);
     expect(await conv.userOwnsConversation('u1', 'conv_victim00001', undefined as any, { retrieveConversation: async () => ({ id: 'x' }) })).toBe(false);
+  });
+
+  it('keeps a conversation usable after a merge: the thread row moves to the surviving lead but the stamped lead_id is the old one', async () => {
+    const { conv } = load();
+    tables.agent_threads.push({ id: 't', lead_id: LEAD, thread_id: REAL }); // re-pointed to the winner
+    const deps = { retrieveConversation: async (id: string) => ({ id, metadata: { user_id: 'u1', lead_id: 'merged-away-lead' } }) };
+    expect(await conv.conversationBelongsToLead(LEAD, REAL, undefined as any, deps, 'u1')).toBe(true);
+    expect(await conv.userOwnsConversation('u1', REAL, undefined as any, deps)).toBe(true);
   });
 
   it('looks the conversation up with a short timeout, no retries, and caches successful lookups', async () => {

@@ -54,16 +54,18 @@ async function userOwnsConversation(userId, conversationId, db = supabase, deps 
 }
 
 /**
- * True when `conversationId` is the thread of this specific lead (caller must already own the lead) and the conversation
- * was server-stamped with that lead id.
+ * True when `conversationId` is the thread of this specific lead (caller must already own the lead) AND the conversation
+ * was server-stamped with the caller's user id. The stamped `lead_id` is deliberately NOT compared: merging contacts
+ * re-points the thread row to the surviving lead while the conversation keeps the merged-away lead's id, and the user id
+ * is what proves the conversation is the caller's (a forged thread row cannot change it).
  */
-async function conversationBelongsToLead(leadId, conversationId, db = supabase, deps = {}) {
-  if (typeof conversationId !== 'string' || !CONVERSATION_ID_RE.test(conversationId)) return false;
+async function conversationBelongsToLead(leadId, conversationId, db = supabase, deps = {}, userId) {
+  if (!userId || typeof conversationId !== 'string' || !CONVERSATION_ID_RE.test(conversationId)) return false;
   const { data, error } = await db
     .from('agent_threads').select('id').eq('thread_id', conversationId).eq('lead_id', leadId).maybeSingle();
   if (error || !data) return false;
   const meta = await conversationMetadata(conversationId, deps);
-  return !!meta && meta.lead_id === leadId;
+  return !!meta && meta.user_id === userId;
 }
 
 module.exports = { conversationBelongsToLead, userOwnsConversation, conversationMetadata, CONVERSATION_ID_RE, _metaCache: metaCache };

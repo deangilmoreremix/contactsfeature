@@ -96,6 +96,17 @@ describe('inbound-email-webhook ownership', () => {
     }
   });
 
+  it('a TRASHED contact\'s reply is stored but never starts autopilot handling or an auto-reply', async () => {
+    rows.contacts!.push({ id: 'c-trash', user_id: 'u1', email: 'trash@x.io', name: 'Trashed', deleted_at: '2026-11-01T00:00:00Z' });
+    rows.autopilot_state = [{ id: 's1', lead_id: 'c-trash', agent_type: 'sdr_autopilot', status: 'active', state_json: {}, current_stage: 'sdr_outreach' }];
+    const r = await send({ from: 'trash@x.io', to: 'sales@alpha.com', text: 'sounds great, tell me more' });
+    expect(JSON.parse(r.body)).toMatchObject({ processed: true, contactId: 'c-trash', autoReply: false });
+    // only the inbound message itself was written: no queued auto-reply, no autopilot log
+    expect(inserted.emails).toHaveLength(1);
+    expect(inserted.emails![0]).toMatchObject({ contact_id: 'c-trash', is_inbound: true });
+    expect(inserted.autopilot_logs).toBeUndefined();
+  });
+
   it('an sms provider address does not resolve an owner', async () => {
     const r = await send({ from: SHARED, to: '+15550001' });
     expect(JSON.parse(r.body).recipientResolved).toBe(false);
