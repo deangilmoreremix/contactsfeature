@@ -133,16 +133,14 @@ DROP POLICY IF EXISTS "Authenticated users can upload contact attachments" ON st
 DROP POLICY IF EXISTS "Users can delete their own attachments" ON storage.objects;
 
 -- Objects uploaded before the owner-prefixed layout live at `<contactId>/<file>`; they stay reachable (read, replace, delete)
--- through their contact_attachments record when the contact belongs to the caller. New uploads must use `<userId>/...`.
+-- when the FIRST PATH SEGMENT is the id of a contact the caller owns (contacts.user_id is trusted; a client-writable
+-- contact_attachments.file_path is NOT proof of ownership). New uploads must use `<userId>/...` (insert policy).
 CREATE POLICY "contact_attachments_select_own" ON storage.objects
   FOR SELECT TO authenticated USING (
     bucket_id = 'contact-attachments'
     AND (
       (storage.foldername(name))[1] = (select auth.uid())::text
-      OR EXISTS (
-        SELECT 1 FROM contact_attachments a JOIN contacts c ON c.id = a.contact_id
-         WHERE a.file_path = storage.objects.name AND c.user_id = (select auth.uid())
-      )
+      OR (storage.foldername(name))[1] IN (SELECT c.id::text FROM contacts c WHERE c.user_id = (select auth.uid()))
     )
   );
 CREATE POLICY "contact_attachments_insert_own" ON storage.objects
@@ -155,10 +153,7 @@ CREATE POLICY "contact_attachments_update_own" ON storage.objects
     bucket_id = 'contact-attachments'
     AND (
       (storage.foldername(name))[1] = (select auth.uid())::text
-      OR EXISTS (
-        SELECT 1 FROM contact_attachments a JOIN contacts c ON c.id = a.contact_id
-         WHERE a.file_path = storage.objects.name AND c.user_id = (select auth.uid())
-      )
+      OR (storage.foldername(name))[1] IN (SELECT c.id::text FROM contacts c WHERE c.user_id = (select auth.uid()))
     )
   );
 CREATE POLICY "contact_attachments_delete_own" ON storage.objects
@@ -166,9 +161,6 @@ CREATE POLICY "contact_attachments_delete_own" ON storage.objects
     bucket_id = 'contact-attachments'
     AND (
       (storage.foldername(name))[1] = (select auth.uid())::text
-      OR EXISTS (
-        SELECT 1 FROM contact_attachments a JOIN contacts c ON c.id = a.contact_id
-         WHERE a.file_path = storage.objects.name AND c.user_id = (select auth.uid())
-      )
+      OR (storage.foldername(name))[1] IN (SELECT c.id::text FROM contacts c WHERE c.user_id = (select auth.uid()))
     )
   );
