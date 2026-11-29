@@ -4,6 +4,7 @@
  */
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { SUPABASE_SCHEMA } from './supabaseSchema';
 
 /** Untyped-schema client (no generated Database types): table rows are `any`, not `never`. */
 export type AppSupabaseClient = SupabaseClient<any, 'public', any>;
@@ -33,6 +34,7 @@ function getSupabaseClient() {
     // One shared instance: creating a client per property access opened a new realtime socket each time.
     if (!placeholderInstance) {
       placeholderInstance = createClient('https://placeholder.supabase.co', 'placeholder-key', {
+        db: { schema: SUPABASE_SCHEMA as 'public' },
         auth: { autoRefreshToken: false, persistSession: false },
         // Demo mode: answer locally instead of sending requests to a host that does not exist.
         global: { fetch: notConfiguredFetch }
@@ -43,6 +45,7 @@ function getSupabaseClient() {
   
   if (!supabaseInstance) {
     supabaseInstance = createClient(supabaseUrl, supabaseAnonKey, {
+      db: { schema: SUPABASE_SCHEMA as 'public' },
       auth: {
         autoRefreshToken: true,
         persistSession: true,

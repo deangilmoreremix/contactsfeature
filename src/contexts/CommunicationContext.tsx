@@ -14,6 +14,7 @@ import {
   MessageData
 } from '../types/communication';
 import { groupMessagesIntoConversations, type UnifiedMessageRow } from '../lib/messageGrouping';
+import { SUPABASE_SCHEMA } from '../lib/supabaseSchema';
 
 // Initial state
 const initialState: CommunicationState = {
@@ -229,7 +230,7 @@ export const CommunicationProvider: React.FC<{ children: React.ReactNode }> = ({
     let timer: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel('communication_updates')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'unified_messages' }, () => {
+      .on('postgres_changes', { event: '*', schema: SUPABASE_SCHEMA, table: 'unified_messages' }, () => {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => void loadConversations(), 300);
       })

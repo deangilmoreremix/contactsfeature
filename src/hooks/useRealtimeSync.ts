@@ -7,6 +7,7 @@ import { applyContactRealtime } from '../lib/contacts/softDelete';
 import { contactAPI } from '../services/contact-api.service';
 import { compositeFromRow } from '../lib/fields/compositeFields';
 import type { Contact } from '../types';
+import { SUPABASE_SCHEMA } from '../lib/supabaseSchema';
 
 /**
  * Live updates: while `enabled`, pushes Supabase Realtime changes to the signed-in user's contacts and deals
@@ -30,7 +31,7 @@ export function useRealtimeSync(enabled: boolean): void {
       teardown();
       channel = supabase
         .channel(`crm-live:${uid}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'contacts', filter: `user_id=eq.${uid}` }, (payload) => {
+        .on('postgres_changes', { event: '*', schema: SUPABASE_SCHEMA, table: 'contacts', filter: `user_id=eq.${uid}` }, (payload) => {
           if (!contactAPI.usesDatabase()) return;
           const type = payload.eventType as RealtimeEventType;
           useContactStore.setState((s) => {
@@ -46,7 +47,7 @@ export function useRealtimeSync(enabled: boolean): void {
             };
           });
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'deals', filter: `user_id=eq.${uid}` }, (payload) => {
+        .on('postgres_changes', { event: '*', schema: SUPABASE_SCHEMA, table: 'deals', filter: `user_id=eq.${uid}` }, (payload) => {
           useDealStore.getState().applyRealtime(payload.eventType as RealtimeEventType, payload.new as Partial<DealRow>, payload.old as Partial<DealRow>);
         })
         .subscribe();

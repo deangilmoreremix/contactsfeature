@@ -28,7 +28,7 @@ serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, { db: { schema: Deno.env.get('SUPABASE_SCHEMA') || 'public' },
       auth: {
         autoRefreshToken: false,
         persistSession: false,
