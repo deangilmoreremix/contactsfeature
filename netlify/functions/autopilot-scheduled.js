@@ -31,6 +31,13 @@ exports.handler = scheduledOnly(async () => {
         const { data: contact } = await supabase.from('contacts').select('*').eq('id', state.lead_id).maybeSingle();
         const { data: settings } = await supabase.from('contact_agent_settings').select('*').eq('contact_id', state.lead_id).maybeSingle();
         if (!contact || !settings || !(settings.autopilot_enabled || settings.is_enabled)) { skipped++; continue; }
+        if (contact.deleted_at) {
+          // A trashed contact must not receive outreach. Pause (keeping next_action_at) instead of leaving the state
+          // active, otherwise every run would pick it up again; restoring the contact does not auto-resume it.
+          await supabase.from('autopilot_state').update({ status: 'paused', updated_at: new Date().toISOString() }).eq('id', state.id);
+          skipped++;
+          continue;
+        }
         await runAutopilotStep(contact, settings);
         ran++;
       } catch (err) {

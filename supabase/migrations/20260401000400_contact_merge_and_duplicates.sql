@@ -96,6 +96,7 @@ DECLARE
   v_val jsonb;
   v_set text := '';
   v_tbl text;
+  v_col text;
   v_n int;
   v_total int;
   v_repointed jsonb := '{}'::jsonb;
@@ -172,6 +173,71 @@ BEGIN
     END LOOP;
   END LOOP;
 
+  -- Composite fields: union the lists across ALL records (winner first) so no address, number or link is lost, and keep
+  -- every merged-away primary email/phone as an extra (mirrors mergeContactRecords in src/lib/merge/mergeContacts.ts).
+  -- Overrides below can still force one record's value.
+  IF v_win ? 'additional_emails' THEN
+    v_merged := jsonb_set(v_merged, ARRAY['additional_emails'], (
+      WITH ids AS (SELECT u.id, u.ord FROM unnest(ARRAY[p_winner] || p_losers) WITH ORDINALITY AS u(id, ord)),
+      cand AS (
+        SELECT lower(btrim(e.value ->> 'value')) AS val, coalesce(nullif(btrim(e.value ->> 'label'), ''), 'Other') AS lbl, ids.ord * 1000 + e.pos AS ord
+          FROM ids,
+               jsonb_array_elements(CASE WHEN jsonb_typeof(v_rows -> (ids.id::text) -> 'additional_emails') = 'array'
+                                         THEN v_rows -> (ids.id::text) -> 'additional_emails' ELSE '[]'::jsonb END) WITH ORDINALITY AS e(value, pos)
+        UNION ALL
+        SELECT lower(btrim(v_rows -> (ids.id::text) ->> 'email')), 'Other', 1000000 + ids.ord FROM ids
+      ),
+      dedup AS (
+        SELECT DISTINCT ON (val) val, lbl, ord FROM cand
+         WHERE val IS NOT NULL AND val <> '' AND val <> coalesce(lower(btrim(v_merged ->> 'email')), '')
+         ORDER BY val, ord
+      )
+      SELECT coalesce(jsonb_agg(jsonb_build_object('label', lbl, 'value', val) ORDER BY ord), '[]'::jsonb)
+        FROM (SELECT * FROM dedup ORDER BY ord LIMIT 20) d
+    ));
+  END IF;
+
+  IF v_win ? 'additional_phones' THEN
+    v_merged := jsonb_set(v_merged, ARRAY['additional_phones'], (
+      WITH ids AS (SELECT u.id, u.ord FROM unnest(ARRAY[p_winner] || p_losers) WITH ORDINALITY AS u(id, ord)),
+      cand AS (
+        SELECT btrim(e.value ->> 'value') AS val, coalesce(nullif(btrim(e.value ->> 'label'), ''), 'Other') AS lbl, ids.ord * 1000 + e.pos AS ord
+          FROM ids,
+               jsonb_array_elements(CASE WHEN jsonb_typeof(v_rows -> (ids.id::text) -> 'additional_phones') = 'array'
+                                         THEN v_rows -> (ids.id::text) -> 'additional_phones' ELSE '[]'::jsonb END) WITH ORDINALITY AS e(value, pos)
+        UNION ALL
+        SELECT btrim(v_rows -> (ids.id::text) ->> 'phone'), 'Other', 1000000 + ids.ord FROM ids
+      ),
+      keyed AS (SELECT val, lbl, ord, regexp_replace(coalesce(val, ''), '\D', '', 'g') AS k FROM cand),
+      dedup AS (
+        SELECT DISTINCT ON (k) val, lbl, ord FROM keyed
+         WHERE k <> '' AND k <> regexp_replace(coalesce(v_merged ->> 'phone', ''), '\D', '', 'g')
+         ORDER BY k, ord
+      )
+      SELECT coalesce(jsonb_agg(jsonb_build_object('label', lbl, 'value', val) ORDER BY ord), '[]'::jsonb)
+        FROM (SELECT * FROM dedup ORDER BY ord LIMIT 20) d
+    ));
+  END IF;
+
+  IF v_win ? 'links' THEN
+    v_merged := jsonb_set(v_merged, ARRAY['links'], (
+      WITH ids AS (SELECT u.id, u.ord FROM unnest(ARRAY[p_winner] || p_losers) WITH ORDINALITY AS u(id, ord)),
+      cand AS (
+        SELECT btrim(e.value ->> 'url') AS url, coalesce(nullif(btrim(e.value ->> 'label'), ''), 'Website') AS lbl, ids.ord * 1000 + e.pos AS ord
+          FROM ids,
+               jsonb_array_elements(CASE WHEN jsonb_typeof(v_rows -> (ids.id::text) -> 'links') = 'array'
+                                         THEN v_rows -> (ids.id::text) -> 'links' ELSE '[]'::jsonb END) WITH ORDINALITY AS e(value, pos)
+      ),
+      dedup AS (
+        SELECT DISTINCT ON (lower(rtrim(url, '/'))) url, lbl, ord FROM cand
+         WHERE url IS NOT NULL AND url <> ''
+         ORDER BY lower(rtrim(url, '/')), ord
+      )
+      SELECT coalesce(jsonb_agg(jsonb_build_object('label', lbl, 'url', url) ORDER BY ord), '[]'::jsonb)
+        FROM (SELECT * FROM dedup ORDER BY ord LIMIT 20) d
+    ));
+  END IF;
+
   -- Explicit per-field choices: {"field": "<record id>"}
   FOR v_key, v_cur IN SELECT key, value FROM jsonb_each(coalesce(p_overrides, '{}'::jsonb)) LOOP
     CONTINUE WHEN lower(v_key) = ANY (c_skip);
@@ -202,15 +268,15 @@ BEGIN
   -- 1. Re-point related rows (before deleting the losers so ON DELETE CASCADE can't remove them).
   FOREACH v_tbl IN ARRAY c_child_tables LOOP
     CONTINUE WHEN to_regclass(format('public.%I', v_tbl)) IS NULL;
-    CONTINUE WHEN NOT EXISTS (
-      SELECT 1 FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = v_tbl
-         AND column_name = 'contact_id' AND data_type = 'uuid'
-    );
+    -- Most child tables reference the contact through `contact_id`; autopilot_state and agent_threads use `lead_id`.
+    SELECT column_name INTO v_col FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = v_tbl AND column_name IN ('contact_id', 'lead_id') AND data_type = 'uuid'
+     ORDER BY (column_name = 'contact_id') DESC LIMIT 1;
+    CONTINUE WHEN v_col IS NULL;
     v_n := 0;
-    FOR v_tid IN EXECUTE format('SELECT ctid FROM public.%I WHERE contact_id = ANY ($1)', v_tbl) USING p_losers LOOP
+    FOR v_tid IN EXECUTE format('SELECT ctid FROM public.%I WHERE %I = ANY ($1)', v_tbl, v_col) USING p_losers LOOP
       BEGIN
-        EXECUTE format('UPDATE public.%I SET contact_id = $1 WHERE ctid = $2', v_tbl) USING p_winner, v_tid;
+        EXECUTE format('UPDATE public.%I SET %I = $1 WHERE ctid = $2', v_tbl, v_col) USING p_winner, v_tid;
         v_n := v_n + 1;
       EXCEPTION WHEN unique_violation THEN
         -- the winner already has an equivalent row: keep the winner's, drop the loser's

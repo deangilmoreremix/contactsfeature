@@ -25,8 +25,12 @@ beforeAll(async () => {
       id uuid PRIMARY KEY, firstName text, lastName text, name text, email text UNIQUE, phone text,
       title text, company text, tags text[], sources text[], notes text, isFavorite boolean DEFAULT false,
       socialProfiles jsonb DEFAULT '{}', customFields jsonb DEFAULT '{}', aiScore int, user_id uuid,
-      position double precision, createdAt timestamptz DEFAULT now()
+      position double precision, createdAt timestamptz DEFAULT now(),
+      additional_emails jsonb NOT NULL DEFAULT '[]', additional_phones jsonb NOT NULL DEFAULT '[]', links jsonb NOT NULL DEFAULT '[]'
     );
+    -- autopilot_state / agent_threads reference the contact through lead_id (not contact_id)
+    CREATE TABLE autopilot_state (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, lead_id uuid NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+      agent_type text NOT NULL DEFAULT 'sdr_autopilot', status text DEFAULT 'active', UNIQUE (lead_id, agent_type));
     CREATE TABLE contact_timeline (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
       user_id uuid, activity_type text, description text, metadata jsonb, user_name text);
     CREATE TABLE custom_field_values (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
@@ -74,6 +78,41 @@ describe('find_contact_duplicates', () => {
     await db.exec(`INSERT INTO contacts (id, name, email, user_id) VALUES ('${id(6)}', 'Zed Unique', 'zed@z.com', '${U}')`);
     const unique = await db.query(`SELECT * FROM find_contact_duplicates(ARRAY['${id(6)}']::uuid[])`);
     expect(unique.rows).toHaveLength(0);
+  });
+});
+
+describe('merge_contacts: composite fields and lead_id tables', () => {
+  it('unions extra emails/phones/links across records and keeps merged-away primaries as extras', async () => {
+    await seed();
+    await db.exec(`
+      UPDATE contacts SET additional_emails = '[{"label":"Work","value":"ada@work.io"}]', additional_phones = '[{"label":"Mobile","value":"+1 555 000 1111"}]',
+        links = '[{"label":"Website","url":"https://ada.dev"}]' WHERE id = '${id(1)}';
+      UPDATE contacts SET additional_emails = '[{"label":"Home","value":"ADA@home.io"},{"label":"Dup","value":"ada@work.io"}]',
+        additional_phones = '[{"label":"Home","value":"+1 (555) 000-1111"}]',
+        links = '[{"label":"GitHub","url":"https://github.com/ada"},{"label":"Dup","url":"https://ada.dev/"}]' WHERE id = '${id(2)}';
+    `);
+    await db.query(`SELECT merge_contacts('${id(1)}', ARRAY['${id(2)}']::uuid[])`);
+    const w = (await db.query<any>(`SELECT * FROM contacts WHERE id = '${id(1)}'`)).rows[0];
+    // winner's extras first, loser's added, case/duplicate-insensitive, loser primary (ADA@other.com) kept as an extra
+    expect(w.additional_emails.map((e: any) => e.value)).toEqual(['ada@work.io', 'ada@home.io', 'ada@other.com']);
+    expect(w.additional_emails[2].label).toBe('Other');
+    // the same number in a different format is not duplicated; the loser's primary phone (other digits than the winner's) is kept as an extra
+    expect(w.additional_phones.map((e: any) => e.value)).toEqual(['+1 555 000 1111', '5551234567']);
+    expect(w.links.map((l: any) => l.url)).toEqual(['https://ada.dev', 'https://github.com/ada']);
+  });
+
+  it('re-points autopilot_state (lead_id) to the winner instead of cascading it away, dropping the loser row when the winner has one', async () => {
+    await seed();
+    await db.exec(`
+      INSERT INTO autopilot_state (lead_id, agent_type, status) VALUES ('${id(2)}', 'sdr_autopilot', 'active'), ('${id(2)}', 'other', 'active'), ('${id(1)}', 'other', 'paused');
+    `);
+    await db.query(`SELECT merge_contacts('${id(1)}', ARRAY['${id(2)}']::uuid[])`);
+    const rows = (await db.query<any>(`SELECT lead_id, agent_type, status FROM autopilot_state ORDER BY agent_type`)).rows;
+    // loser's sdr_autopilot moved to the winner; the loser's duplicate 'other' dropped (winner's paused row kept)
+    expect(rows).toEqual([
+      { lead_id: id(1), agent_type: 'other', status: 'paused' },
+      { lead_id: id(1), agent_type: 'sdr_autopilot', status: 'active' },
+    ]);
   });
 });
 
