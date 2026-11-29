@@ -201,12 +201,26 @@ CREATE POLICY "webhook_endpoints_delete_own" ON webhook_endpoints FOR DELETE TO 
 -- emails: replace the USING (true) policy with owner-only policies
 ALTER TABLE emails ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Authenticated users can access emails" ON emails;
+-- Older contact-ownership policies (20260302011907_tighten_sdr_rls_policies.sql). Permissive policies are OR'd, so these
+-- would stay active next to the owner-only ones below and let a user insert/update an email for their own contact while
+-- stamping ANOTHER user's user_id (the queue processor sends mail through email.user_id's provider). Replace them.
+DROP POLICY IF EXISTS "Users can select own emails" ON emails;
+DROP POLICY IF EXISTS "Users can insert own emails" ON emails;
+DROP POLICY IF EXISTS "Users can update own emails" ON emails;
+DROP POLICY IF EXISTS "Users can delete own emails" ON emails;
 DROP POLICY IF EXISTS "emails_select_own" ON emails;
 DROP POLICY IF EXISTS "emails_insert_own" ON emails;
 DROP POLICY IF EXISTS "emails_update_own" ON emails;
 DROP POLICY IF EXISTS "emails_delete_own" ON emails;
 CREATE POLICY "emails_select_own" ON emails FOR SELECT TO authenticated USING (user_id = (select auth.uid()));
-CREATE POLICY "emails_insert_own" ON emails FOR INSERT TO authenticated WITH CHECK (user_id = (select auth.uid()));
-CREATE POLICY "emails_update_own" ON emails FOR UPDATE TO authenticated USING (user_id = (select auth.uid())) WITH CHECK (user_id = (select auth.uid()));
+-- Writes must name the caller as the owner AND, when the email is tied to a contact, that contact must be the caller's.
+CREATE POLICY "emails_insert_own" ON emails FOR INSERT TO authenticated WITH CHECK (
+  user_id = (select auth.uid())
+  AND (contact_id IS NULL OR EXISTS (SELECT 1 FROM contacts c WHERE c.id = emails.contact_id AND c.user_id = (select auth.uid())))
+);
+CREATE POLICY "emails_update_own" ON emails FOR UPDATE TO authenticated USING (user_id = (select auth.uid())) WITH CHECK (
+  user_id = (select auth.uid())
+  AND (contact_id IS NULL OR EXISTS (SELECT 1 FROM contacts c WHERE c.id = emails.contact_id AND c.user_id = (select auth.uid())))
+);
 -- Only queued/draft rows can be removed (cancel a scheduled send); sent history is kept.
 CREATE POLICY "emails_delete_own" ON emails FOR DELETE TO authenticated USING (user_id = (select auth.uid()) AND status IN ('queued', 'draft'));

@@ -3,6 +3,7 @@ import { useContactStore } from '../hooks/useContactStore';
 import type { Contact } from '../types/contact';
 import { mergeContactRecords, mergePatch, MAX_MERGE_RECORDS } from '../lib/merge/mergeContacts';
 import { logger } from './logger.service';
+import { migrateLegacyAttachments } from '../lib/merge/migrateLegacyAttachments';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -28,6 +29,10 @@ export async function mergeContacts({ contacts, winnerId, overrides = {} }: Merg
 
   const allUuid = contacts.every((c) => UUID.test(c.id));
   if (allUuid) {
+    // Attachments uploaded under the legacy `<contactId>/...` layout are authorized by their contact folder, which will no
+    // longer exist once the merged contact is deleted. Move them under the owner's folder FIRST (the old folder is still
+    // authorized now); if that fails, abort the merge so no file becomes unreachable.
+    await migrateLegacyAttachments(losers.map((c) => c.id));
     const { error } = await supabase.rpc('merge_contacts', {
       p_winner: winnerId,
       p_losers: losers.map((c) => c.id),
