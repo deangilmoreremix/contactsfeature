@@ -104,16 +104,31 @@ describe('manage-sdr-thread (Conversations API)', () => {
 });
 
 describe('conversationId plumbing', () => {
-  it('ownership helpers only accept the owner\'s thread', async () => {
+  it('ownership helpers only accept the owner\'s thread, proven by the conversation\'s server-stamped metadata', async () => {
     const { conv } = load();
     tables.agent_threads.push({ id: 't', lead_id: LEAD, thread_id: REAL });
     tables.agent_threads.push({ id: 't2', lead_id: 'other-lead', thread_id: 'conv_otherthread1' });
-    expect(await conv.userOwnsConversation('u1', REAL)).toBe(true);
-    expect(await conv.userOwnsConversation('u1', 'conv_otherthread1')).toBe(false);
-    expect(await conv.userOwnsConversation('u2', REAL)).toBe(false);
-    expect(await conv.userOwnsConversation('u1', 'resp_123')).toBe(false);
-    expect(await conv.conversationBelongsToLead(LEAD, REAL)).toBe(true);
-    expect(await conv.conversationBelongsToLead('other-lead', REAL)).toBe(false);
+    const meta: Record<string, any> = { [REAL]: { user_id: 'u1', lead_id: LEAD }, conv_otherthread1: { user_id: 'u2', lead_id: 'other-lead' } };
+    const deps = { retrieveConversation: async (id: string) => ({ id, metadata: meta[id] }) };
+    const db = undefined as any; // default (stubbed) supabase client
+    expect(await conv.userOwnsConversation('u1', REAL, db, deps)).toBe(true);
+    expect(await conv.userOwnsConversation('u1', 'conv_otherthread1', db, deps)).toBe(false);
+    expect(await conv.userOwnsConversation('u2', REAL, db, deps)).toBe(false);
+    expect(await conv.userOwnsConversation('u1', 'resp_123', db, deps)).toBe(false);
+    expect(await conv.conversationBelongsToLead(LEAD, REAL, db, deps)).toBe(true);
+    expect(await conv.conversationBelongsToLead('other-lead', REAL, db, deps)).toBe(false);
+  });
+
+  it('a forged agent_threads row pointing at ANOTHER user\'s conversation grants nothing (the P1 case)', async () => {
+    const { conv } = load();
+    // u1 owns LEAD and writes a thread row for it whose thread_id is u2's conversation
+    tables.agent_threads.push({ id: 'forged', lead_id: LEAD, thread_id: 'conv_victim00001' });
+    const deps = { retrieveConversation: async (id: string) => ({ id, metadata: { user_id: 'u2', lead_id: 'other-lead' } }) };
+    expect(await conv.userOwnsConversation('u1', 'conv_victim00001', undefined as any, deps)).toBe(false);
+    expect(await conv.conversationBelongsToLead(LEAD, 'conv_victim00001', undefined as any, deps)).toBe(false);
+    // unretrievable / unstamped conversations are not owned either
+    expect(await conv.userOwnsConversation('u1', 'conv_victim00001', undefined as any, { retrieveConversation: async () => { throw new Error('404'); } })).toBe(false);
+    expect(await conv.userOwnsConversation('u1', 'conv_victim00001', undefined as any, { retrieveConversation: async () => ({ id: 'x' }) })).toBe(false);
   });
 
   it('buildOptions forwards a valid conversationId, drops previousResponseId, rejects junk', () => {

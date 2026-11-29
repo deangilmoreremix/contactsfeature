@@ -5,6 +5,7 @@ import { useDealStore, type DealRow } from '../store/useDealStore';
 import { type RealtimeEventType } from '../lib/realtimeApply';
 import { applyContactRealtime } from '../lib/contacts/softDelete';
 import { contactAPI } from '../services/contact-api.service';
+import { compositeFromRow } from '../lib/fields/compositeFields';
 import type { Contact } from '../types';
 
 /**
@@ -36,7 +37,7 @@ export function useRealtimeSync(enabled: boolean): void {
             // Soft-deleted rows (deleted_at set) move to the trash list instead of the active list.
             const next = applyContactRealtime(
               { contacts: s.contacts, trashed: s.trashedContacts },
-              type, payload.new as Partial<Contact>, payload.old as Partial<Contact>,
+              type, compositeFromRow(payload.new as Partial<Contact>), compositeFromRow(payload.old as Partial<Contact>),
             );
             return {
               contacts: next.contacts,

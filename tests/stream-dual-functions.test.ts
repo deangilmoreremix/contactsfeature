@@ -131,6 +131,8 @@ function load(file: string) {
     streamResponse: fakeStreamResponse,
     resolveModel: () => ({ model: 'gpt-6-test', effort: 'low' }),
     allowedModelIds: () => new Set(['gpt-6-test']),
+    // the conversation's server-stamped metadata is the ownership proof (not the agent_threads row)
+    getClient: () => ({ conversations: { retrieve: async (id: string) => ({ id, metadata: id === 'conv_mine_1234' ? { user_id: 'u1', lead_id: CID } : { user_id: 'someone-else' } }) } }),
   });
   return require(path.join(fnDir, file)).handler as (e: any) => Promise<{ statusCode: number; headers: any; body: any }>;
 }
