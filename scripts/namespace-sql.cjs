@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+/**
+ * Rewrites this repo's migrations so they install into their own Postgres schema (default `smartcrm`) instead of `public`.
+ * Use it when SmartCRM must share a Supabase project with other apps whose `public` tables collide (see
+ * docs/SUPABASE_SHARED_PROJECT_DIFF.md). The source migrations stay untouched, so a dedicated project still installs into `public`.
+ *
+ *   node scripts/namespace-sql.cjs [schema] [outDir]     # writes <outDir>/<file>.sql for every migration plus a final grants file
+ *
+ * What changes in each file: a header (`CREATE SCHEMA`, `SET LOCAL search_path = <schema>, extensions, public`), every
+ * `public.<name>` / `'public.%I'` / `'public'` literal that names the schema, and `SET search_path = public...` on functions.
+ * `TO public` (the Postgres role) is deliberately left alone.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const MIGRATIONS_DIR = path.resolve(__dirname, '../supabase/migrations');
+
+function namespaceSql(sql, schema = 'smartcrm') {
+  const out = sql
+    // public.table, public.%I (format strings), "public"."x" is not used in this repo
+    .replace(/(?<![\w".])public\.(?=[A-Za-z_"%])/g, `${schema}.`)
+    // the schema name as a literal: table_schema = 'public', nspname = 'public', schemaname = 'public'
+    .replace(/'public'/g, `'${schema}'`)
+    // function search paths keep public (and extensions) AFTER our schema
+    .replace(/(search_path\s*(?:=|TO)\s*)public\s*,\s*extensions/gi, `$1${schema}, public, extensions`)
+    .replace(/(search_path\s*(?:=|TO)\s*)public(?![\w,])/gi, `$1${schema}, public`);
+  return `CREATE SCHEMA IF NOT EXISTS ${schema};\nSET LOCAL search_path = ${schema}, extensions, public;\n${out}`;
+}
+
+/** Final step: API access. Only tables with RLS enabled are granted to API roles; the rest are reported and left closed. */
+function grantsSql(schema = 'smartcrm') {
+  return `-- ${schema} API access (generated). Tables without row level security are NOT granted to anon/authenticated.
+SET LOCAL search_path = ${schema}, extensions, public;
+GRANT USAGE ON SCHEMA ${schema} TO anon, authenticated, service_role;
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT c.relname, c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${schema}' AND c.relkind = 'r' LOOP
+    EXECUTE format('GRANT ALL ON ${schema}.%I TO service_role', r.relname);
+    IF r.relrowsecurity THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ${schema}.%I TO authenticated', r.relname);
+    ELSE
+      RAISE NOTICE 'table ${schema}.% has no RLS: not granted to authenticated', r.relname;
+    END IF;
+  END LOOP;
+END $$;
+GRANT SELECT ON ${schema}.tooltip_categories, ${schema}.tooltip_configurations TO anon;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO authenticated, service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${schema} TO authenticated, service_role;
+`;
+}
+
+function namespacedMigrations(schema = 'smartcrm') {
+  const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
+  const list = files.map((file) => ({ file, sql: namespaceSql(fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8'), schema) }));
+  list.push({ file: `99999999999999_${schema}_api_grants.sql`, sql: grantsSql(schema) });
+  return list;
+}
+
+module.exports = { namespaceSql, grantsSql, namespacedMigrations };
+
+if (require.main === module) {
+  const schema = process.argv[2] || 'smartcrm';
+  const outDir = path.resolve(process.argv[3] || path.join('supabase', 'namespaced', schema));
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const m of namespacedMigrations(schema)) fs.writeFileSync(path.join(outDir, m.file), m.sql);
+  console.log(`wrote ${namespacedMigrations(schema).length} files to ${outDir}`);
+}

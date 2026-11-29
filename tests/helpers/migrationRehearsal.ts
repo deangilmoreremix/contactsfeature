@@ -13,6 +13,9 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import { readdirSync, readFileSync } from 'fs';
 import { resolve } from 'path';
+import { createRequire } from 'module';
+
+const nodeRequire = createRequire(import.meta.url);
 
 export const MIGRATIONS_DIR = resolve(__dirname, '../../supabase/migrations');
 
@@ -159,4 +162,34 @@ export async function replayMigrations(db: PGlite, only?: (file: string) => bool
     }
   }
   return rows;
+}
+
+/** Replays the chain rewritten into its own schema (scripts/namespace-sql.cjs) plus the final API-grants file. */
+export async function replayNamespaced(db: PGlite, schema = 'smartcrm'): Promise<RehearsalRow[]> {
+  const { namespacedMigrations } = nodeRequire('../../scripts/namespace-sql.cjs') as { namespacedMigrations: (s: string) => Array<{ file: string; sql: string }> };
+  const rows: RehearsalRow[] = [];
+  for (const { file, sql } of namespacedMigrations(schema)) {
+    try {
+      await db.exec(stubVector(sql));
+      rows.push({ file, ok: true });
+    } catch (err) {
+      try { await db.exec('ROLLBACK'); } catch { /* not in a transaction */ }
+      rows.push({ file, ok: false, error: String((err as Error).message).split('\n')[0] });
+    }
+  }
+  return rows;
+}
+
+/** Everything about one schema that another app could notice: relations, columns, policies, functions, triggers, indexes, grants. */
+export async function snapshotSchema(db: PGlite, schema: string): Promise<string> {
+  const q = async (sql: string) => JSON.stringify((await db.query(sql, [schema])).rows);
+  const parts = await Promise.all([
+    q(`select c.relname, c.relkind, c.relrowsecurity, (select string_agg(a.attname||':'||format_type(a.atttypid,a.atttypmod)||':'||a.attnotnull, ',' order by a.attnum) from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped) cols from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname=$1 and c.relkind in ('r','v','S') order by 1`),
+    q(`select tablename, policyname, cmd, roles::text, qual, with_check from pg_policies where schemaname=$1 order by 1,2`),
+    q(`select p.proname, pg_get_function_identity_arguments(p.oid) args, md5(p.prosrc) src from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname=$1 order by 1,2`),
+    q(`select event_object_table, trigger_name, action_statement from information_schema.triggers where trigger_schema=$1 order by 1,2`),
+    q(`select tablename, indexname, indexdef from pg_indexes where schemaname=$1 order by 1,2`),
+    q(`select table_name, grantee, privilege_type from information_schema.role_table_grants where table_schema=$1 order by 1,2,3`),
+  ]);
+  return parts.join('\n');
 }

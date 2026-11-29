@@ -18,12 +18,8 @@ describe('migration rehearsal on a live-shaped baseline', () => {
     expect(clean.length).toBeGreaterThan(60);
     // Every migration THIS PR added (20260401*) must apply on a brand-new project.
     expect(clean.filter((r) => r.file.startsWith('20260401') && !r.ok)).toEqual([]);
-    // The only clean-project failures are three OLD files this PR never touched (they fail on main too).
-    expect(fail(clean).map((r) => r.file)).toEqual([
-      '20251207171655_create_tooltip_tables.sql',
-      '20251212145131_initial_schema.sql',
-      '20260107220000_gpt_5_2_upgrade.sql',
-    ]);
+    // The whole chain (old files included) applies on a brand-new project.
+    expect(fail(clean)).toEqual([]);
     // Documented incompatibility with the shared project: the live-shaped replay must keep failing where tables collide,
     // so nobody mistakes the shared project for a drop-in target. (Update this number when the chain is made coexistence-safe.)
     expect(fail(live).length).toBeGreaterThan(fail(clean).length);

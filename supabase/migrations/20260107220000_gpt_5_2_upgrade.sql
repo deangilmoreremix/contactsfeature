@@ -6,35 +6,20 @@
 CREATE TABLE IF NOT EXISTS agent_metadata_backup_pre_gpt52 AS
 SELECT * FROM agent_metadata;
 
--- Update SDR/AE agents to use GPT-5.2-thinking for deep reasoning
-UPDATE agent_metadata
-SET model = 'gpt-5.2-thinking'
-WHERE model = 'gpt-5.1-thinking'
-   OR model IS NULL
-   OR model = 'gpt-5.1';
-
--- Update general-purpose agents to use GPT-5.2
-UPDATE agent_metadata
-SET model = 'gpt-5.2'
-WHERE model = 'gpt-5.1';
-
--- Update fast/cheap agents to use GPT-5.2-instant
-UPDATE agent_metadata
-SET model = 'gpt-5.2-instant'
-WHERE model = 'gpt-5.1-instant';
-
--- Log the migration
-INSERT INTO migration_log (migration_name, executed_at, description)
-VALUES ('gpt-5.2-upgrade', NOW(), 'Migrated agent models from GPT-5.1 to GPT-5.2 variants');
-
--- Verification query: Check migration results
-SELECT
-    model,
-    COUNT(*) as agent_count,
-    STRING_AGG(name, ', ') as agents
-FROM agent_metadata
-GROUP BY model
-ORDER BY model;
+-- Update agent models. This is a data script from the GPT-5.1 -> 5.2 move (models are now configured in src/config/models.json), so it
+-- only runs where agent_metadata actually has a `model` column and a migration_log table exists; otherwise it is a no-op.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'agent_metadata' AND column_name = 'model') THEN
+    UPDATE agent_metadata SET model = 'gpt-5.2-thinking' WHERE model = 'gpt-5.1-thinking' OR model IS NULL OR model = 'gpt-5.1';
+    UPDATE agent_metadata SET model = 'gpt-5.2' WHERE model = 'gpt-5.1';
+    UPDATE agent_metadata SET model = 'gpt-5.2-instant' WHERE model = 'gpt-5.1-instant';
+  END IF;
+  IF to_regclass('migration_log') IS NOT NULL THEN
+    INSERT INTO migration_log (migration_name, executed_at, description)
+    VALUES ('gpt-5.2-upgrade', NOW(), 'Migrated agent models from GPT-5.1 to GPT-5.2 variants');
+  END IF;
+END $$;
 
 -- Optional: Create user settings table for per-user model preferences
 CREATE TABLE IF NOT EXISTS user_ai_settings (

@@ -1,0 +1,69 @@
+// @vitest-environment node
+/**
+ * Installing SmartCRM into its own schema inside a shared Supabase project: the whole chain (rewritten by scripts/namespace-sql.cjs)
+ * must apply on a baseline shaped like that project AND leave its `public` schema exactly as it was.
+ */
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+vi.setConfig({ testTimeout: 300000, hookTimeout: 300000 });
+import type { PGlite } from '@electric-sql/pglite';
+import { makeLiveShapedDb, migrationFiles, replayNamespaced, snapshotSchema, type RehearsalRow } from './helpers/migrationRehearsal';
+
+let db: PGlite;
+let before = '';
+let rows: RehearsalRow[] = [];
+
+beforeAll(async () => {
+  db = await makeLiveShapedDb();
+  before = await snapshotSchema(db, 'public');
+  rows = await replayNamespaced(db);
+});
+
+describe('namespaced install into a live-shaped project', () => {
+  it('applies every migration and the grants file', () => {
+    const failed = rows.filter((r) => !r.ok);
+    expect(failed).toEqual([]);
+    expect(rows.length).toBe(migrationFiles().length + 1); // every migration + the generated grants file
+  });
+
+  it('leaves the existing public schema exactly as it was (tables, columns, policies, functions, triggers, indexes, grants)', async () => {
+    expect(await snapshotSchema(db, 'public')).toBe(before);
+  });
+
+  it('creates SmartCRM\'s own tables in smartcrm, including ones whose names collide with other apps', async () => {
+    const t = (await db.query<{ relname: string }>(`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='smartcrm' and c.relkind='r'`)).rows.map((r) => r.relname);
+    for (const name of ['contacts', 'deals', 'emails', 'tasks', 'notes', 'contact_notes', 'contact_embeddings', 'ai_usage_logs', 'adaptive_playbooks', 'inbound_webhook_tokens']) expect(t).toContain(name);
+    // the colliding public tables keep their own shape
+    const pubNotes = (await db.query<{ column_name: string }>(`select column_name from information_schema.columns where table_schema='public' and table_name='contact_notes'`)).rows.map((r) => r.column_name);
+    expect(pubNotes).toContain('tenant_id');
+  });
+
+  it('nothing in smartcrm depends on a public function through triggers or policies', async () => {
+    const trig = await db.query(`select c.relname, p.proname from pg_trigger tg join pg_class c on c.oid=tg.tgrelid join pg_namespace n on n.oid=c.relnamespace join pg_proc p on p.oid=tg.tgfoid join pg_namespace pn on pn.oid=p.pronamespace where n.nspname='smartcrm' and not tg.tgisinternal and pn.nspname='public'`);
+    expect(trig.rows).toEqual([]);
+    const pol = await db.query(`select tablename, policyname from pg_policies where schemaname='smartcrm' and (coalesce(qual,'')||coalesce(with_check,'')) like '%public.%'`);
+    expect(pol.rows).toEqual([]);
+  });
+
+  it('API roles can only read/write smartcrm tables that have row level security', async () => {
+    const r = await db.query<{ relname: string; rls: boolean; authed: boolean }>(`select c.relname, c.relrowsecurity rls, has_table_privilege('authenticated', c.oid, 'SELECT') authed from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='smartcrm' and c.relkind='r'`);
+    const exposed = r.rows.filter((x) => x.authed && !x.rls).map((x) => x.relname);
+    expect(exposed).toEqual([]);
+  });
+
+  it('merge_contacts works inside the schema and re-points children there, leaving public alone', async () => {
+    const A = '00000000-0000-0000-0000-0000000000a1';
+    const B = '00000000-0000-0000-0000-0000000000b1';
+    const U = '00000000-0000-0000-0000-0000000000aa';
+    await db.exec(`
+      INSERT INTO auth.users (id, email) VALUES ('${U}', 'u@x.io');
+      SET search_path = smartcrm, public;
+      INSERT INTO smartcrm.contacts (id, firstname, lastname, name, email, title, company, user_id) VALUES ('${A}','Ada','L','Ada L','a@x.io','CTO','Acme','${U}'), ('${B}','Ada','Lovelace','Ada Lovelace','b@x.io','CTO','Acme','${U}');
+      INSERT INTO smartcrm.deals (contact_id) VALUES ('${B}');
+      SET search_path = public;
+    `);
+    const out = await db.query<{ r: { repointed: Record<string, number> } }>(`SELECT smartcrm.merge_contacts('${A}', ARRAY['${B}']::uuid[]) AS r`);
+    expect(out.rows[0]!.r.repointed['deals']).toBe(1);
+    expect((await db.query(`SELECT count(*)::int n FROM smartcrm.deals WHERE contact_id='${A}'`)).rows[0]).toEqual({ n: 1 });
+    expect((await db.query(`SELECT count(*)::int n FROM public.deals`)).rows[0]).toEqual({ n: 0 });
+  });
+});
