@@ -123,7 +123,8 @@ describe('Contact CRUD Operations', () => {
 
       await store.fetchContacts();
 
-      expect(contactAPI.getContacts).toHaveBeenCalledWith({});
+      // no page requested: the store hydrates in pages (first page 500, from offset 0)
+      expect(contactAPI.getContacts).toHaveBeenCalledWith(expect.objectContaining({ limit: 500, offset: 0 }));
       expect(store.contacts).toEqual(mockContacts);
       expect(store.totalCount).toBe(1);
       expect(store.hasMore).toBe(false);

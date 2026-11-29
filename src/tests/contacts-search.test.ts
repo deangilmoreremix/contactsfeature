@@ -130,7 +130,7 @@ describe('Contact Search and Filtering', () => {
 
       await store.fetchContacts({ status: 'prospect' });
 
-      expect(contactAPI.getContacts).toHaveBeenCalledWith({ status: 'prospect' });
+      expect(contactAPI.getContacts).toHaveBeenCalledWith(expect.objectContaining({ status: 'prospect' }));
       expect(store.contacts).toEqual([mockContacts[1]!]);
     });
 
@@ -147,7 +147,7 @@ describe('Contact Search and Filtering', () => {
 
       await store.fetchContacts({ interestLevel: 'hot' });
 
-      expect(contactAPI.getContacts).toHaveBeenCalledWith({ interestLevel: 'hot' });
+      expect(contactAPI.getContacts).toHaveBeenCalledWith(expect.objectContaining({ interestLevel: 'hot' }));
       expect(store.contacts).toEqual([mockContacts[0]!]);
     });
 
@@ -164,7 +164,7 @@ describe('Contact Search and Filtering', () => {
 
       await store.fetchContacts({ industry: 'Technology' });
 
-      expect(contactAPI.getContacts).toHaveBeenCalledWith({ industry: 'Technology' });
+      expect(contactAPI.getContacts).toHaveBeenCalledWith(expect.objectContaining({ industry: 'Technology' }));
     });
 
     it('should apply multiple filters simultaneously', async () => {
@@ -184,11 +184,11 @@ describe('Contact Search and Filtering', () => {
         interestLevel: 'medium'
       });
 
-      expect(contactAPI.getContacts).toHaveBeenCalledWith({
+      expect(contactAPI.getContacts).toHaveBeenCalledWith(expect.objectContaining({
         status: 'prospect',
         industry: 'Technology',
         interestLevel: 'medium'
-      });
+      }));
     });
 
     it('should apply sorting', async () => {
@@ -205,10 +205,10 @@ describe('Contact Search and Filtering', () => {
 
       await store.fetchContacts({ sortBy: 'name', sortOrder: 'asc' });
 
-      expect(contactAPI.getContacts).toHaveBeenCalledWith({
+      expect(contactAPI.getContacts).toHaveBeenCalledWith(expect.objectContaining({
         sortBy: 'name',
         sortOrder: 'asc'
-      });
+      }));
     });
   });
 
