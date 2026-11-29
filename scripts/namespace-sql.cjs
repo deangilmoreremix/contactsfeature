@@ -23,6 +23,9 @@ function namespaceSql(sql, schema = 'smartcrm') {
     .replace(/'public'/g, `'${schema}'`)
     // shared projects keep extensions out of `public`: install pgvector into `extensions` (already on every Supabase search_path)
     .replace(/(create\s+extension\s+if\s+not\s+exists\s+"?vector"?)(\s*;)/gi, '$1 WITH SCHEMA extensions$2')
+    // catalog guards ("does this column/policy already exist?") must look at OUR schema, not at same-named tables of other apps
+    .replace(/(information_schema\.columns(?:\s+(?!WHERE\b)\w+)?\s+WHERE\s+)(?![^;]{0,400}?table_schema)/gi, `$1table_schema = '${schema}' AND `)
+    .replace(/(FROM\s+pg_policies(?:\s+(?!WHERE\b)\w+)?\s+WHERE\s+)(?![^;]{0,400}?schemaname)/gi, `$1schemaname = '${schema}' AND `)
     // function search paths keep public (and extensions) AFTER our schema
     .replace(/(search_path\s*(?:=|TO)\s*)public\s*,\s*extensions/gi, `$1${schema}, public, extensions`)
     .replace(/(search_path\s*(?:=|TO)\s*)public(?![\w,])/gi, `$1${schema}, public`);

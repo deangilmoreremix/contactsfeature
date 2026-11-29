@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 vi.setConfig({ testTimeout: 300000, hookTimeout: 300000 });
 import type { PGlite } from '@electric-sql/pglite';
-import { makeLiveShapedDb, migrationFiles, replayNamespaced, snapshotSchema, type RehearsalRow } from './helpers/migrationRehearsal';
+import { makeCleanDb, makeLiveShapedDb, migrationFiles, replayNamespaced, snapshotSchema, type RehearsalRow } from './helpers/migrationRehearsal';
 
 let db: PGlite;
 let before = '';
@@ -66,4 +66,19 @@ describe('namespaced install into a live-shaped project', () => {
     expect((await db.query(`SELECT count(*)::int n FROM smartcrm.deals WHERE contact_id='${A}'`)).rows[0]).toEqual({ n: 1 });
     expect((await db.query(`SELECT count(*)::int n FROM public.deals`)).rows[0]).toEqual({ n: 0 });
   });
+});
+
+describe('namespaced install is independent of what other apps put in public', () => {
+  it('gives the same smartcrm columns and policies on a clean and a live-shaped baseline', async () => {
+    const shape = async (db: any) => {
+      const cols = await db.query(`select table_name, column_name, data_type from information_schema.columns where table_schema='smartcrm' order by 1,2`);
+      const pols = await db.query(`select tablename, policyname, cmd from pg_policies where schemaname='smartcrm' order by 1,2`);
+      return JSON.stringify([cols.rows, pols.rows]);
+    };
+    const clean = await makeCleanDb();
+    await replayNamespaced(clean);
+    const live = await makeLiveShapedDb();
+    await replayNamespaced(live);
+    expect(await shape(live)).toEqual(await shape(clean));
+  }, 120000);
 });
