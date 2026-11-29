@@ -3,6 +3,7 @@ import { Contact } from '../types';
 import { contactAPI, type ContactFilters } from '../services/contact-api.service';
 import { logger } from '../services/logger.service';
 import { projectImportedContact } from '../lib/import/projectImportedContact';
+import { fetchAllContactPages } from '../lib/contacts/fetchAllContactPages';
 
 // DEPRECATED: This store is deprecated in favor of useContactStore hook
 // TODO: Remove this file in v2.0.0 - all components should use useContactStore from hooks/
@@ -300,7 +301,7 @@ export const useContactStore = create<ContactStore>((set, get) => ({
   fetchContacts: async (filters = {}) => {
     set({ isLoading: true, error: null });
     try {
-      const response = await contactAPI.getContacts(filters);
+      const response = await fetchAllContactPages((f) => contactAPI.getContacts(f as typeof filters), filters as Record<string, unknown>);
       
       set({
         contacts: response.contacts,

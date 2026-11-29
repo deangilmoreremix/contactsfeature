@@ -32,7 +32,7 @@ async function processQueue(opts = {}) {
 
     let query = supabase
       .from('emails')
-      .select('*, contacts!emails_contact_id_fkey(firstname, name, email, company)')
+      .select('*, contacts!emails_contact_id_fkey(firstname, name, email, company, deleted_at)')
       .eq('status', 'queued');
     if (opts.userId) query = query.eq('user_id', opts.userId);
     const { data: queuedEmails, error: queueError } = await query
@@ -55,6 +55,18 @@ async function processQueue(opts = {}) {
 
     for (const email of queuedEmails) {
       try {
+        // A contact moved to the Trash after this email was queued must not receive it. Park it as a draft (kept, not sent)
+        // so it can be reviewed or restored with the contact; no attempt is counted.
+        if (email.contacts && email.contacts.deleted_at) {
+          await supabase.from('emails').update({
+            status: 'draft',
+            error_message: 'Contact is in the trash',
+            updated_at: new Date().toISOString(),
+          }).eq('id', email.id);
+          results.push({ emailId: email.id, success: false, skipped: true, reason: 'contact_trashed' });
+          continue;
+        }
+
         await supabase.from('emails').update({
           send_attempts: (email.send_attempts || 0) + 1,
           updated_at: new Date().toISOString(),

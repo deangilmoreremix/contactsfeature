@@ -19,6 +19,7 @@ import { softDeleteInState, restoreInState, destroyInState, excludeDeleted } fro
 import { buildDuplicateContact } from '../lib/contacts/duplicateContact';
 import { handleError, logError, withErrorHandling, ERROR_CODES, ContactError } from '../utils/errorHandling';
 import { projectImportedContact } from '../lib/import/projectImportedContact';
+import { fetchAllContactPages } from '../lib/contacts/fetchAllContactPages';
 
 interface ContactState {
   contacts: Contact[];
@@ -123,7 +124,7 @@ export const useContactStore = create<ContactStore>((set, get) => ({
     return withErrorHandling(async () => {
       set({ isLoading: true, error: null });
 
-      const response = await contactAPI.getContacts(filters);
+      const response = await fetchAllContactPages((f) => contactAPI.getContacts(f as typeof filters), filters as Record<string, unknown>);
 
       set({
         contacts: excludeDeleted(response.contacts),
