@@ -82,3 +82,17 @@ describe('namespaced install is independent of what other apps put in public', (
     expect(await shape(live)).toEqual(await shape(clean));
   }, 120000);
 });
+
+describe('function privileges in the namespaced install', () => {
+  it('lets signed-in users call only the app RPCs, never the SECURITY DEFINER helpers', async () => {
+    const db = await makeLiveShapedDb();
+    await replayNamespaced(db);
+    const can = async (role: string, fn: string) =>
+      (await db.query<{ ok: boolean }>(`select has_function_privilege('${role}', $1::regprocedure, 'EXECUTE') ok`, [fn])).rows[0]!.ok;
+    for (const fn of ['smartcrm.merge_contacts(uuid,uuid[],jsonb,boolean)', 'smartcrm.find_contact_duplicates(uuid[])', 'smartcrm.unindexed_contact_count()'])
+      expect(await can('authenticated', fn)).toBe(true);
+    for (const fn of ['smartcrm.update_contact_status(uuid,text)', 'smartcrm.write_score(uuid,integer)', 'smartcrm.save_activity(uuid,jsonb)', 'smartcrm.contacts_needing_embedding(integer)'])
+      for (const role of ['anon', 'authenticated']) expect(await can(role, fn)).toBe(false);
+    expect(await can('service_role', 'smartcrm.contacts_needing_embedding(integer)')).toBe(true);
+  }, 120000);
+});

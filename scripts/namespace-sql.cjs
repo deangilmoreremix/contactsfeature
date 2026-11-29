@@ -53,7 +53,17 @@ BEGIN
 END $$;
 GRANT SELECT ON ${schema}.tooltip_categories, ${schema}.tooltip_configurations TO anon;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO authenticated, service_role;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${schema} TO authenticated, service_role;
+-- Functions: nothing is callable by anon/authenticated unless listed. The SECURITY DEFINER helpers (update_contact_status, write_score, ...) stay service_role only.
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA ${schema} FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${schema} TO service_role;
+DO $$
+DECLARE f record;
+BEGIN
+  FOR f IN SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = '${schema}' AND p.proname IN ('merge_contacts', 'find_contact_duplicates', 'match_contacts', 'unindexed_contact_count', '_merge_jsonb_empty', '_contact_edited_at') LOOP
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', f.sig);
+  END LOOP;
+END $$;
 `;
 }
 

@@ -26,6 +26,7 @@ CREATE OR REPLACE FUNCTION public._merge_jsonb_empty(v jsonb)
 RETURNS boolean
 LANGUAGE sql
 IMMUTABLE
+SET search_path = ''
 AS $$
   SELECT v IS NULL
       OR v = 'null'::jsonb
