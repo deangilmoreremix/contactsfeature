@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { requireEnv } from "./env";
 
 const rawSchema = import.meta.env['VITE_SUPABASE_SCHEMA'];
-const SCHEMA = ((typeof rawSchema === 'string' && rawSchema.trim()) || 'public') as 'public';
+const SCHEMA = ((typeof rawSchema === 'string' && rawSchema.trim()) || 'public') as string;
 
 const SUPABASE_URL = requireEnv("VITE_SUPABASE_URL");
 const SUPABASE_SERVICE_KEY = requireEnv("VITE_SUPABASE_ANON_KEY");

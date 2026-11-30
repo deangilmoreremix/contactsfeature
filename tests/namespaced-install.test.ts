@@ -3,6 +3,7 @@
  * Installing SmartCRM into its own schema inside a shared Supabase project: the whole chain (rewritten by scripts/namespace-sql.cjs)
  * must apply on a baseline shaped like that project AND leave its `public` schema exactly as it was.
  */
+import { createRequire } from 'node:module';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 vi.setConfig({ testTimeout: 300000, hookTimeout: 300000 });
 import type { PGlite } from '@electric-sql/pglite';
@@ -17,6 +18,8 @@ beforeAll(async () => {
   before = await snapshotSchema(db, 'public');
   rows = await replayNamespaced(db);
 });
+
+const nodeRequire = createRequire(import.meta.url);
 
 describe('namespaced install into a live-shaped project', () => {
   it('applies every migration and the grants file', () => {
@@ -109,4 +112,16 @@ describe('no leftover open policies', () => {
       expect({ t: r.tablename, ok: allowed.has(r.tablename) && r.cmd === 'SELECT' }).toEqual({ t: r.tablename, ok: true });
     }
   }, 120000);
+});
+
+describe('DROP INDEX qualification', () => {
+  const { namespaceSql } = nodeRequire('../scripts/namespace-sql.cjs') as { namespaceSql: (sql: string, schema?: string) => string };
+  it('qualifies bare names and leaves already-qualified and quoted-qualified names alone', () => {
+    const out = namespaceSql('DROP INDEX IF EXISTS idx_a;\nDROP INDEX IF EXISTS "my-idx";\nDROP INDEX IF EXISTS smartcrm.idx_b;\nDROP INDEX IF EXISTS "smartcrm"."My Index";\nDROP INDEX IF EXISTS "Other-Schema".idx_c;');
+    expect(out).toContain('DROP INDEX IF EXISTS smartcrm.idx_a;');
+    expect(out).toContain('DROP INDEX IF EXISTS smartcrm."my-idx";');
+    expect(out).toContain('DROP INDEX IF EXISTS smartcrm.idx_b;');
+    expect(out).toContain('DROP INDEX IF EXISTS "smartcrm"."My Index";');
+    expect(out).toContain('DROP INDEX IF EXISTS "Other-Schema".idx_c;');
+  });
 });
