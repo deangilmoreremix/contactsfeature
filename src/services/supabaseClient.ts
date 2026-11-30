@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { SUPABASE_SCHEMA } from '../lib/supabaseSchema'
 
 const supabaseUrl = import.meta.env['VITE_SUPABASE_URL']
 const supabaseAnonKey = import.meta.env['VITE_SUPABASE_ANON_KEY']
@@ -13,6 +14,7 @@ export const supabase = createClient(
   supabaseUrl || 'https://placeholder.supabase.co',
   supabaseAnonKey || 'placeholder-key',
   {
+    db: { schema: SUPABASE_SCHEMA as 'public' },
     auth: {
       autoRefreshToken: true,
       persistSession: true,
@@ -23,6 +25,18 @@ export const supabase = createClient(
         eventsPerSecond: 10,
       },
     },
+    // Demo mode (no env): never hit the placeholder host
+    ...(supabaseUrl && supabaseAnonKey
+      ? {}
+      : {
+          global: {
+            fetch: (async () =>
+              new Response(JSON.stringify({ message: 'Supabase is not configured', code: 'NOT_CONFIGURED' }), {
+                status: 503,
+                headers: { 'Content-Type': 'application/json' }
+              })) as typeof fetch
+          }
+        }),
   }
 )
 

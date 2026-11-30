@@ -32,7 +32,13 @@ CREATE TABLE IF NOT EXISTS contacts (
 
 CREATE INDEX IF NOT EXISTS contacts_email_idx ON contacts(email);
 CREATE INDEX IF NOT EXISTS contacts_status_idx ON contacts(status);
-CREATE INDEX IF NOT EXISTS contacts_autopilot_idx ON contacts(autopilot_enabled);
+-- `contacts` may already exist (002_create_contacts_table.sql) without this column; only index it when present.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'contacts' AND column_name = 'autopilot_enabled') THEN
+    CREATE INDEX IF NOT EXISTS contacts_autopilot_idx ON contacts(autopilot_enabled);
+  END IF;
+END $$;
 
 
 ----------------------------------------------------
@@ -164,18 +170,22 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS contacts_update_timestamp ON contacts;
 CREATE TRIGGER contacts_update_timestamp
 BEFORE UPDATE ON contacts
 FOR EACH ROW EXECUTE FUNCTION update_timestamp();
 
+DROP TRIGGER IF EXISTS deals_update_timestamp ON deals;
 CREATE TRIGGER deals_update_timestamp
 BEFORE UPDATE ON deals
 FOR EACH ROW EXECUTE FUNCTION update_timestamp();
 
+DROP TRIGGER IF EXISTS voice_jobs_update_timestamp ON voice_jobs;
 CREATE TRIGGER voice_jobs_update_timestamp
 BEFORE UPDATE ON voice_jobs
 FOR EACH ROW EXECUTE FUNCTION update_timestamp();
 
+DROP TRIGGER IF EXISTS video_jobs_update_timestamp ON video_jobs;
 CREATE TRIGGER video_jobs_update_timestamp
 BEFORE UPDATE ON video_jobs
 FOR EACH ROW EXECUTE FUNCTION update_timestamp();
@@ -269,20 +279,26 @@ ALTER TABLE video_jobs ENABLE ROW LEVEL SECURITY;
 -- POLICIES
 ----------------------------------------------------
 
+DROP POLICY IF EXISTS "service_role_all" ON contacts;
 CREATE POLICY "service_role_all" ON contacts
   FOR ALL USING (auth.role() = 'service_role');
 
+DROP POLICY IF EXISTS "service_role_all" ON deals;
 CREATE POLICY "service_role_all" ON deals
   FOR ALL USING (auth.role() = 'service_role');
 
+DROP POLICY IF EXISTS "service_role_all" ON agent_memory;
 CREATE POLICY "service_role_all" ON agent_memory
   FOR ALL USING (auth.role() = 'service_role');
 
+DROP POLICY IF EXISTS "service_role_all" ON calendar_events;
 CREATE POLICY "service_role_all" ON calendar_events
   FOR ALL USING (auth.role() = 'service_role');
 
+DROP POLICY IF EXISTS "service_role_all" ON voice_jobs;
 CREATE POLICY "service_role_all" ON voice_jobs
   FOR ALL USING (auth.role() = 'service_role');
 
+DROP POLICY IF EXISTS "service_role_all" ON video_jobs;
 CREATE POLICY "service_role_all" ON video_jobs
   FOR ALL USING (auth.role() = 'service_role');

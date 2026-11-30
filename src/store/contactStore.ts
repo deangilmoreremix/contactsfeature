@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { Contact } from '../types';
-import { contactAPI } from '../services/contact-api.service';
+import { contactAPI, type ContactFilters } from '../services/contact-api.service';
 import { logger } from '../services/logger.service';
+import { projectImportedContact } from '../lib/import/projectImportedContact';
+import { fetchAllContactPages } from '../lib/contacts/fetchAllContactPages';
 
 // DEPRECATED: This store is deprecated in favor of useContactStore hook
 // TODO: Remove this file in v2.0.0 - all components should use useContactStore from hooks/
@@ -21,7 +23,7 @@ interface ContactStore {
   deleteContact: (id: string) => Promise<void>;
   selectContact: (contact: Contact | null) => void;
   importContacts: (contacts: any[]) => Promise<void>;
-  exportContacts: (format: 'csv' | 'json') => Promise<void>;
+  exportContacts: (format: 'csv' | 'json', filters?: ContactFilters) => Promise<void>;
   searchContacts: (query: string) => Promise<void>;
 }
 
@@ -299,7 +301,7 @@ export const useContactStore = create<ContactStore>((set, get) => ({
   fetchContacts: async (filters = {}) => {
     set({ isLoading: true, error: null });
     try {
-      const response = await contactAPI.getContacts(filters);
+      const response = await fetchAllContactPages((f) => contactAPI.getContacts(f as typeof filters), filters as Record<string, unknown>);
       
       set({
         contacts: response.contacts,
@@ -379,8 +381,8 @@ export const useContactStore = create<ContactStore>((set, get) => ({
       }
       
       // Create an updated contact locally
-      const updatedContact = {
-        ...contacts[contactIndex],
+      const updatedContact: Contact = {
+        ...(contacts[contactIndex] as Contact),
         ...updates,
         updatedAt: new Date().toISOString()
       };
@@ -422,23 +424,11 @@ export const useContactStore = create<ContactStore>((set, get) => ({
     
     try {
       // Format contacts properly for API
-      const formattedContacts = newContacts.map(contact => ({
-        firstName: contact.firstName || '',
-        lastName: contact.lastName || '',
-        name: contact.name || `${contact.firstName || ''} ${contact.lastName || ''}`.trim(),
-        email: contact.email || '',
-        phone: contact.phone,
-        title: contact.title || '',
-        company: contact.company || '',
-        industry: contact.industry,
-        sources: contact.sources || ['Manual Import'],
-        interestLevel: contact.interestLevel || 'medium',
-        status: contact.status || 'lead',
-        notes: contact.notes,
-        tags: contact.tags
-      }));
+      const formattedContacts = newContacts.map((contact) => projectImportedContact(contact));
       
-      const createdContacts = await contactAPI.createContactsBatch(formattedContacts);
+      const createdContacts = await contactAPI.createContactsBatch(
+        formattedContacts as Parameters<typeof contactAPI.createContactsBatch>[0]
+      );
       
       set(state => ({
         contacts: [...state.contacts, ...createdContacts],
@@ -455,11 +445,8 @@ export const useContactStore = create<ContactStore>((set, get) => ({
     }
   },
 
-  exportContacts: async (format: 'csv' | 'json' = 'csv') => {
+  exportContacts: async (format: 'csv' | 'json' = 'csv', filters: ContactFilters = {}) => {
     try {
-      // Get current filters from state (implement if needed)
-      const filters = {};
-      
       const blob = await contactAPI.exportContacts(filters, format);
       
       // Create download link

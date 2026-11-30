@@ -26,11 +26,11 @@ Deno.serve(async (req: Request) => {
     const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+    const userClient = createClient(supabaseUrl, supabaseAnonKey, { db: { schema: Deno.env.get('SUPABASE_SCHEMA') || 'public' },
       global: { headers: { Authorization: authHeader } },
     });
 
-    const serviceClient = createClient(supabaseUrl, serviceRoleKey, {
+    const serviceClient = createClient(supabaseUrl, serviceRoleKey, { db: { schema: Deno.env.get('SUPABASE_SCHEMA') || 'public' },
       auth: { persistSession: false },
     });
 

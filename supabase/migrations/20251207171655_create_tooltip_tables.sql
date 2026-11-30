@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS tooltip_configurations (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- The earlier 003_create_tooltip_system.sql creates these tables without is_active; CREATE TABLE IF NOT EXISTS above is then a no-op,
+-- so make sure the column the policies below read exists (fresh databases failed here with: column "is_active" does not exist).
+ALTER TABLE tooltip_categories ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+ALTER TABLE tooltip_configurations ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+
 -- Enable RLS
 ALTER TABLE tooltip_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tooltip_configurations ENABLE ROW LEVEL SECURITY;
