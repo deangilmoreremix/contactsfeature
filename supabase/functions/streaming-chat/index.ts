@@ -1,50 +1,47 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createStructured } from "../_shared/responses.ts"
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
+    // The demo path is the one intentionally unauthenticated path in this project: it makes no OpenAI or
+    // database call and returns canned text, so the body (size-limited) is read first to detect it.
+    // Every non-demo request must pass requireUser + quota before ANY OpenAI call or database read.
+    const __body = await readJsonLimited(req, 100_000)
 
-    const { message, conversationId, context, stream, demo, history } = await req.json()
+    const { message, conversationId, context, stream, demo, history } = __body
 
     if (typeof message !== 'string' || !message.trim()) {
       return jsonResponse({ error: 'Missing "message" in request body' }, 400)
+    }
+    if (message.length > 8000) {
+      return jsonResponse({ error: 'Message too long' }, 413)
     }
 
     // Demo contacts keep the original canned replies; everything else uses the Responses API.
     if (demo === true) {
       if (stream) {
-        return await handleStreamingChat(message, conversationId, context ?? {}, supabaseClient)
+        return await handleStreamingChat(capString(message, 8000), capString(conversationId, 100), context ?? {}, undefined)
       }
-      const response = await generateChatResponse(message, conversationId, context ?? {})
-      return jsonResponse(response)
+      const response = await generateChatResponse(capString(message, 8000), capString(conversationId, 100), context ?? {})
+      return jsonResponse({ ...response, demo: true })
     }
 
-    if (!req.headers.get('Authorization')) {
-      return jsonResponse({ error: 'Missing Authorization header' }, 401)
-    }
-    const { data: authData, error: authError } = await supabaseClient.auth.getUser()
-    if (authError || !authData?.user) {
-      return jsonResponse({ error: 'Unauthorized' }, 401)
-    }
+    // Real chat: signed-in user + daily quota, before any database read or OpenAI call.
+    const auth = await requireUser(req)
+    await consumeQuota(auth)
+    const supabaseClient = auth.userClient
 
     const chatContext = context && typeof context === 'object' ? context : {}
     // Chat history is not persisted server-side; the client may pass it as `history` (or `context.history`).
@@ -63,12 +60,9 @@ serve(async (req) => {
       return aiFailure(aiError)
     }
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return handleError(error, requestId, 'streaming-chat', req)
   }
-})
+}))
 
 async function handleStreamingChat(message: string, conversationId: string, context: any, supabaseClient: any) {
   const encoder = new TextEncoder()
@@ -135,7 +129,7 @@ async function generateStreamingResponse(
   } catch (error) {
     const errorData = {
       type: 'error',
-      content: error.message,
+      content: 'Chat request failed',
       done: true
     }
     controller.enqueue(encoder.encode(`data: ${JSON.stringify(errorData)}\n\n`))
@@ -405,7 +399,7 @@ function aiFailure(err: unknown) {
   const message = err instanceof Error ? err.message : String(err)
   console.error('[streaming-chat] AI call failed:', message)
   const status = /not configured/i.test(message) ? 500 : 502
-  return jsonResponse({ error: 'AI request failed', details: message }, status)
+  return jsonResponse({ error: 'AI request failed' }, status)
 }
 
 function compact(value: unknown, max = 24000): string {
@@ -486,7 +480,7 @@ async function loadChatContext(supabaseClient: any, contactId: unknown) {
       .select('*')
       .eq('id', contactId)
       .maybeSingle()
-    if (error) throw new Error(error.message)
+    if (error) throw error
     if (!contact) return { requested: true, found: false }
 
     const [events, notes] = await Promise.all([
@@ -572,7 +566,7 @@ async function generateAiChatResponse(message: string, history: Array<{ role: st
  */
 async function streamAiChat(message: string, history: Array<{ role: string; content: string }>, instructions: string) {
   const apiKey = Deno.env.get('OPENAI_API_KEY')
-  if (!apiKey) return jsonResponse({ error: 'AI request failed', details: 'OpenAI API key not configured' }, 500)
+  if (!apiKey) return jsonResponse({ error: 'AI request failed' }, 500)
 
   const abort = new AbortController()
   let upstream: Response
@@ -639,11 +633,13 @@ async function streamAiChat(message: string, history: Array<{ role: string; cont
           case 'response.incomplete':
             throw new Error('OpenAI response incomplete (token limit reached)')
           case 'response.failed':
-            throw new Error(event.response?.error?.message || 'OpenAI response failed')
+            console.error('[streaming-chat] response.failed:', JSON.stringify(event.response?.error ?? {}).slice(0, 500))
+            throw new Error('OpenAI response failed')
           case 'response.refusal.delta':
             throw new Error('The model declined to answer this request')
           case 'error':
-            throw new Error(event.message || 'OpenAI stream error')
+            console.error('[streaming-chat] stream error event:', String(event.message ?? '').slice(0, 500))
+            throw new Error('OpenAI stream error')
         }
       }
 
@@ -675,7 +671,7 @@ async function streamAiChat(message: string, history: Array<{ role: string; cont
         })
       } catch (err) {
         console.error('[streaming-chat] stream failed:', err instanceof Error ? err.message : err)
-        send(controller, { type: 'error', content: err instanceof Error ? err.message : String(err), done: true })
+        send(controller, { type: 'error', content: 'The AI response failed. Please try again.', done: true })
       } finally {
         controller.close()
       }

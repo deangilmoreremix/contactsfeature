@@ -10,6 +10,7 @@ import { cacheService } from './cache.service';
 import { rateLimiter } from './rate-limiter.service';
 import { httpClient } from './http-client.service';
 import { Contact } from '../types/contact';
+import { getAccessToken } from '../utils/authedFetch';
 
 export interface AIRequest {
   id: string;
@@ -561,7 +562,7 @@ class AIOrchestrator {
         options: request.options
       },
       {
-        headers: { 'Authorization': `Bearer ${supabaseKey}` },
+        headers: { 'Authorization': `Bearer ${await getAccessToken()}` }, // edge functions require the signed-in user's JWT, not the anon key
         timeout: request.options?.timeout || 30000
       }
     );

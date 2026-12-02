@@ -117,7 +117,7 @@ class EventBus {
       try {
         await this.persistEvent(event);
       } catch (error) {
-        logger.error('Failed to persist event', { error, event });
+        logger.error('Failed to persist event', { message: error instanceof Error ? error.message : 'unknown', eventId: (event as any)?.id, eventType: (event as any)?.type });
         // Continue processing even if persistence fails
       }
     }
@@ -193,7 +193,7 @@ class EventBus {
       });
 
     if (error) {
-      logger.error('Failed to insert event into database', { error, event });
+      logger.error('Failed to insert event into database', { message: error instanceof Error ? error.message : 'unknown', eventId: (event as any)?.id, eventType: (event as any)?.type });
       throw error;
     }
   }
@@ -261,7 +261,7 @@ class EventBus {
         try {
           listener(event);
         } catch (error) {
-          logger.error('Event listener error', { error, eventName, event });
+          logger.error('Event listener error', { message: error instanceof Error ? error.message : 'unknown', eventName, eventId: (event as any)?.id });
         }
       }
     }
@@ -325,7 +325,7 @@ class EventBus {
       this.emitInternalEvent('event.completed', event);
       
     } catch (error) {
-      logger.error('Event processing failed', { error, event });
+      logger.error('Event processing failed', { message: error instanceof Error ? error.message : 'unknown', eventId: (event as any)?.id, eventType: (event as any)?.type });
       
       // Handle retry logic
       if ((event.retryCount || 0) < this.config.maxRetries) {
@@ -390,7 +390,7 @@ class EventBus {
       try {
         await this.processEvent({ ...event, retryCount });
       } catch (error) {
-        logger.error('Retry failed', { error, event });
+        logger.error('Retry failed', { message: error instanceof Error ? error.message : 'unknown', eventId: (event as any)?.id, eventType: (event as any)?.type });
       }
     }, delay);
   }

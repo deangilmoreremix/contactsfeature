@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { isDemoRequest, demoResponse } = require('./_demo');
 const { parseJsonResponse, MODEL_CONFIG, getModelForTask } = require('./_streamingUtils');
 const { createStreamingResponse } = require('./_openaiClient');
@@ -34,7 +35,7 @@ Insight Types You Generate:
 4. Prediction - Future outcomes based on patterns
 5. Pattern - Trends, behaviors, anomalies`;
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   // Check if streaming is requested
@@ -100,7 +101,8 @@ exports.handler = withAuth(async (event, user) => {
     const { data: deals } = await supabase
       .from('deals')
       .select('*')
-      .eq('contact_id', contact.id)
+      .eq('contact_id', contactData.id)
+      .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(5);
     const dealList = deals || [];
@@ -207,7 +209,7 @@ Return ONLY valid JSON with an "insights" array. Example: {"insights": [{"type":
             controller.close();
           } catch (error) {
             log.error('Streaming insights failed', { contactId: contact.id, error: error.message });
-            const errorData = JSON.stringify({ type: 'error', error: error.message });
+            const errorData = JSON.stringify({ type: 'error', error: 'The AI request failed. Please try again.' });
             controller.enqueue(encoder.encode(`data: ${errorData}\n\n`));
             controller.close();
           }

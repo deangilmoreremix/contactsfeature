@@ -63,6 +63,11 @@ export async function executeTool(
   if (!MCP_BASE_URL) {
     throw new Error("MCP_BASE_URL not configured");
   }
+  // MCP servers act on CRM data for a user: never call one without credentials (fail closed).
+  const authToken = process.env.MCP_AUTH_TOKEN;
+  if (!authToken) {
+    throw new Error("MCP_AUTH_TOKEN not configured");
+  }
 
   if (!checkCircuitBreaker(server)) {
     throw new Error(`Circuit breaker open for MCP server: ${server}`);
@@ -80,7 +85,7 @@ export async function executeTool(
 
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
         body: JSON.stringify(args),
         signal: controller.signal,
       });
@@ -99,8 +104,8 @@ export async function executeTool(
         continue;
       }
 
-      const text = await res.text().catch(() => "");
-      lastError = new Error(`MCP tool error: ${res.status} ${text.substring(0, 200)}`);
+      // The response body is not included: it flows back to the model and logs.
+      lastError = new Error(`MCP tool error: ${res.status}`);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         lastError = new Error(`MCP tool timeout after ${DEFAULT_TIMEOUT_MS}ms: ${server}/${method}`);

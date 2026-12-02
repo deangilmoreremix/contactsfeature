@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createStructured } from '../_shared/responses.ts'
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -7,18 +8,23 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const body = await req.json()
+    const auth = await requireUser(req)
+    const __body = await readJsonLimited(req, 300_000)
+    await consumeQuotaUnlessDemo(auth, __body)
+    const body = __body
     // Accept batch { leads, qualificationRules } and single { contactId, contact, businessContext } shapes.
     const single = !Array.isArray(body.leads) && body.contact && typeof body.contact === 'object'
     const leads: any[] = Array.isArray(body.leads) ? body.leads : single ? [body.contact] : []
+    if (leads.length > MAX_ITEMS) throw new HttpError(400, `At most ${MAX_ITEMS} leads are allowed per request`)
     const rules = body.qualificationRules ?? {}
-    const businessContext: string | undefined = body.businessContext
+    const businessContext: string | undefined = capString(body.businessContext, 2000) || undefined
 
     if (leads.length === 0) {
       return jsonResponse({ error: 'leads (array) or contact is required' }, 400)
@@ -39,12 +45,9 @@ serve(async (req) => {
     }
     return jsonResponse(result, 200)
   } catch (error) {
-    console.error('smart-qualify failed:', error)
-    const msg = error instanceof Error ? error.message : 'Qualification failed'
-    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
-    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
+    return handleError(error, requestId, 'smart-qualify', req)
   }
-})
+}))
 
 function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -54,6 +57,7 @@ function jsonResponse(body: unknown, status: number): Response {
 }
 
 const CHUNK_SIZE = 25
+const MAX_ITEMS = 25
 
 async function qualifyLeadsWithAI(leads: any[], rules: any, businessContext?: string) {
   const buckets: Record<string, any[]> = { qualified: [], unqualified: [], needsMoreInfo: [] }

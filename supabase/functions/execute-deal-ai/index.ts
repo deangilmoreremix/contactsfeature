@@ -1,58 +1,51 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { createText } from "../_shared/responses.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
-};
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-/** 502 for upstream (OpenAI) failures, 500 otherwise. */
-function errorStatus(error: unknown): number {
-  const msg = error instanceof Error ? error.message : "";
-  if (msg.includes("API key not configured")) return 500;
-  return msg.includes("OpenAI") ? 502 : 500;
-}
+import {
+  HttpError,
+  UUID_RE,
+  capJson,
+  capString,
+  consumeQuota,
+  handleError,
+  jsonOk,
+  newRequestId,
+  preflight,
+  readJsonLimited,
+  requireUser,
+} from "../_shared/auth.ts";
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { status: 200, headers: corsHeaders });
-  }
+  if (req.method === "OPTIONS") return preflight(req);
+  const requestId = newRequestId();
 
   try {
-    const { task, dealId, workspaceId, options = {}, contact, demo } = await req.json();
+    const auth = await requireUser(req);
+    const { task, dealId, workspaceId, options = {}, contact, demo } = await readJsonLimited(req, 200_000);
 
-    if (!task || typeof task !== "string") {
-      return json({ error: "task is required" }, 400);
+    if (!task || typeof task !== "string") throw new HttpError(400, "task is required");
+    if (dealId !== undefined && dealId !== null && (typeof dealId !== "string" || !UUID_RE.test(dealId))) {
+      throw new HttpError(400, "dealId must be a valid UUID");
     }
 
-    // DEMO path: no API call.
+    // DEMO path: signed-in only, no quota, no API call, no DB read.
     if (demo === true) {
-      return json({
-        result: `[demo] Task "${task}" for deal ${dealId ?? "n/a"}. No live analysis was performed.`,
+      return jsonOk({
+        result: `[demo] Task "${capString(task, 200)}" for deal ${dealId ?? "n/a"}. No live analysis was performed.`,
         model: "demo",
-      });
+        demo: true,
+      }, req);
     }
 
-    // Ground the task in the deal record when we can read it (RLS applies via caller token).
+    await consumeQuota(auth);
+
+    // Ground the task in the deal record through the caller's RLS-bound client; a deal that is not
+    // visible to the caller is treated as not found.
     let deal: unknown = null;
-    const authHeader = req.headers.get("Authorization");
-    if (dealId && authHeader) {
-      const supabase = createClient(
-        Deno.env.get("SUPABASE_URL") ?? "",
-        Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-        { global: { headers: { Authorization: authHeader } } },
-      );
-      const { data } = await supabase.from("deals").select("*").eq("id", dealId).maybeSingle();
-      deal = data ?? null;
+    if (dealId) {
+      const { data, error } = await auth.userClient.from("deals").select("*").eq("id", dealId).maybeSingle();
+      if (error) throw error;
+      if (!data) throw new HttpError(404, "Deal not found");
+      deal = data;
     }
 
     const instructions =
@@ -62,18 +55,17 @@ Deno.serve(async (req: Request) => {
       `Return the finished deliverable as plain text, ready to use.`;
 
     const input = [
-      `Task: ${task}`,
+      `Task: ${capString(task, 2000)}`,
       `Deal ID: ${dealId ?? "none"}`,
-      `Deal record: ${deal ? JSON.stringify(deal) : "not available"}`,
-      contact ? `Contact: ${JSON.stringify(contact)}` : "",
-      workspaceId ? `Workspace: ${workspaceId}` : "",
-      `Options: ${JSON.stringify(options)}`,
+      `Deal record: ${deal ? capJson(deal, 12000) : "not available"}`,
+      contact ? `Contact: ${capJson(contact, 8000)}` : "",
+      workspaceId ? `Workspace: ${capString(workspaceId, 100)}` : "",
+      `Options: ${capJson(options, 4000)}`,
     ].filter(Boolean).join("\n");
 
     const result = await createText({ tier: "fast", instructions, input, maxOutputTokens: 2000 });
-    return json({ result });
+    return jsonOk({ result }, req);
   } catch (error) {
-    console.error("execute-deal-ai failed:", error);
-    return json({ error: error instanceof Error ? error.message : "Unknown error" }, errorStatus(error));
+    return handleError(error, requestId, "execute-deal-ai", req);
   }
 });

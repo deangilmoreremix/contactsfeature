@@ -64,18 +64,20 @@ export async function loadOwnedContactAndDeal(db: DbClient, contactId: string, u
     .eq("user_id", userId)
     .maybeSingle();
 
-  if (cErr) throw new AccessError(`Failed to load contact: ${cErr.message || "database error"}`, 500);
+  // Database detail stays out of the message (it reaches HTTP clients); callers log via their own error handler.
+  if (cErr) throw new AccessError("Failed to load contact", 500);
   if (!contact) throw new AccessError("Contact not found", 404);
 
   const { data: deal, error: dErr } = await db
     .from("deals")
     .select("*")
     .eq("contact_id", contactId)
+    .eq("user_id", userId)
     .order("updated_at", { ascending: false })
     .limit(1)
     .maybeSingle();
 
-  if (dErr) throw new AccessError(`Failed to load deal: ${dErr.message || "database error"}`, 500);
+  if (dErr) throw new AccessError("Failed to load deal", 500);
 
   return { contact: contact as any, deal: (deal || null) as any };
 }

@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createStructured } from "../_shared/responses.ts";
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 /**
  * Deal Health Analysis Edge Function - ProductIntel Pro
@@ -225,38 +226,22 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false,
-        },
-      }
-    )
+    const auth = await requireUser(req)
+    const supabaseClient = auth.userClient
+    const user = { user: auth.user }
 
-    const authHeader = req.headers.get('Authorization') ?? ''
-    const token = authHeader.replace('Bearer ', '')
-    const { data: user } = await supabaseClient.auth.getUser(token)
+    const __body = await readJsonLimited(req, 1_000_000)
 
-    if (!user.user) {
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized' }),
-        {
-          status: 401,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        }
-      )
-    }
+    await consumeQuotaUnlessDemo(auth, __body)
 
-    const requestData: DealHealthAnalysisRequest = await req.json()
+    const requestData: DealHealthAnalysisRequest = __body
 
     if (requestData.demo !== true && (!requestData.dealId || !requestData.dealData) && requestData.deal) {
       requestData.dealId = requestData.deal.id ?? requestData.deal.dealId ?? 'unknown'
@@ -288,7 +273,7 @@ serve(async (req) => {
       } catch (aiError) {
         console.error('Deal health model error:', aiError)
         return new Response(
-          JSON.stringify({ error: 'AI deal health analysis failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          JSON.stringify({ error: 'AI deal health analysis failed' }),
           { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
@@ -299,8 +284,8 @@ serve(async (req) => {
       .from('ai_usage_logs')
       .insert({
         user_id: user.user.id,
-        feature_used: 'deal-health-analysis',
-        model_id: modelUsed,
+        feature: 'deal-health-analysis',
+        model: modelUsed,
         tokens_used: JSON.stringify(healthAnalysis).length,
         success: true
       })
@@ -313,19 +298,9 @@ serve(async (req) => {
     )
 
   } catch (error) {
-    console.error('Deal health analysis error:', error)
-
-    return new Response(
-      JSON.stringify({
-        error: error.message || 'Internal server error during deal health analysis'
-      }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      }
-    )
+    return handleError(error, requestId, 'deal-health-analysis', req)
   }
-})
+}))
 
 async function generateDealHealthAnalysis(request: DealHealthAnalysisRequest): Promise<DealHealthAnalysis> {
   const { dealData, benchmarkData, analysisPreferences } = request

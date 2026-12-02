@@ -1,4 +1,6 @@
 const { supabase } = require('./_supabaseClient');
+const { failure } = require('./_errors');
+const { isValidUUID } = require('./_validation');
 const { withAuth } = require('./_auth');
 const { createConversation, deleteConversation } = require('./_responses');
 
@@ -124,22 +126,28 @@ exports.handler = withAuth(async (event, user) => {
       if (!leadId) {
         return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'leadId is required' }) };
       }
+      if (!isValidUUID(leadId)) {
+        return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'leadId must be a valid UUID' }) };
+      }
       const threadId = await getOrCreateThread(leadId, user);
       return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ threadId }) };
     }
 
     if (action === 'cleanup') {
-      const count = await cleanupOldThreads(daysOld || 90, user);
+      // daysOld: whole number of days, 1..365 (default 90).
+      let days = 90;
+      if (daysOld !== undefined && daysOld !== null) {
+        if (typeof daysOld !== 'number' || !Number.isInteger(daysOld) || daysOld < 1 || daysOld > 365) {
+          return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'daysOld must be a whole number between 1 and 365' }) };
+        }
+        days = daysOld;
+      }
+      const count = await cleanupOldThreads(days, user);
       return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ cleaned: count }) };
     }
 
     return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Invalid action. Use "getOrCreate" or "cleanup".' }) };
   } catch (err) {
-    console.error('[manage-sdr-thread] error:', err);
-    return {
-      statusCode: err.statusCode || 500,
-      headers: corsHeaders,
-      body: JSON.stringify({ error: 'Thread management failed', details: err.message })
-    };
+    return failure('manage-sdr-thread', err, 'Thread management failed');
   }
 });

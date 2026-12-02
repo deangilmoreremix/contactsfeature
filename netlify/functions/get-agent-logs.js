@@ -1,4 +1,5 @@
 const { supabase } = require('./_supabaseClient');
+const { serverError, failure } = require('./_errors');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { UUID_RE, parseJsonBody } = require('./_agentCatalog');
 
@@ -36,8 +37,8 @@ exports.handler = withAuth(async (event, user) => {
       logsQuery.order('created_at', { ascending: false }).limit(limit),
       runsQuery.order('created_at', { ascending: false }).limit(limit),
     ]);
-    if (logsRes.error) return errorResponse(500, `Failed to load agent logs: ${logsRes.error.message}`);
-    if (runsRes.error) return errorResponse(500, `Failed to load agent runs: ${runsRes.error.message}`);
+    if (logsRes.error) return serverError('get-agent-logs', logsRes.error, { message: 'Failed to load agent logs' });
+    if (runsRes.error) return serverError('get-agent-logs', runsRes.error, { message: 'Failed to load agent runs' });
 
     const logs = [
       ...(logsRes.data || []).map((l) => ({
@@ -56,6 +57,6 @@ exports.handler = withAuth(async (event, user) => {
 
     return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ logs }) };
   } catch (err) {
-    return errorResponse(500, err.message || 'Failed to load agent logs');
+    return failure('get-agent-logs', err, 'Failed to load agent logs');
   }
 });

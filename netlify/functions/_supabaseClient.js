@@ -16,7 +16,9 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 });
 
 function getUserClient(authHeader) {
-  const anonKey = process.env.SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
+  // Never fall back to the service-role key: a user-scoped client must not bypass RLS.
+  const anonKey = process.env.SUPABASE_ANON_KEY;
+  if (!anonKey) throw new Error("[Supabase] Missing required SUPABASE_ANON_KEY environment variable");
   return createClient(SUPABASE_URL, anonKey, {
     global: { headers: { Authorization: authHeader } },
     auth: { persistSession: false },

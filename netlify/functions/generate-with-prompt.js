@@ -1,13 +1,21 @@
 const { supabase } = require('./_supabaseClient');
 const { extractPreferences, buildPreferencesPromptBlock, resolveModel, resolveTemperature, resolveMaxTokens } = require('./_sdrPreferences');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { validateContactId, parseBody } = require('./_validation');
 const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
+const { serverError } = require('./_errors');
+const { withUntrustedNotice } = require('./_untrusted');
+const { isValidUUID } = require('./_validation');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
 const log = createLogger('generate-with-prompt');
 
-exports.handler = withAuth(async (event, user) => {
+const MAX_PROMPT = 8000;
+const MAX_CUSTOM_INPUT = 4000;
+const MAX_OUTPUT_FORMAT = 500;
+
+exports.handler = withAuthQuota(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   const body = parseBody(event);
@@ -17,6 +25,15 @@ exports.handler = withAuth(async (event, user) => {
 
   if (!prompt && !promptId) {
     return errorResponse(400, 'Prompt or prompt ID is required');
+  }
+  for (const [name, value, max] of [['prompt', prompt, MAX_PROMPT], ['customInput', customInput, MAX_CUSTOM_INPUT], ['outputFormat', outputFormat, MAX_OUTPUT_FORMAT]]) {
+    if (value !== undefined && value !== null) {
+      if (typeof value !== 'string') return errorResponse(400, `${name} must be a string`);
+      if (value.length > max) return errorResponse(400, `${name} must be at most ${max} characters`);
+    }
+  }
+  for (const [name, value] of [['promptId', promptId], ['contactId', contactId], ['dealId', dealId]]) {
+    if (value !== undefined && value !== null && !isValidUUID(value)) return errorResponse(400, `${name} must be a valid UUID`);
   }
 
   const prefs = extractPreferences(body);
@@ -33,7 +50,7 @@ exports.handler = withAuth(async (event, user) => {
         .eq('user_id', user.id)
         .maybeSingle();
 
-      if (contactError) throw new Error(`Database error: ${contactError.message}`);
+      if (contactError) return serverError('generate-with-prompt', contactError, { message: 'Failed to load contact' });
       contact = contactData;
     }
 
@@ -45,7 +62,7 @@ exports.handler = withAuth(async (event, user) => {
         .eq('user_id', user.id)
         .maybeSingle();
 
-      if (dealError) throw new Error(`Database error: ${dealError.message}`);
+      if (dealError) return serverError('generate-with-prompt', dealError, { message: 'Failed to load deal' });
       deal = dealData;
     }
 
@@ -83,7 +100,10 @@ Generate the content now.`;
     log.info('Generating content with prompt', { promptId, contactId, dealId });
 
     const content = await callOpenAI(
-      [{ role: 'user', content: fullPrompt }],
+      [
+        { role: 'system', content: withUntrustedNotice('You write sales content for the account owner from the prompt and CRM context they provide.') },
+        { role: 'user', content: fullPrompt },
+      ],
       { model, temperature, maxTokens }
     );
 
@@ -111,9 +131,8 @@ Generate the content now.`;
       body: JSON.stringify(result),
     };
   } catch (error) {
-    log.error('Content generation failed', { promptId, contactId, error: error.message });
-    await logGeneration({ userId: user.id, promptId, contactId, dealId, success: false, error: error.message });
-    return errorResponse(500, 'Content generation failed');
+    await logGeneration({ userId: user.id, promptId, contactId, dealId, success: false, error: 'generation failed' });
+    return serverError('generate-with-prompt', error, { message: 'Content generation failed' });
   }
 });
 
@@ -162,6 +181,6 @@ async function logGeneration({ userId, promptId, contactId, dealId, success, err
       created_at: new Date().toISOString(),
     });
   } catch (err) {
-    console.error('Failed to log generation:', err);
+    serverError('generate-with-prompt', err, { message: 'Failed to log generation' });
   }
 }

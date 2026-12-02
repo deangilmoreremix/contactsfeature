@@ -13,7 +13,7 @@ import { logger } from "../core/logger";
 export async function runVideoAgent(
   contactId: string,
   template: string = "explainer",
-  opts: CreateVideoScriptOptions = {}
+  opts: CreateVideoScriptOptions
 ) {
   const db = opts.db ?? supabase;
   const { scriptText, storyboard, mood } = await createVideoScript(contactId, template, opts);

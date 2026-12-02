@@ -1,5 +1,7 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { serverError, failure } = require('./_errors');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { createResponse } = require('./_responses');
 const { UUID_RE, parseJsonBody } = require('./_agentCatalog');
 const { isDemoRequest } = require('./_demo');
@@ -32,7 +34,7 @@ function clip(value, max) {
  * Grounded in the caller's own deal row (deals.user_id) and, when contact.id is supplied, the caller's own contact row.
  * The contact object sent by the client is used only to find the id (and to detect demo contacts); the stored row is what the model sees.
  */
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   const body = parseJsonBody(event);
   if (!body) return errorResponse(400, 'Invalid JSON body');
 
@@ -58,14 +60,14 @@ exports.handler = withAuth(async (event, user) => {
     let deal = null;
     if (dealId) {
       const { data, error } = await supabase.from('deals').select('*').eq('id', dealId).eq('user_id', user.id).maybeSingle();
-      if (error) return errorResponse(500, `Failed to load deal: ${error.message}`);
+      if (error) return serverError('execute-deal-ai', error, { message: 'Failed to load deal' });
       if (!data) return errorResponse(404, 'Deal not found');
       deal = data;
     }
     let contactRow = null;
     if (contactId) {
       const { data, error } = await supabase.from('contacts').select('*').eq('id', contactId).eq('user_id', user.id).maybeSingle();
-      if (error) return errorResponse(500, `Failed to load contact: ${error.message}`);
+      if (error) return serverError('execute-deal-ai', error, { message: 'Failed to load contact' });
       if (!data) return errorResponse(404, 'Contact not found');
       contactRow = data;
     }
@@ -82,6 +84,6 @@ exports.handler = withAuth(async (event, user) => {
     if (!response.text || !response.text.trim()) return errorResponse(502, 'The AI returned no text');
     return ok({ result: response.text, model: response.model });
   } catch (err) {
-    return errorResponse(err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? (err.statusCode === 401 ? 502 : err.statusCode) : 500, err.message || 'Deal AI failed');
+    return failure('execute-deal-ai', err, 'Deal AI failed');
   }
 });

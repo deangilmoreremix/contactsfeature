@@ -4,7 +4,9 @@
 // The contact (and deal) must belong to the authenticated user. AI runs through the OpenAI Responses API only.
 // Demo (body.demo === true or a mock contact): flagged `demo: true`, no OpenAI call, no DB access.
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { failure } = require('./_errors');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { isDemoRequest } = require('./_demo');
 const responses = require('./_responses');
 const { createResponsesAI } = require('../../lib/skills/ai');
@@ -16,7 +18,7 @@ function ok(payload) {
   return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(payload) };
 }
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   let body;
   try {
     body = JSON.parse(event.body || '{}');
@@ -65,7 +67,6 @@ exports.handler = withAuth(async (event, user) => {
     });
     return ok({ skillId, contactId: contact.id, dealId: deal ? deal.id : null, result: output.output });
   } catch (err) {
-    console.error('[skills-api]', err);
-    return errorResponse(err.statusCode || 500, err.message || 'Skill failed');
+    return failure('skills-api', err, 'Skill failed');
   }
-});
+}, { free: (b) => b.action === 'list' });

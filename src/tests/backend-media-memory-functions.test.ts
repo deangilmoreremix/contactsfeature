@@ -141,6 +141,7 @@ function load(name: string, dbOpts: Parameters<typeof makeDb>[1] = {}, fetchImpl
   const supabaseStub = {
     createClient: (_url: string, _key: string, o: any) => ({
       from: db.from,
+      rpc: async () => ({ data: true, error: null }),
       auth: {
         getUser: async () =>
           o?.global?.headers?.Authorization === 'Bearer good'

@@ -1,4 +1,5 @@
 const { supabase } = require('./_supabaseClient');
+const { serverError, failure } = require('./_errors');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { PERSONA_IDS } = require('./_personas');
 const { BUILTIN_AGENTS, UUID_RE, parseJsonBody } = require('./_agentCatalog');
@@ -103,7 +104,7 @@ exports.handler = withAuth(async (event, user) => {
       if (typeof body.contactId !== 'string' || !UUID_RE.test(body.contactId)) return errorResponse(400, 'contactId must be a valid contact UUID');
       const { data: contact, error: contactError } = await supabase
         .from('contacts').select('id').eq('id', body.contactId).eq('user_id', user.id).maybeSingle();
-      if (contactError) return errorResponse(500, `Failed to verify contact: ${contactError.message}`);
+      if (contactError) return serverError('save-agent-settings', contactError, { message: 'Failed to verify contact' });
       if (!contact) return errorResponse(404, 'Contact not found');
       contactId = contact.id;
     }
@@ -113,7 +114,7 @@ exports.handler = withAuth(async (event, user) => {
     const { error: saveError } = await supabase
       .from('user_ai_settings')
       .upsert({ user_id: user.id, settings: merged, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
-    if (saveError) return errorResponse(500, `Failed to save settings: ${saveError.message}`);
+    if (saveError) return serverError('save-agent-settings', saveError, { message: 'Failed to save settings' });
 
     if (contactId) {
       const fields = {
@@ -125,15 +126,15 @@ exports.handler = withAuth(async (event, user) => {
       const { data: existing, error: findError } = await supabase
         .from('contact_agent_settings').select('id').eq('contact_id', contactId)
         .order('created_at', { ascending: false }).limit(1).maybeSingle();
-      if (findError) return errorResponse(500, `Failed to read contact settings: ${findError.message}`);
+      if (findError) return serverError('save-agent-settings', findError, { message: 'Failed to read contact settings' });
       const write = existing
         ? await supabase.from('contact_agent_settings').update(fields).eq('id', existing.id)
         : await supabase.from('contact_agent_settings').insert({ ...fields, contact_id: contactId, user_id: user.id });
-      if (write.error) return errorResponse(500, `User defaults were saved but the contact settings failed: ${write.error.message}`);
+      if (write.error) return serverError('save-agent-settings', write.error, { message: 'User defaults were saved but the contact settings failed' });
     }
 
     return ok({ success: true, scope: contactId ? 'user+contact' : 'user', settings: merged[SETTINGS_KEY] });
   } catch (err) {
-    return errorResponse(500, err.message || 'Failed to save settings');
+    return failure('save-agent-settings', err, 'Failed to save settings');
   }
 });

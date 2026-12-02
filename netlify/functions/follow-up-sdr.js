@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { buildSdrSystemPrompt, parseJsonResponse } = require('./_streamingUtils');
 const { createStreamingResponse } = require('./_openaiClient');
 const { createLogger, generateCorrelationId } = require('./_logger');
@@ -10,7 +11,7 @@ const { isDemoRequest, demoResponse } = require('./_demo');
 const log = createLogger('follow-up-sdr');
 
 // Main handler - supports both streaming and non-streaming
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   // Check if streaming is requested
@@ -195,7 +196,7 @@ Return ONLY valid JSON with "subject" and "body" fields. Example: {"subject": "R
             controller.close();
           } catch (error) {
             log.error('Streaming follow-up failed', { contactId, error: error.message });
-            const errorData = JSON.stringify({ type: 'error', error: error.message });
+            const errorData = JSON.stringify({ type: 'error', error: 'The AI request failed. Please try again.' });
             controller.enqueue(encoder.encode(`data: ${errorData}\n\n`));
             controller.close();
           }

@@ -1,5 +1,6 @@
 import { responsesClient, ToolHandler, FunctionTool } from "./responsesClient";
-import { openaiFunctionRouter } from "./openaiFunctionRouter";
+import { openaiFunctionRouter, ToolContext } from "./openaiFunctionRouter";
+import { withUntrustedNotice } from "./untrusted";
 import { logger } from "./logger";
 import type { ModelTier } from "./modelConfig";
 
@@ -26,6 +27,8 @@ interface CallOpenAIOptions {
   jsonSchema?: { name?: string; schema: any; strict?: boolean };
   maxOutputTokens?: number;
   maxTurns?: number;
+  /** Authenticated run context (user + contact). Required for any tool that acts on CRM data. */
+  context?: ToolContext;
 }
 
 /**
@@ -38,7 +41,7 @@ export async function callOpenAI(
   userPrompt: string,
   options: CallOpenAIOptions = {}
 ): Promise<string | any> {
-  const { model, tier, tools = [], systemPrompt, webSearch, jsonSchema, maxOutputTokens, maxTurns } = options || {};
+  const { model, tier, tools = [], systemPrompt, webSearch, jsonSchema, maxOutputTokens, maxTurns, context } = options || {};
 
   const apiTools: any[] = tools.map((t) => ({
     type: "function",
@@ -51,7 +54,7 @@ export async function callOpenAI(
 
   const handlers: Record<string, ToolHandler> = {};
   for (const t of tools) {
-    handlers[t.function.name] = (args) => openaiFunctionRouter(t.function.name, args);
+    handlers[t.function.name] = (args) => openaiFunctionRouter(t.function.name, args, context);
   }
 
   logger.debug("Calling OpenAI Responses API", { model, tier, hasTools: apiTools.length > 0 });
@@ -59,7 +62,7 @@ export async function callOpenAI(
   const result = await responsesClient.runToolLoop({
     model,
     tier,
-    instructions: systemPrompt,
+    instructions: withUntrustedNotice(systemPrompt),
     input: userPrompt,
     tools: apiTools,
     handlers,

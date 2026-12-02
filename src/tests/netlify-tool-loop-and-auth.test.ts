@@ -151,6 +151,7 @@ describe('Netlify functions require authentication', () => {
   const getUser = vi.fn();
   const supabaseStub = {
     from: () => ({ insert: async () => ({}), select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) }),
+    rpc: async () => ({ data: true, error: null }),
   };
   const stubs = {
     '@supabase/supabase-js': { createClient: () => supabaseStub },

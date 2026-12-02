@@ -9,8 +9,33 @@
  * - AWS SES
  */
 
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac, createVerify, timingSafeEqual, X509Certificate } from 'crypto';
 import { logger } from '../core/logger';
+
+/** Accepted clock skew / replay window for HMAC style providers. */
+export const WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 5 * 60;
+/** SNS retries deliveries for a while, so its window is wider. */
+const SNS_TIMESTAMP_TOLERANCE_SECONDS = 15 * 60;
+
+/** Constant-time string comparison (lengths are compared first, which only reveals the length). */
+function safeCompare(a: string, b: string): boolean {
+  const ab = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+/** Parses seconds or milliseconds since the epoch; returns seconds or null when not a number. */
+function toEpochSeconds(value: string | undefined): number | null {
+  if (value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+}
+
+function timestampFresh(epochSeconds: number | null, toleranceSeconds = WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS): boolean {
+  if (epochSeconds === null) return false;
+  return Math.abs(Math.floor(Date.now() / 1000) - epochSeconds) <= toleranceSeconds;
+}
 
 // Configuration for webhook secrets
 interface WebhookConfig {
@@ -141,41 +166,30 @@ function validateAgentMailSignature(
     return { valid: false, error: 'Missing X-AgentMail-Signature header' };
   }
   
+  const ts = toEpochSeconds(timestamp as string | undefined);
+  if (!timestampFresh(ts)) {
+    return { valid: false, error: 'Missing or stale timestamp' };
+  }
+
   try {
-    // Create signature payload: timestamp + "." + body
-    const timestampValue = timestamp || Math.floor(Date.now() / 1000).toString();
-    const payload = `${timestampValue}.${req.body}`;
-    
-    // Compute expected signature
-    const expectedSignature = createHmac('sha256', secret)
-      .update(payload)
-      .digest('hex');
-    
-    // Compare signatures (timing-safe)
-    const sigBuffer = Buffer.from(signature as string, 'hex');
-    const expectedBuffer = Buffer.from(expectedSignature, 'hex');
-    
-    if (sigBuffer.length !== expectedBuffer.length) {
-      return { valid: false, error: 'Invalid signature format' };
-    }
-    
-    const valid = timingSafeEqual(sigBuffer, expectedBuffer);
-    
+    // Signature payload: timestamp + "." + body
+    const payload = `${timestamp}.${req.body}`;
+    const expectedSignature = createHmac('sha256', secret).update(payload).digest('hex');
+    const valid = safeCompare(String(signature).toLowerCase(), expectedSignature);
+
     if (!valid) {
-      logger.warn('AgentMail signature validation failed', {
-        providedSignature: signature,
-        expectedSignature
-      });
+      // Never log the expected (or provided) signature.
+      logger.warn('AgentMail signature validation failed');
     }
-    
+
     return {
       valid,
       provider: 'agentmail',
-      timestamp: timestamp ? parseInt(timestamp as string, 10) : undefined,
+      timestamp: ts ?? undefined,
       error: valid ? undefined : 'Invalid signature'
     };
   } catch (error) {
-    logger.error('Error validating AgentMail signature', { error });
+    logger.error('Error validating AgentMail signature', { message: error instanceof Error ? error.message : 'unknown' });
     return { valid: false, error: 'Signature validation error' };
   }
 }
@@ -200,31 +214,29 @@ function validateSendGridSignature(
     return { valid: false, error: 'Missing X-SendGrid-Signature header' };
   }
   
+  const ts = toEpochSeconds(timestamp as string | undefined);
+  if (!timestampFresh(ts)) {
+    return { valid: false, error: 'Missing or stale timestamp' };
+  }
+
   try {
-    // SendGrid uses: timestamp + "." + body
-    const timestampValue = timestamp || Math.floor(Date.now() / 1000).toString();
-    const payload = `${timestampValue}.${req.body}`;
-    
-    // Compute expected signature
-    const expectedSignature = createHmac('sha256', secret)
-      .update(payload)
-      .digest('base64');
-    
-    // SendGrid signature is base64 encoded
-    const valid = signature === expectedSignature;
-    
+    // SendGrid uses: timestamp + "." + body (base64 HMAC)
+    const payload = `${timestamp}.${req.body}`;
+    const expectedSignature = createHmac('sha256', secret).update(payload).digest('base64');
+    const valid = safeCompare(String(signature), expectedSignature);
+
     if (!valid) {
       logger.warn('SendGrid signature validation failed');
     }
-    
+
     return {
       valid,
       provider: 'sendgrid',
-      timestamp: timestamp ? parseInt(timestamp as string, 10) : undefined,
+      timestamp: ts ?? undefined,
       error: valid ? undefined : 'Invalid signature'
     };
   } catch (error) {
-    logger.error('Error validating SendGrid signature', { error });
+    logger.error('Error validating SendGrid signature', { message: error instanceof Error ? error.message : 'unknown' });
     return { valid: false, error: 'Signature validation error' };
   }
 }
@@ -252,30 +264,33 @@ function validateMailgunSignature(
     return { valid: false, error: 'Missing Mailgun signature headers' };
   }
   
+  const ts = toEpochSeconds(timestamp as string | undefined);
+  if (!timestampFresh(ts)) {
+    return { valid: false, error: 'Missing or stale timestamp' };
+  }
+  if (!token) {
+    return { valid: false, error: 'Missing Mailgun token' };
+  }
+
   try {
-    const timestampValue = timestamp as string;
-    const tokenValue = token || '';
-    
-    // Compute expected signature: HMAC-SHA256(secret, timestamp + token)
-    const payload = timestampValue + tokenValue;
+    // HMAC-SHA256(secret, timestamp + token)
     const expectedSignature = createHmac('sha256', secret)
-      .update(payload)
+      .update(String(timestamp) + String(token))
       .digest('hex');
-    
-    const valid = signature === expectedSignature;
-    
+    const valid = safeCompare(String(signature).toLowerCase(), expectedSignature);
+
     if (!valid) {
       logger.warn('Mailgun signature validation failed');
     }
-    
+
     return {
       valid,
       provider: 'mailgun',
-      timestamp: parseInt(timestampValue, 10),
+      timestamp: ts ?? undefined,
       error: valid ? undefined : 'Invalid signature'
     };
   } catch (error) {
-    logger.error('Error validating Mailgun signature', { error });
+    logger.error('Error validating Mailgun signature', { message: error instanceof Error ? error.message : 'unknown' });
     return { valid: false, error: 'Signature validation error' };
   }
 }
@@ -305,7 +320,7 @@ function validatePostmarkSignature(
       .update(req.body)
       .digest('base64');
     
-    const valid = signature === expectedSignature;
+    const valid = safeCompare(String(signature), expectedSignature);
     
     if (!valid) {
       logger.warn('Postmark signature validation failed');
@@ -317,63 +332,127 @@ function validatePostmarkSignature(
       error: valid ? undefined : 'Invalid signature'
     };
   } catch (error) {
-    logger.error('Error validating Postmark signature', { error });
+    logger.error('Error validating Postmark signature', { message: error instanceof Error ? error.message : 'unknown' });
     return { valid: false, error: 'Signature validation error' };
   }
 }
 
 /**
- * Validate AWS SES webhook signature
- * Uses SNS message verification
+ * AWS SNS (SES event publishing) certificate handling.
+ *
+ * validateWebhookSignature is synchronous, so the signing certificate must already be available: either pinned via
+ * SES_SNS_CERT_PEM, or fetched earlier with `prefetchSnsCertificate(SigningCertURL)` (which only accepts https URLs on
+ * sns.<region>.amazonaws.com[.cn]). Without a certificate the request is rejected (fail closed).
  */
+const SNS_CERT_HOST = /^sns\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$/;
+const snsCertCache = new Map<string, string>();
+
+export function isTrustedSnsCertUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && SNS_CERT_HOST.test(url.hostname) && url.pathname.endsWith('.pem') && !url.port;
+  } catch {
+    return false;
+  }
+}
+
+/** Fetches and caches the SNS signing certificate for a (trusted) SigningCertURL. Call before validating. */
+export async function prefetchSnsCertificate(certUrl: string): Promise<boolean> {
+  if (!isTrustedSnsCertUrl(certUrl)) return false;
+  if (snsCertCache.has(certUrl)) return true;
+  try {
+    const res = await fetch(certUrl, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return false;
+    const pem = await res.text();
+    const cert = new X509Certificate(pem);
+    const now = Date.now();
+    if (new Date(cert.validFrom).getTime() > now || new Date(cert.validTo).getTime() < now) return false;
+    snsCertCache.set(certUrl, pem);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Canonical string-to-sign for an SNS message (AWS documentation, "Verifying the signatures of Amazon SNS messages"). */
+function snsStringToSign(msg: Record<string, any>): string | null {
+  const type = msg.Type;
+  let fields: string[];
+  if (type === 'Notification') {
+    fields = ['Message', 'MessageId', ...(msg.Subject !== undefined ? ['Subject'] : []), 'Timestamp', 'TopicArn', 'Type'];
+  } else if (type === 'SubscriptionConfirmation' || type === 'UnsubscribeConfirmation') {
+    fields = ['Message', 'MessageId', 'SubscribeURL', 'Timestamp', 'Token', 'TopicArn', 'Type'];
+  } else {
+    return null;
+  }
+  let out = '';
+  for (const f of fields) {
+    if (typeof msg[f] !== 'string') return null;
+    out += `${f}\n${msg[f]}\n`;
+  }
+  return out;
+}
+
 function validateSESSignature(
   req: WebhookRequest,
-  secret?: string
+  _secret?: string
 ): ValidationResult {
   const snsMessageType = req.headers['x-amz-sns-message-type'];
-  
-  if (!secret) {
-    logger.warn('SES webhook secret not configured');
-    return { valid: false, error: 'Webhook secret not configured' };
-  }
-  
   if (!snsMessageType) {
     return { valid: false, error: 'Not an SNS message' };
   }
-  
+
   try {
     const body = JSON.parse(req.body);
-    
-    // For SNS, we need to verify the SignatureVersion
-    if (body.SignatureVersion === '1') {
-      // For Version 1, verify using the signing cert URL
-      // This is more complex and typically requires fetching the certificate
-      logger.info('SNS SignatureVersion 1 detected - performing basic validation');
-      
-      // Basic check: verify message contains required fields
-      if (!body.Signature || !body.SigningCertURL) {
-        return { valid: false, error: 'Invalid SNS message format' };
-      }
-      
-      // Note: Full verification requires:
-      // 1. Fetch certificate from SigningCertURL
-      // 2. Verify certificate domain
-      // 3. Verify signature using public key
-      // This is simplified for demonstration
-      
-      return {
-        valid: true, // Would require full implementation
-        provider: 'ses',
-        error: undefined
-      };
+
+    if (body.SignatureVersion !== '1' && body.SignatureVersion !== '2') {
+      return { valid: false, error: 'Unsupported SNS SignatureVersion' };
     }
-    
+    if (typeof body.Signature !== 'string' || typeof body.SigningCertURL !== 'string') {
+      return { valid: false, error: 'Invalid SNS message format' };
+    }
+    if (!isTrustedSnsCertUrl(body.SigningCertURL)) {
+      return { valid: false, error: 'Untrusted SigningCertURL' };
+    }
+
+    // Replay window on the message timestamp.
+    const ts = Math.floor(new Date(body.Timestamp).getTime() / 1000);
+    if (!Number.isFinite(ts) || !timestampFresh(ts, SNS_TIMESTAMP_TOLERANCE_SECONDS)) {
+      return { valid: false, error: 'Missing or stale timestamp' };
+    }
+
+    // Optional topic pinning.
+    const expectedTopic = process.env.SES_SNS_TOPIC_ARN;
+    if (expectedTopic && body.TopicArn !== expectedTopic) {
+      return { valid: false, error: 'Unexpected SNS topic' };
+    }
+
+    const pem = process.env.SES_SNS_CERT_PEM || snsCertCache.get(body.SigningCertURL);
+    if (!pem) {
+      return { valid: false, error: 'SNS signing certificate not available' };
+    }
+
+    const stringToSign = snsStringToSign(body);
+    if (stringToSign === null) {
+      return { valid: false, error: 'Invalid SNS message format' };
+    }
+
+    const verifier = createVerify(body.SignatureVersion === '2' ? 'RSA-SHA256' : 'RSA-SHA1');
+    verifier.update(stringToSign, 'utf8');
+    const valid = verifier.verify(pem, body.Signature, 'base64');
+
+    if (!valid) {
+      logger.warn('SES/SNS signature validation failed');
+    }
+
     return {
-      valid: false,
-      error: 'Unsupported SNS SignatureVersion'
+      valid,
+      provider: 'ses',
+      timestamp: ts,
+      error: valid ? undefined : 'Invalid signature'
     };
   } catch (error) {
-    logger.error('Error validating SES signature', { error });
+    logger.error('Error validating SES signature', { message: error instanceof Error ? error.message : 'unknown' });
     return { valid: false, error: 'Signature validation error' };
   }
 }
@@ -412,7 +491,7 @@ export function createWebhookValidationMiddleware(provider: EmailProvider) {
     if (!result.valid) {
       logger.warn('Webhook validation failed', {
         provider,
-        error: result.error,
+        reason: result.error,
         path: req.path
       });
       return res.status(401).json({ error: 'Invalid signature' });

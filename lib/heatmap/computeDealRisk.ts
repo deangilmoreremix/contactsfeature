@@ -57,11 +57,13 @@ async function defaultGenerate(prompt: string, schema: { name: string; schema: a
 }
 
 /**
- * Loads a deal (+ its contact) and verifies ownership when `userId` is given.
+ * Loads a deal (+ its contact) and verifies ownership (`userId` is required).
  * Throws HeatmapError(404) for a missing deal or a deal owned by someone else (same message, so
  * ids cannot be probed).
  */
 export async function loadDealContext(dealId: string, opts: Pick<HeatmapOptions, "db" | "userId"> = {}) {
+  // Ownership is mandatory: a missing userId would let a caller read any tenant's deal.
+  if (!opts.userId) throw new Error("loadDealContext requires a userId");
   const db = opts.db ?? supabase;
 
   const { data: deal, error: dErr } = await db
@@ -71,8 +73,8 @@ export async function loadDealContext(dealId: string, opts: Pick<HeatmapOptions,
     .maybeSingle();
 
   if (dErr) {
-    logger.error("Heatmap: failed to load deal", { dealId, dErr });
-    throw new HeatmapError(`Failed to load deal: ${dErr.message || "database error"}`, 500);
+    logger.error("Heatmap: failed to load deal", { dealId, message: dErr.message });
+    throw new HeatmapError("Failed to load deal", 500);
   }
   if (!deal || !deal.contact_id) throw new HeatmapError("Deal not found", 404);
 
@@ -85,10 +87,10 @@ export async function loadDealContext(dealId: string, opts: Pick<HeatmapOptions,
     .maybeSingle();
 
   if (cErr) {
-    logger.error("Heatmap: failed to load contact", { dealId, cErr });
-    throw new HeatmapError(`Failed to load contact: ${cErr.message || "database error"}`, 500);
+    logger.error("Heatmap: failed to load contact", { dealId, message: cErr.message });
+    throw new HeatmapError("Failed to load contact", 500);
   }
-  if (!contact || (opts.userId && contact.user_id !== opts.userId)) {
+  if (!contact || contact.user_id !== opts.userId) {
     throw new HeatmapError("Deal not found", 404);
   }
 

@@ -98,7 +98,7 @@ describe('netlify functions: demo mode vs real mode', () => {
     });
     return chain;
   };
-  const supabaseStub = { from: (table: string) => { fromSpy(table); return makeChain(table); } };
+  const supabaseStub = { from: (table: string) => { fromSpy(table); return makeChain(table); }, rpc: async () => ({ data: true, error: null }) };
   const stubs = {
     '@supabase/supabase-js': { createClient: () => supabaseStub },
     './_supabaseClient': { supabase: supabaseStub, getUserClient: () => ({ auth: { getUser } }) },

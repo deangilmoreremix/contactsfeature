@@ -1,174 +1,162 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import {
+  HttpError,
+  UUID_RE,
+  capString,
+  handleError,
+  jsonOk,
+  newRequestId,
+  preflight,
+  readJsonLimited,
+  requireUser,
+} from '../_shared/auth.ts'
 
-const corsHeaders = {
-  'Access-control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+const EVENT_TYPES = ['interaction', 'milestone', 'status_change', 'ai_insight', 'file_upload']
+const STATUSES = ['completed', 'pending', 'in_progress']
+const COLUMNS = 'id, contact_id, event_type, title, description, status, event_timestamp, channel, sentiment, score, metadata, is_predicted, created_at, updated_at'
 
 serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
+  if (req.method === 'OPTIONS') return preflight(req)
+  const requestId = newRequestId()
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
-
-    const { action, contactId, eventData, filters } = await req.json()
+    // The user-scoped client is passed into every helper; RLS limits rows to the caller's contacts.
+    const { userClient } = await requireUser(req)
+    const { action, contactId, eventData, filters } = await readJsonLimited(req, 100_000)
 
     let result
-
     switch (action) {
       case 'get_events':
-        result = await getJourneyEvents(contactId, filters)
+        result = await getJourneyEvents(userClient, requireUuid(contactId, 'contactId'), filters)
         break
       case 'add_event':
-        result = await addJourneyEvent(contactId, eventData)
+        result = await addJourneyEvent(userClient, requireUuid(contactId, 'contactId'), eventData)
         break
       case 'update_event':
-        result = await updateJourneyEvent(eventData.id, eventData)
+        result = await updateJourneyEvent(userClient, requireUuid(eventData?.id, 'eventData.id'), eventData)
         break
       case 'delete_event':
-        result = await deleteJourneyEvent(eventData.id)
+        result = await deleteJourneyEvent(userClient, requireUuid(eventData?.id, 'eventData.id'))
         break
       case 'get_timeline':
-        result = await getJourneyTimeline(contactId, filters)
+        result = await getJourneyTimeline(userClient, requireUuid(contactId, 'contactId'), filters)
         break
       default:
-        throw new Error(`Unknown action: ${action}`)
+        throw new HttpError(400, 'Unknown action')
     }
 
-    return new Response(JSON.stringify(result), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return jsonOk(result, req)
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return handleError(error, requestId, 'journey-manager', req)
   }
 })
 
-async function getJourneyEvents(contactId: string, filters: any = {}) {
-  let query = supabaseClient
+function requireUuid(v: unknown, name: string): string {
+  if (typeof v !== 'string' || !UUID_RE.test(v)) throw new HttpError(400, `${name} is required`)
+  return v
+}
+
+/** Output rows expose `event_date` (alias of event_timestamp) for existing consumers. */
+function shape(row: any) {
+  return row ? { ...row, event_date: row.event_timestamp } : row
+}
+
+function eventFields(eventData: any) {
+  if (!eventData || typeof eventData !== 'object') throw new HttpError(400, 'eventData is required')
+  const out: Record<string, unknown> = {}
+  if (eventData.eventType !== undefined) {
+    if (!EVENT_TYPES.includes(eventData.eventType)) throw new HttpError(400, `eventType must be one of: ${EVENT_TYPES.join(', ')}`)
+    out.event_type = eventData.eventType
+  }
+  if (eventData.title !== undefined) out.title = capString(eventData.title, 300)
+  if (eventData.description !== undefined) out.description = capString(eventData.description, 5000)
+  if (eventData.eventDate !== undefined) {
+    const d = new Date(eventData.eventDate)
+    if (Number.isNaN(d.getTime())) throw new HttpError(400, 'eventDate is invalid')
+    out.event_timestamp = d.toISOString()
+  }
+  if (eventData.status !== undefined) {
+    if (!STATUSES.includes(eventData.status)) throw new HttpError(400, `status must be one of: ${STATUSES.join(', ')}`)
+    out.status = eventData.status
+  }
+  if (eventData.channel !== undefined) out.channel = capString(eventData.channel, 50)
+  if (eventData.metadata !== undefined && typeof eventData.metadata === 'object' && eventData.metadata !== null) {
+    if (JSON.stringify(eventData.metadata).length > 20_000) throw new HttpError(400, 'metadata too large')
+    out.metadata = eventData.metadata
+  }
+  return out
+}
+
+async function getJourneyEvents(db: SupabaseClient, contactId: string, filters: any = {}) {
+  filters = filters && typeof filters === 'object' ? filters : {}
+  let query = db
     .from('contact_journey_events')
-    .select('*')
+    .select(COLUMNS)
     .eq('contact_id', contactId)
-    .order('event_date', { ascending: false })
+    .order('event_timestamp', { ascending: false })
 
-  if (filters.eventType) {
-    query = query.eq('event_type', filters.eventType)
-  }
-
-  if (filters.status) {
-    query = query.eq('status', filters.status)
-  }
-
-  if (filters.dateFrom) {
-    query = query.gte('event_date', filters.dateFrom)
-  }
-
-  if (filters.dateTo) {
-    query = query.lte('event_date', filters.dateTo)
-  }
-
-  if (filters.limit) {
-    query = query.limit(filters.limit)
-  }
+  if (filters.eventType) query = query.eq('event_type', String(filters.eventType))
+  if (filters.status) query = query.eq('status', String(filters.status))
+  if (filters.dateFrom) query = query.gte('event_timestamp', String(filters.dateFrom))
+  if (filters.dateTo) query = query.lte('event_timestamp', String(filters.dateTo))
+  query = query.limit(Math.min(500, Math.max(1, Math.floor(Number(filters.limit)) || 200)))
 
   const { data, error } = await query
-
   if (error) throw error
-
-  return data || []
+  return (data || []).map(shape)
 }
 
-async function addJourneyEvent(contactId: string, eventData: any) {
-  const { data, error } = await supabaseClient
+async function addJourneyEvent(db: SupabaseClient, contactId: string, eventData: any) {
+  const fields = eventFields(eventData)
+  if (!fields.event_type || !fields.title) throw new HttpError(400, 'eventType and title are required')
+
+  // user_id defaults / is checked by RLS through the contact ownership policy.
+  const { data, error } = await db
     .from('contact_journey_events')
-    .insert([{
-      contact_id: contactId,
-      event_type: eventData.eventType,
-      title: eventData.title,
-      description: eventData.description,
-      event_date: eventData.eventDate,
-      status: eventData.status || 'completed',
-      metadata: eventData.metadata || {}
-    }])
-    .select()
-    .single()
+    .insert([{ contact_id: contactId, status: 'completed', ...fields }])
+    .select(COLUMNS)
+    .maybeSingle()
 
   if (error) throw error
-
-  // Log activity
-  await supabaseClient
-    .from('contact_activities')
-    .insert([{
-      contact_id: contactId,
-      activity_type: 'journey_event_added',
-      description: `Added journey event: ${eventData.title}`,
-      metadata: { eventId: data.id, eventType: eventData.eventType }
-    }])
-
-  return data
+  if (!data) throw new HttpError(404, 'Contact not found')
+  return shape(data)
 }
 
-async function updateJourneyEvent(eventId: string, eventData: any) {
-  const { data, error } = await supabaseClient
+async function updateJourneyEvent(db: SupabaseClient, eventId: string, eventData: any) {
+  const fields = eventFields(eventData)
+  if (Object.keys(fields).length === 0) throw new HttpError(400, 'Nothing to update')
+
+  const { data, error } = await db
     .from('contact_journey_events')
-    .update({
-      event_type: eventData.eventType,
-      title: eventData.title,
-      description: eventData.description,
-      event_date: eventData.eventDate,
-      status: eventData.status,
-      metadata: eventData.metadata
-    })
+    .update(fields)
     .eq('id', eventId)
-    .select()
-    .single()
+    .select(COLUMNS)
+    .maybeSingle()
 
   if (error) throw error
-
-  return data
+  if (!data) throw new HttpError(404, 'Event not found')
+  return shape(data)
 }
 
-async function deleteJourneyEvent(eventId: string) {
-  const { error } = await supabaseClient
-    .from('contact_journey_events')
-    .delete()
-    .eq('id', eventId)
-
+async function deleteJourneyEvent(db: SupabaseClient, eventId: string) {
+  const { error } = await db.from('contact_journey_events').delete().eq('id', eventId)
   if (error) throw error
-
   return { success: true }
 }
 
-async function getJourneyTimeline(contactId: string, filters: any = {}) {
-  const events = await getJourneyEvents(contactId, filters)
+async function getJourneyTimeline(db: SupabaseClient, contactId: string, filters: any = {}) {
+  const events = await getJourneyEvents(db, contactId, filters)
 
   // Group events by month/year for timeline display
   const groupedEvents = events.reduce((acc: any, event: any) => {
     const date = new Date(event.event_date)
     const monthYear = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-
-    if (!acc[monthYear]) {
-      acc[monthYear] = []
-    }
-
+    if (!acc[monthYear]) acc[monthYear] = []
     acc[monthYear].push(event)
     return acc
   }, {})
 
-  // Sort months chronologically
   const sortedMonths = Object.keys(groupedEvents).sort().reverse()
 
   return {
@@ -188,7 +176,7 @@ function generateTimelineSummary(events: any[]) {
     totalEvents: events.length,
     completedEvents: 0,
     scheduledEvents: 0,
-    cancelledEvents: 0,
+    inProgressEvents: 0,
     eventTypes: {} as any,
     recentActivity: 0
   }
@@ -202,11 +190,11 @@ function generateTimelineSummary(events: any[]) {
       case 'completed':
         summary.completedEvents++
         break
-      case 'scheduled':
+      case 'pending':
         summary.scheduledEvents++
         break
-      case 'cancelled':
-        summary.cancelledEvents++
+      case 'in_progress':
+        summary.inProgressEvents++
         break
     }
 

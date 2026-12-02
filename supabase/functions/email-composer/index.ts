@@ -1,6 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createJson } from "../_shared/responses.ts";
 import { isDemoRequest } from "../_shared/demo.ts";
+import { HttpError, UUID_RE, capArray, capJson, capString, consumeQuotaUnlessDemo, handleError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
+import { generateImages as generateBannerImages } from "../_shared/images.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -29,7 +31,7 @@ interface EmailCompositionRequest {
   campaignId?: string;
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, {
       status: 200,
@@ -37,8 +39,12 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const requestId = newRequestId()
   try {
-    const requestBody: EmailCompositionRequest = await req.json();
+    const auth = await requireUser(req)
+    const __body = await readJsonLimited(req, 1_000_000);
+    await consumeQuotaUnlessDemo(auth, __body)
+    const requestBody: EmailCompositionRequest = __body
 
     // Demo requests: flagged canned output, no OpenAI call, nothing stored.
     if (isDemoRequest(requestBody)) {
@@ -69,26 +75,36 @@ Deno.serve(async (req: Request) => {
     }
 
     const {
-      contact,
-      purpose,
-      tone = "professional",
-      length = "medium",
+      contact: rawContact,
+      purpose: rawPurpose,
+      tone: rawTone = "professional",
+      length: rawLength = "medium",
       includeSignature = true,
-      webResearch,
-      companyContext,
+      webResearch: rawWebResearch,
+      companyContext: rawCompanyContext,
       generateImages = false,
-      campaignId,
     } = requestBody;
 
-    if (!contact || !purpose) {
-      return new Response(
-        JSON.stringify({ error: "Contact data and purpose are required" }),
-        {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
+    if (!rawContact || typeof rawContact !== "object" || !rawPurpose) {
+      throw new HttpError(400, "Contact data and purpose are required");
     }
+
+    // Input caps: everything below ends up in the prompt (and is untrusted).
+    const purpose = capString(rawPurpose, 60);
+    const tone = capString(rawTone, 30) || "professional";
+    const length = capString(rawLength, 20) || "medium";
+    const webResearch = capString(rawWebResearch, 4000);
+    const companyContext = capArray<any>(rawCompanyContext, 10).map((c) => JSON.parse(capJson(c, 1000) || "null"));
+    const contact = {
+      id: typeof rawContact.id === "string" && UUID_RE.test(rawContact.id) ? rawContact.id : undefined,
+      name: capString(rawContact.name, 200),
+      firstName: capString(rawContact.firstName, 100),
+      title: capString(rawContact.title, 200),
+      company: capString(rawContact.company, 200),
+      industry: capString(rawContact.industry, 200),
+      email: capString(rawContact.email, 254),
+    };
+    if (!purpose) throw new HttpError(400, "Contact data and purpose are required");
 
     const firstName = contact.firstName || contact.name.split(" ")[0];
     const contextInfo = webResearch
@@ -177,36 +193,14 @@ Return ONLY valid JSON, no other text.`;
 
     let generatedImages: any[] = [];
 
-    // Generate email banner images if requested
-    if (generateImages) {
-      try {
-        const imageResponse = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/gemini-image-generator`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': req.headers.get('Authorization') || '',
-          },
-          body: JSON.stringify({
-            prompt: `Create a professional email banner for ${contact.company} ${purpose} campaign. ${tone} style, suitable for email headers. Company: ${contact.company}, Industry: ${contact.industry || 'general'}. Make it visually appealing and brand-appropriate.`,
-            variants: 2,
-            aspect_ratio: '3:1',
-            contact_id: contact.id,
-            agent_id: 'email-composer',
-            feature: 'email-banners',
-            format: 'banner'
-          })
-        });
-
-        if (imageResponse.ok) {
-          const imageResult = await imageResponse.json();
-          if (imageResult.success) {
-            generatedImages = imageResult.images;
-          }
-        }
-      } catch (imageError) {
-        console.warn('Email banner generation failed:', imageError);
-        // Continue without images - don't fail the whole request
-      }
+    // Banner images come from the Netlify image function (skipped silently when NETLIFY_FUNCTIONS_BASE_URL is unset).
+    if (generateImages === true) {
+      generatedImages = await generateBannerImages(auth.authHeader, {
+        prompt: `Create a professional email banner for ${contact.company} ${purpose} campaign. ${tone} style, suitable for email headers. Company: ${contact.company}, Industry: ${contact.industry || 'general'}. Make it visually appealing and brand-appropriate.`,
+        variants: 2,
+        aspect_ratio: '3:1',
+        ...(contact.id ? { contact_id: contact.id } : {}),
+      });
     }
 
     const result = {
@@ -229,16 +223,6 @@ Return ONLY valid JSON, no other text.`;
       },
     });
   } catch (error) {
-    console.error("Email composition failed:", error);
-    return new Response(
-      JSON.stringify({
-        error: "Email composition failed",
-        details: error.message,
-      }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
+    return handleError(error, requestId, 'email-composer', req)
   }
-});
+}));

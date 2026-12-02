@@ -1,4 +1,5 @@
 const { supabase } = require('./_supabaseClient');
+const { serverError, failure } = require('./_errors');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { PERSONA_IDS } = require('./_personas');
 const { UUID_RE, parseJsonBody } = require('./_agentCatalog');
@@ -12,7 +13,7 @@ function ok(payload) {
 
 async function findOwnedContact(contactId, userId) {
   const { data, error } = await supabase.from('contacts').select('id').eq('id', contactId).eq('user_id', userId).maybeSingle();
-  if (error) return { error: errorResponse(500, `Failed to verify contact: ${error.message}`) };
+  if (error) return { error: serverError('contact-agent-settings', error, { message: 'Failed to verify contact' }) };
   if (!data) return { error: errorResponse(404, 'Contact not found') };
   return { contact: data };
 }
@@ -44,7 +45,7 @@ exports.handler = withAuth(async (event, user) => {
 
     if (action === 'get') {
       const { data, error } = await findSettings(contactId);
-      if (error) return errorResponse(500, `Failed to load settings: ${error.message}`);
+      if (error) return serverError('contact-agent-settings', error, { message: 'Failed to load settings' });
       return ok({ settings: data || null });
     }
 
@@ -63,14 +64,14 @@ exports.handler = withAuth(async (event, user) => {
     };
 
     const { data: existing, error: findError } = await findSettings(contactId);
-    if (findError) return errorResponse(500, `Failed to load settings: ${findError.message}`);
+    if (findError) return serverError('contact-agent-settings', findError, { message: 'Failed to load settings' });
 
     const write = existing
       ? await supabase.from('contact_agent_settings').update(fields).eq('id', existing.id).select(COLUMNS).maybeSingle()
       : await supabase.from('contact_agent_settings').insert({ ...fields, contact_id: contactId, user_id: user.id }).select(COLUMNS).maybeSingle();
-    if (write.error) return errorResponse(500, `Failed to save settings: ${write.error.message}`);
+    if (write.error) return serverError('contact-agent-settings', write.error, { message: 'Failed to save settings' });
     return ok({ settings: write.data });
   } catch (err) {
-    return errorResponse(500, err.message || 'Failed to process settings');
+    return failure('contact-agent-settings', err, 'Failed to process settings');
   }
 });

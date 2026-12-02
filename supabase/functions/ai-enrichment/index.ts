@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 import { createStructured } from "../_shared/responses.ts";
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 // DEMO-path stubs: the legacy heuristic code below calls these. They intentionally
 // do nothing, so the demo path never reaches an AI provider (and never fabricates AI output).
@@ -20,24 +21,22 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   // Handle CORS preflight requests
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  const requestId = newRequestId()
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
+    const auth = await requireUser(req)
+    const supabaseClient = auth.userClient
 
-    const requestBody = await req.json()
+    const __body = await readJsonLimited(req, 1_000_000)
+
+    await consumeQuotaUnlessDemo(auth, __body)
+
+    const requestBody = __body
     const { type, contactData, enrichmentType, email, name, linkedin, contacts, enrichmentRequest, contactId } = requestBody
 
     let enrichedData
@@ -68,20 +67,9 @@ serve(async (req) => {
       status: 200,
     })
   } catch (error) {
-    console.error('AI Enrichment Error:', error)
-
-    const msg = error instanceof Error ? error.message : 'An unexpected error occurred'
-    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
-
-    return new Response(JSON.stringify({
-      error: msg,
-      success: false,
-    }), {
-      status: upstream ? 502 : 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return handleError(error, requestId, 'ai-enrichment', req)
   }
-})
+}))
 
 async function runDemoEnrichment(requestType: string | undefined, processedData: any, extra: any) {
   const { email, name, linkedin, contacts } = extra
@@ -250,12 +238,13 @@ async function enrichBulkReal(contacts: any) {
   if (!Array.isArray(contacts)) {
     return { success: false, error: 'Contacts must be an array' }
   }
-  if (contacts.length > 50) {
-    return { success: false, error: 'Bulk enrichment is limited to 50 contacts per request' }
+  if (contacts.length > 25) {
+    return { success: false, error: 'Bulk enrichment is limited to 25 contacts per request' }
   }
 
   const out: any[] = new Array(contacts.length)
   const errors: Array<{ index: number; error: string }> = []
+  let firstError: unknown = null
   let next = 0
   const workers = Array.from({ length: Math.min(3, contacts.length) }, async () => {
     while (next < contacts.length) {
@@ -264,7 +253,9 @@ async function enrichBulkReal(contacts: any) {
         const r: any = await realEnrich(contacts[i], 'comprehensive', 'comprehensive')
         out[i] = r.data
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
+        console.error('[ai-enrichment] bulk item failed:', error)
+        if (!firstError) firstError = error
+        const message = 'Enrichment failed'
         errors.push({ index: i, error: message })
         out[i] = { ...contacts[i], enrichmentError: message }
       }
@@ -274,7 +265,7 @@ async function enrichBulkReal(contacts: any) {
 
   if (contacts.length > 0 && errors.length === contacts.length) {
     // Every item failed: surface the upstream error (handled as 502 by the caller when it is an OpenAI error).
-    throw new Error(errors[0].error)
+    throw firstError instanceof Error ? firstError : new Error('Bulk enrichment failed')
   }
 
   return {

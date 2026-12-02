@@ -4,6 +4,7 @@ import { updateDealRisk } from "./updateDealRisk";
 import type { HeatmapOptions } from "./types";
 
 export async function recomputeAllDealRisks(limit = 50, opts: HeatmapOptions = {}) {
+  if (!opts.userId) throw new Error("recomputeAllDealRisks requires a userId");
   const db = opts.db ?? supabase;
   let query = db
     .from("deals")

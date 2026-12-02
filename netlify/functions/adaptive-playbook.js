@@ -1,4 +1,5 @@
-const { withAuth } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
+const { reportError } = require('./_errors');
 const { isDemoRequest, parseEventBody, demoResponse } = require('./_demo');
 const { createClient } = require('@supabase/supabase-js');
 const { createResponse } = require('./_responses');
@@ -71,7 +72,7 @@ function validateInput(contact, currentStage, businessGoals, automationType, pla
   }
 }
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   if (event.httpMethod !== 'POST') {
     return {
       statusCode: 405,
@@ -156,7 +157,7 @@ exports.handler = withAuth(async (event, user) => {
       body: JSON.stringify({
         success: false,
         error: 'Adaptive playbook generation failed',
-        details: error.message
+        correlationId: reportError('adaptive-playbook', error)
       })
     };
   }

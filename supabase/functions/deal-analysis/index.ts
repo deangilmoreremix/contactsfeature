@@ -1,29 +1,28 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createStructured } from "../_shared/responses.ts";
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization') ?? '' },
-        },
-      }
-    )
+    const auth = await requireUser(req)
+    const supabaseClient = auth.userClient
 
-    const { dealData, analysisType, demo } = await req.json()
+    const __body = await readJsonLimited(req, 1_000_000)
+
+    await consumeQuotaUnlessDemo(auth, __body)
+
+    const { dealData, analysisType, demo } = __body
 
     if (!dealData || typeof dealData !== 'object') {
       return new Response(JSON.stringify({ error: 'dealData is required' }), {
@@ -45,7 +44,7 @@ serve(async (req) => {
     } catch (aiError) {
       console.error('deal-analysis model error:', aiError)
       return new Response(
-        JSON.stringify({ error: 'AI deal analysis failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+        JSON.stringify({ error: 'AI deal analysis failed' }),
         { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       )
     }
@@ -54,12 +53,9 @@ serve(async (req) => {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return handleError(error, requestId, 'deal-analysis', req)
   }
-})
+}))
 
 async function analyzeDeal(dealData: any, analysisType: string) {
   const analysis = {

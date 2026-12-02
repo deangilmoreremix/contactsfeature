@@ -39,7 +39,14 @@ exports.handler = withAuth(async (event, user) => {
   const body = parseBody(event);
   if (!body) return errorResponse(400, 'Invalid JSON body');
 
-  const { action, industry, category, role, tags, limit = 20, offset = 0 } = body;
+  const { action, industry, category, role, tags } = body;
+  const limit = Math.max(1, Math.min(Number.parseInt(body.limit, 10) || 20, 50));
+  const offset = Math.max(0, Math.min(Number.parseInt(body.offset, 10) || 0, 1000));
+  for (const [name, value] of [['industry', industry], ['category', category], ['role', role], ['tags', tags], ['query', body.query]]) {
+    if (value !== undefined && value !== null && (typeof value !== 'string' || value.length > 100)) {
+      return errorResponse(400, name + ' must be a string of at most 100 characters');
+    }
+  }
 
   try {
     switch (action) {
@@ -147,7 +154,7 @@ async function searchPrompts({ query, limit, user }) {
     .from('custom_prompts')
     .select('*')
     .eq('user_id', user.id)
-    .ilike('name', `%${query}%`)
+    .ilike('name', '%' + String(query || '').replace(/[\\%_]/g, (c) => '\\' + c) + '%')
     .limit(limit);
 
   const fallbackPrompts = getFallbackPrompts({ tags: query, limit });

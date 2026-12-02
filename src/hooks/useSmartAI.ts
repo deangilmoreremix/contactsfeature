@@ -9,6 +9,7 @@ import { taskRouter } from '../services/task-router.service';
 import { logger } from '../services/logger.service';
 import { aiOrchestrator, AIRequest } from '../services/ai-orchestrator.service';
 import { Contact } from '../types';
+import { getAccessToken } from '../utils/authedFetch';
 
 export interface SmartAIState {
   analyzing: boolean;
@@ -99,7 +100,7 @@ export const useSmartAI = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${supabaseKey}`
+          'Authorization': `Bearer ${await getAccessToken()}`
         },
         body: JSON.stringify({ contactId, contact, priority })
       });
@@ -164,7 +165,7 @@ export const useSmartAI = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${supabaseKey}`
+          'Authorization': `Bearer ${await getAccessToken()}`
         },
         body: JSON.stringify({ contactId, contact })
       });
@@ -222,7 +223,7 @@ export const useSmartAI = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${supabaseKey}`
+          'Authorization': `Bearer ${await getAccessToken()}`
         },
         body: JSON.stringify({ contactId, contact, businessContext })
       });
@@ -292,7 +293,7 @@ export const useSmartAI = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${supabaseKey}`
+          'Authorization': `Bearer ${await getAccessToken()}`
         },
         body: JSON.stringify({ 
           contacts, 

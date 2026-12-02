@@ -162,9 +162,11 @@ async function createRawResponse(opts) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error((data.error && data.error.message) || `OpenAI error ${res.status}`);
+    // Never surface the raw upstream message to clients; it is kept on err.detail for server-side logging only.
+    const err = new Error(`AI provider error (${res.status})`);
     err.statusCode = res.status;
-    err.openai = data.error;
+    err.detail = data.error && data.error.message ? String(data.error.message).slice(0, 500) : undefined;
+    err.openai = undefined;
     throw err;
   }
   return data;
@@ -318,7 +320,8 @@ async function runToolLoop(opts) {
       throw err;
     }
     if (response.status === 'failed') {
-      const err = new Error((response.error && response.error.message) || 'OpenAI response failed');
+      const err = new Error('AI provider response failed');
+      err.detail = response.error && response.error.message;
       err.statusCode = 502;
       throw err;
     }

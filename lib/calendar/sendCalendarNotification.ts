@@ -7,6 +7,17 @@ export interface NotificationResult {
   reason?: string;
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/** Mail headers must never contain line breaks. */
+function singleLine(value: unknown): string {
+  return String(value ?? "").replace(/[\r\n]+/g, " ").trim();
+}
+
 function envOf(env?: Record<string, string | undefined>) {
   return env || (typeof process !== "undefined" ? process.env : {}) || {};
 }
@@ -43,20 +54,21 @@ export async function sendCalendarNotification(args: {
     rescheduled: `Your meeting has been moved to ${when}.`,
     cancelled: `Your meeting on ${when} has been cancelled.`,
   };
-  const text = `Hi ${contact.name || "there"},\n\n${lines[args.kind]}\n\nIf this does not work for you, just reply to this email.\n`;
+  const text = `Hi ${singleLine(contact.name) || "there"},\n\n${lines[args.kind]}\n\nIf this does not work for you, just reply to this email.\n`;
 
   const { error } = await args.client.from("emails").insert({
     contact_id: contact.id,
     from_email: env["SDR_FROM_EMAIL"] || env["FROM_EMAIL"] || "noreply@smartcrm.app",
     to_email: contact.email,
-    subject: subjects[args.kind],
+    subject: singleLine(subjects[args.kind]),
     body_text: text,
-    body_html: text.replace(/\n/g, "<br>"),
+    // contact.name and the time zone are user-controlled strings: escape before they reach HTML.
+    body_html: escapeHtml(text).replace(/\n/g, "<br>"),
     status: "queued",
     is_inbound: false,
     agent_type: "calendar_ai",
     user_id: args.userId,
   });
-  if (error) return { notified: false, status: "failed", reason: `Could not queue email: ${error.message}` };
+  if (error) return { notified: false, status: "failed", reason: "Could not queue the notification email" };
   return { notified: true, status: "queued", reason: "Email queued; delivery is handled by the email queue processor" };
 }

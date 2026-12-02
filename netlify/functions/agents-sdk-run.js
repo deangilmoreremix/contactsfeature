@@ -15,7 +15,10 @@
  * so CRM data is not uploaded to the OpenAI traces dashboard.
  */
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { serverError, aiError } = require('./_errors');
+const { UNTRUSTED_NOTICE, textToSafeHtml } = require('./_untrusted');
+const { withAuthQuota } = require('./_quota');
 const { resolveTier } = require('./_responses');
 const { buildSdrSystemPrompt } = require('./_streamingUtils');
 const { getGTMPrompt } = require('./_gtmPrompts');
@@ -66,7 +69,8 @@ const TOOL_RULES = `Tool rules:
 - Use get_contact / get_deal to read CRM facts; never invent facts that are not in the CRM data or the request.
 - Use save_email_draft to save any email you write. It saves a DRAFT for the user to review. You can NEVER send email; never claim an email was sent.
 - Use schedule_meeting_proposal only to propose meeting times. It does not book anything.
-- If a tool returns an error, report it plainly instead of guessing.`;
+- If a tool returns an error, report it plainly instead of guessing.
+${UNTRUSTED_NOTICE}`;
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -108,7 +112,7 @@ async function loadOwnedContact(userId, contactId) {
   if (!isValidUUID(contactId)) return { error: 'contactId must be a valid UUID' };
   const { data, error } = await supabase
     .from('contacts').select('*').eq('id', contactId).eq('user_id', userId).maybeSingle();
-  if (error) return { error: `Database error: ${error.message}` };
+  if (error) { serverError('agents-sdk-run', error); return { error: 'Database error' }; }
   if (!data) return { error: 'Contact not found' };
   return { row: data };
 }
@@ -117,7 +121,7 @@ async function loadOwnedDeal(userId, dealId) {
   if (!isValidUUID(dealId)) return { error: 'dealId must be a valid UUID' };
   const { data, error } = await supabase
     .from('deals').select('*').eq('id', dealId).eq('user_id', userId).maybeSingle();
-  if (error) return { error: `Database error: ${error.message}` };
+  if (error) { serverError('agents-sdk-run', error); return { error: 'Database error' }; }
   if (!data) return { error: 'Deal not found' };
   return { row: data };
 }
@@ -145,7 +149,7 @@ function proposeMeetingTimes({ from = new Date(), count = 3, hoursUtc = [15, 18]
  * Builds the SDK tools for one request. Every tool re-checks ownership with user.id (the model supplies ids, so
  * ids are untrusted). `state` collects drafts and a trace of tool calls for the response.
  */
-function buildTools(sdk, { user, state }) {
+function buildTools(sdk, { user, state, selectedContactId }) {
   const { tool } = sdk;
   const { z } = sdk.zod;
   const track = (name, ok, error) => state.toolCalls.push({ tool: name, ok, ...(error ? { error } : {}) });
@@ -181,21 +185,26 @@ function buildTools(sdk, { user, state }) {
       body: z.string().min(1).max(10000),
     }),
     execute: async ({ contactId, subject, body }) => {
+      // When the request was scoped to one contact the model may not write drafts for any other contact.
+      if (selectedContactId && String(contactId).toLowerCase() !== String(selectedContactId).toLowerCase()) {
+        track('save_email_draft', false, 'contact not selected');
+        return { error: 'You may only save drafts for the selected contact' };
+      }
       const owned = await loadOwnedContact(user.id, contactId);
       if (owned.error) { track('save_email_draft', false, owned.error); return { error: owned.error }; }
       const { data, error } = await supabase.from('emails').insert({
         contact_id: owned.row.id,
         from_email: process.env.SDR_FROM_EMAIL || 'sdr@smartcrm.ai',
         to_email: owned.row.email || null,
-        subject,
+        subject: String(subject).replace(/[\r\n]+/g, ' ').trim(),
         body_text: body,
-        body_html: body,
+        body_html: textToSafeHtml(body),
         status: 'draft', // fixed: this tool can only ever create drafts
         is_inbound: false,
         agent_type: 'agents_sdk',
         user_id: user.id,
       }).select('id').maybeSingle();
-      if (error) { track('save_email_draft', false, error.message); return { error: `Failed to save draft: ${error.message}` }; }
+      if (error) { serverError('agents-sdk-run', error); track('save_email_draft', false, 'database error'); return { error: 'Failed to save draft' }; }
       const draft = { id: (data && data.id) || null, contactId: owned.row.id, subject, status: 'draft' };
       state.drafts.push(draft);
       track('save_email_draft', true);
@@ -348,7 +357,7 @@ function summarizeTrace(result, state) {
 
 /* ------------------------------------------------------------------ handler */
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   const body = parseBody(event);
   if (!body || typeof body !== 'object' || Array.isArray(body)) return errorResponse(400, 'Invalid JSON body');
 
@@ -391,7 +400,7 @@ exports.handler = withAuth(async (event, user) => {
 
     const sdk = await loadSdk();
     const state = { drafts: [], toolCalls: [] };
-    const tools = buildTools(sdk, { user, state });
+    const tools = buildTools(sdk, { user, state, selectedContactId: contactId });
     const { triage, specialists, ae } = buildAgents(sdk, { tools, contact: contact && publicContact(contact), prefs, tier, triageTier });
 
     const startAgent = body.agent === 'ae' ? ae : specialists[body.agent] || triage;
@@ -418,13 +427,11 @@ exports.handler = withAuth(async (event, user) => {
       }),
     };
   } catch (error) {
-    console.error('agents-sdk-run failed:', error && error.message);
     const name = error && error.name;
     if (name === 'MaxTurnsExceededError') {
       return errorResponse(422, `The agent did not finish within ${maxTurns} turns. Try a more specific request.`);
     }
-    const status = error && error.status >= 400 && error.status < 600 ? error.status : 500;
-    return errorResponse(status === 401 ? 502 : status, `Agents SDK run failed: ${error && error.message ? error.message : 'unknown error'}`);
+    return aiError('agents-sdk-run', error, { message: 'Agents SDK run failed. Please try again.' });
   }
 });
 

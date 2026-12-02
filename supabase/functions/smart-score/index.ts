@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createStructured } from '../_shared/responses.ts'
 import { isDemoRequest } from '../_shared/demo.ts'
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -8,13 +9,17 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const body = await req.json()
+    const auth = await requireUser(req)
+    const __body = await readJsonLimited(req, 1_000_000)
+    await consumeQuotaUnlessDemo(auth, __body)
+    const body = __body
     // Accept both caller shapes: { contactData, scoringCriteria } and { contactId, contact, urgency }
     const contactData = body.contactData ?? body.contact
     const scoringCriteria = body.scoringCriteria ?? {}
@@ -33,12 +38,9 @@ serve(async (req) => {
     const score = await calculateAiScore(contactData, scoringCriteria, body.urgency)
     return jsonResponse(score, 200)
   } catch (error) {
-    console.error('smart-score failed:', error)
-    const msg = error instanceof Error ? error.message : 'Scoring failed'
-    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
-    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
+    return handleError(error, requestId, 'smart-score', req)
   }
-})
+}))
 
 function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {

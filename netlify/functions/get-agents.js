@@ -1,4 +1,5 @@
 const { supabase } = require('./_supabaseClient');
+const { failure } = require('./_errors');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { BUILTIN_AGENTS } = require('./_agentCatalog');
 
@@ -44,6 +45,6 @@ exports.handler = withAuth(async () => {
 
     return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ agents, warnings }) };
   } catch (err) {
-    return errorResponse(500, err.message || 'Failed to load agents');
+    return failure('get-agents', err, 'Failed to load agents');
   }
 });

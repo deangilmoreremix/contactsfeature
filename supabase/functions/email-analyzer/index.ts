@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createJson } from "../_shared/responses.ts";
 import { isDemoRequest } from "../_shared/demo.ts";
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,7 +21,7 @@ interface EmailAnalysisRequest {
   };
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, {
       status: 200,
@@ -28,8 +29,12 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const requestId = newRequestId()
   try {
-    const requestBody: EmailAnalysisRequest = await req.json();
+    const auth = await requireUser(req)
+    const __body = await readJsonLimited(req, 1_000_000);
+    await consumeQuotaUnlessDemo(auth, __body)
+    const requestBody: EmailAnalysisRequest = __body
 
     // Demo requests: flagged heuristic analysis of the supplied text, no OpenAI call.
     if (isDemoRequest(requestBody) && requestBody.emailSubject && requestBody.emailBody) {
@@ -85,12 +90,12 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const recipientContext = recipient
-      ? `\n\nRecipient Context:\n- Name: ${recipient.name}\n- Title: ${recipient.title}\n- Company: ${recipient.company}\n- Industry: ${recipient.industry || "Not specified"}`
+    const recipientContext = recipient && typeof recipient === "object"
+      ? `\n\nRecipient Context:\n- Name: ${capString(recipient.name, 200)}\n- Title: ${capString(recipient.title, 200)}\n- Company: ${capString(recipient.company, 200)}\n- Industry: ${capString(recipient.industry, 200) || "Not specified"}`
       : "";
 
     const additionalContext = context
-      ? `\n\nAdditional Context:\n${context}`
+      ? `\n\nAdditional Context:\n${capString(context, 4000)}`
       : "";
 
     const systemPrompt = `You are an expert email analyst specializing in B2B sales communication. You analyze emails for:
@@ -134,10 +139,10 @@ Return ONLY valid JSON with this exact structure:
 
     const userPrompt = `Analyze this email comprehensively:
 
-Subject: ${emailSubject}
+Subject: ${capString(emailSubject, 500)}
 
 Body:
-${emailBody}
+${capString(emailBody, 30000)}
 ${recipientContext}
 ${additionalContext}
 
@@ -189,16 +194,6 @@ Return ONLY valid JSON, no other text.`;
       },
     });
   } catch (error) {
-    console.error("Email analysis failed:", error);
-    return new Response(
-      JSON.stringify({
-        error: "Email analysis failed",
-        details: error.message,
-      }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
+    return handleError(error, requestId, 'email-analyzer', req)
   }
-});
+}));

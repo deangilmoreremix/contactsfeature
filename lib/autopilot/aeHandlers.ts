@@ -2,7 +2,7 @@ import { callOpenAI, ToolDefinition } from "../core/callOpenAI";
 import { logger } from "../core/logger";
 import { AutopilotContext } from "./state";
 import { AUTOPILOT_EVENTS } from "./events";
-import { logAutopilotEvent, updateAutopilotState } from "./helpers";
+import { logAutopilotEvent, updateAutopilotState, toolContextFor } from "./helpers";
 import { applyMood } from "../mood/applyMood";
 import { determineMood } from "../mood/determineMood";
 import { buildMemoryPrompt } from "../memory/memoryPrompt";
@@ -87,6 +87,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: aeTools,
+    context: toolContextFor(contact),
     systemPrompt:
       "You are SmartCRM AE Autopilot. Use tools (schedule_meeting, send_email, save_activity)."
   });
@@ -133,6 +134,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: aeTools,
+    context: toolContextFor(contact),
     systemPrompt:
       "You are SmartCRM AE Autopilot. Use send_email + save_activity to prepare meeting."
   });
@@ -176,6 +178,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: aeTools,
+    context: toolContextFor(contact),
     systemPrompt:
       "You are SmartCRM AE Autopilot. Use tools (send_email, schedule_meeting, save_activity) for follow-up."
   });
@@ -222,6 +225,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: aeTools,
+    context: toolContextFor(contact),
     systemPrompt:
       "You are SmartCRM AE Autopilot. Use tools (send_email, save_activity) for relationship building."
   });

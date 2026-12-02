@@ -60,3 +60,11 @@ export async function logAutopilotEvent(
     logger.error("Failed to log autopilot event", { contactId, state, event, error });
   }
 }
+
+/** The authenticated run context for tool calls: ids come from DB rows, never from the model. */
+export function toolContextFor(contact: { id: string; user_id?: string | null }) {
+  if (!contact || !contact.id || !contact.user_id) {
+    throw new Error("Autopilot contact has no owner; refusing to run tools");
+  }
+  return { userId: contact.user_id as string, contactId: contact.id as string };
+}

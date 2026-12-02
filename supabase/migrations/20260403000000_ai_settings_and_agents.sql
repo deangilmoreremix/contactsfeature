@@ -10,7 +10,11 @@
       - One row per user: unique index on `user_id` (only added when no unique index on user_id exists yet)
       - Missing RLS policies are added per command (SELECT / INSERT / UPDATE / DELETE, never FOR ALL), keyed on
         auth.uid() = user_id. A policy is only created when the table has none for that command, so existing
-        policies are not duplicated.
+        policies are not duplicated. A pre-existing `FOR ALL` policy (cmd = 'ALL') already covers every
+        command, so it is not duplicated either - unless it is a permissive `USING (true)` policy, which is
+        dropped first.
+      - `user_id` becomes NOT NULL only when no NULL-owner rows exist (otherwise a NOTICE is raised and the
+        rows must be assigned or deleted manually before re-running the ALTER)
     - `agent_logs`, `agent_runs`: composite (user_id, created_at DESC) indexes for the get-agent-logs function
 
   2. Security
@@ -51,22 +55,45 @@ END $$;
 ALTER TABLE public.user_ai_settings ENABLE ROW LEVEL SECURITY;
 
 DO $$
+DECLARE
+  null_rows bigint;
+  pol record;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'user_ai_settings' AND cmd = 'SELECT') THEN
+  -- NULL-owner rows are unreachable through RLS; only enforce NOT NULL when there are none.
+  SELECT count(*) INTO null_rows FROM public.user_ai_settings WHERE user_id IS NULL;
+  IF null_rows = 0 THEN
+    ALTER TABLE public.user_ai_settings ALTER COLUMN user_id SET NOT NULL;
+  ELSE
+    RAISE NOTICE 'user_ai_settings.user_id left nullable: % NULL-owner row(s) must be assigned or deleted first', null_rows;
+  END IF;
+
+  -- A permissive FOR ALL USING (true) policy would expose every tenant row; drop it.
+  FOR pol IN
+    SELECT policyname FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'user_ai_settings' AND cmd = 'ALL'
+      AND (qual IS NULL OR qual = 'true')
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.user_ai_settings', pol.policyname);
+  END LOOP;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'user_ai_settings' AND cmd IN ('SELECT', 'ALL')) THEN
     CREATE POLICY "Users can view their own AI settings"
       ON public.user_ai_settings FOR SELECT
       TO authenticated
       USING ((select auth.uid()) = user_id);
   END IF;
 
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'user_ai_settings' AND cmd = 'INSERT') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'user_ai_settings' AND cmd IN ('INSERT', 'ALL')) THEN
     CREATE POLICY "Users can insert their own AI settings"
       ON public.user_ai_settings FOR INSERT
       TO authenticated
       WITH CHECK ((select auth.uid()) = user_id);
   END IF;
 
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'user_ai_settings' AND cmd = 'UPDATE') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'user_ai_settings' AND cmd IN ('UPDATE', 'ALL')) THEN
     CREATE POLICY "Users can update their own AI settings"
       ON public.user_ai_settings FOR UPDATE
       TO authenticated
@@ -74,7 +101,7 @@ BEGIN
       WITH CHECK ((select auth.uid()) = user_id);
   END IF;
 
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'user_ai_settings' AND cmd = 'DELETE') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'user_ai_settings' AND cmd IN ('DELETE', 'ALL')) THEN
     CREATE POLICY "Users can delete their own AI settings"
       ON public.user_ai_settings FOR DELETE
       TO authenticated

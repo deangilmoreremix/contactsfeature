@@ -24,12 +24,17 @@ function redactObject(obj: unknown): unknown {
     const result: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
       const lowerKey = key.toLowerCase();
-      if (lowerKey.includes("email") || lowerKey.includes("phone") || lowerKey === "from" || lowerKey === "to") {
-        result[key] = typeof value === "string" ? redactPII(value) : value;
+      if (
+        ["body", "html", "text", "authorization", "content", "prompt", "input", "output", "args", "arguments", "req", "payload"].includes(lowerKey) ||
+        lowerKey.endsWith("_html") || lowerKey.endsWith("_text") || lowerKey.endsWith("body")
+      ) {
+        result[key] = "[REDACTED]";
+      } else if ((lowerKey.includes("email") || lowerKey.includes("phone") || lowerKey === "from" || lowerKey === "to") && !lowerKey.endsWith("id")) {
+        result[key] = typeof value === "string" ? "[REDACTED]" : (value && typeof value === "object" ? redactObject(value) : value);
       } else if (lowerKey.includes("key") || lowerKey.includes("secret") || lowerKey.includes("token") || lowerKey.includes("password")) {
         result[key] = "[REDACTED]";
       } else {
-        result[key] = typeof value === "object" ? redactObject(value) : value;
+        result[key] = typeof value === "object" ? redactObject(value) : typeof value === "string" ? redactPII(value) : value;
       }
     }
     return result;

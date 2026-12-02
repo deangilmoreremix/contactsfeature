@@ -15,8 +15,8 @@ export type TextGenerator = (prompt: string) => Promise<string>;
 export interface VoiceAgentOptions {
   /** Supabase client. Defaults to the shared client. */
   db?: DbClient;
-  /** Required for user-initiated runs: the contact must belong to this user. */
-  userId?: string;
+  /** REQUIRED: the contact must belong to this user. */
+  userId: string;
   /** Rep's talking points / draft to turn into the voicemail. */
   talkingPoints?: string;
   /** Use talkingPoints as the final script (still personalised with {{name}}) instead of rewriting. */
@@ -48,22 +48,12 @@ export function fillPlaceholders(text: string, contact: any): string {
  *  - synthesizes audio when a synthesizer is supplied, and stores a voice_jobs row
  * It never delivers anything: delivery is a separate provider-backed step (processPendingVoiceJobs).
  */
-export async function runVoiceAgent(contactId: string, mode: "sdr" | "ae" = "sdr", opts: VoiceAgentOptions = {}) {
+export async function runVoiceAgent(contactId: string, mode: "sdr" | "ae" = "sdr", opts: VoiceAgentOptions) {
+  if (!opts || !opts.userId) throw new Error("runVoiceAgent requires a userId");
   const db = opts.db ?? supabase;
   const generateText = opts.generateText ?? defaultGenerateText;
 
-  let contact: any;
-  let deal: any;
-  if (opts.userId) {
-    ({ contact, deal } = await loadOwnedContactAndDeal(db, contactId, opts.userId));
-  } else {
-    const { data, error } = await db.from("contacts").select("*").eq("id", contactId).maybeSingle();
-    if (error || !data) throw new Error("Contact not found");
-    contact = data;
-    const { data: d } = await db.from("deals").select("*").eq("contact_id", contactId)
-      .order("updated_at", { ascending: false }).limit(1).maybeSingle();
-    deal = d || null;
-  }
+  const { contact, deal } = await loadOwnedContactAndDeal(db, contactId, opts.userId);
 
   const memory = await loadAgentMemory(contactId, db);
   const mood = determineMood(contact, deal);

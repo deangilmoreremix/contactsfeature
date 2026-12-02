@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createStructured } from "../_shared/responses.ts";
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -34,7 +35,8 @@ interface SummarizationResponse {
 }
 
 const MAX_TEXT_CHARS = 60000;
-const MAX_FILE_BASE64_CHARS = 28_000_000; // ~20 MB binary
+const MAX_FILE_BASE64_CHARS = 8_000_000; // ~6 MB decoded
+const MAX_BODY_BYTES = 8_600_000; // base64 file + text + JSON overhead
 
 function inferMime(fileName: string | undefined, mimeType: string | undefined, dataUrl: string): string | null {
   if (mimeType) return mimeType;
@@ -59,7 +61,7 @@ function json(body: unknown, status: number): Response {
   });
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, {
       status: 200,
@@ -67,11 +69,15 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const requestId = newRequestId()
   try {
-    const { fileName, text, fileData, mimeType, context, demo }: SummarizationRequest = await req.json();
+    const auth = await requireUser(req)
+    const __body = await readJsonLimited(req, MAX_BODY_BYTES);
+    await consumeQuotaUnlessDemo(auth, __body)
+    const { fileName, text, fileData, mimeType, context, demo }: SummarizationRequest = __body
 
-    const hasText = !!text && text.trim().length > 0;
-    const hasFile = !!fileData && fileData.length > 0;
+    const hasText = typeof text === "string" && text.trim().length > 0;
+    const hasFile = typeof fileData === "string" && fileData.length > 0;
 
     if (!hasText && !hasFile) {
       return json({ ...errorBody("No text or file provided for summarization"), summary: "No content to summarize", model: "none" }, 400);
@@ -90,8 +96,8 @@ Deno.serve(async (req: Request) => {
       } satisfies SummarizationResponse, 200);
     }
 
-    const contextInfo = context
-      ? `This document is related to ${context.contactName || 'a contact'}${context.companyName ? ` from ${context.companyName}` : ''}.`
+    const contextInfo = context && typeof context === 'object'
+      ? `This document is related to ${capString(context.contactName, 200) || 'a contact'}${context.companyName ? ` from ${capString(context.companyName, 200)}` : ''}.`
       : '';
 
     const instructions = `You are a professional document analyst. Analyze the provided document and return a structured summary. ${contextInfo}
@@ -103,14 +109,14 @@ Guidelines:
 - confidence: integer 0-100 for how well you could read and understand the document. Use a low value when the content is unreadable, truncated, scanned poorly, or too short to judge.`;
 
     const content: Array<Record<string, unknown>> = [
-      { type: "input_text", text: `Analyze this document titled "${fileName || 'Untitled'}".` },
+      { type: "input_text", text: `Analyze this document titled "${capString(fileName, 200).replace(/["\r\n]/g, ' ') || 'Untitled'}".` },
     ];
     if (hasText) {
       content.push({ type: "input_text", text: text!.substring(0, MAX_TEXT_CHARS) });
     }
     if (hasFile) {
       if (fileData!.length > MAX_FILE_BASE64_CHARS) {
-        return json({ ...errorBody("File too large (max ~20 MB)"), model: "none" }, 413);
+        return json({ ...errorBody("File too large (max ~6 MB)"), model: "none" }, 413);
       }
       const dataUrlGuess = fileData!.startsWith("data:") ? fileData! : "";
       const mime = inferMime(fileName, mimeType, dataUrlGuess);
@@ -119,7 +125,7 @@ Guidelines:
       }
       const dataUrl = fileData!.startsWith("data:") ? fileData! : `data:${mime};base64,${fileData}`;
       if (mime === "application/pdf") {
-        content.push({ type: "input_file", filename: fileName || "document.pdf", file_data: dataUrl });
+        content.push({ type: "input_file", filename: capString(fileName, 200).replace(/[^\w. -]/g, "_") || "document.pdf", file_data: dataUrl });
       } else {
         content.push({ type: "input_image", image_url: dataUrl });
       }
@@ -161,9 +167,6 @@ Guidelines:
     return json(result, 200);
 
   } catch (error) {
-    console.error("Document summarization error:", error);
-    const msg = error instanceof Error ? error.message : "Summarization failed";
-    const upstream = msg.includes("OpenAI") || error instanceof SyntaxError;
-    return json(errorBody(msg), upstream && !msg.includes("API key not configured") ? 502 : 500);
+    return handleError(error, requestId, 'document-summarizer', req)
   }
-});
+}));

@@ -2,6 +2,7 @@ const { supabase } = require('./_supabaseClient');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { UUID_RE, parseJsonBody } = require('./_agentCatalog');
 const { isDemoRequest } = require('./_demo');
+const { serverError } = require('./_errors');
 
 const MAX_SUBJECT = 998;
 const MAX_BODY = 100000;
@@ -63,7 +64,7 @@ exports.handler = withAuth(async (event, user) => {
   try {
     const { data: contact, error: contactError } = await supabase
       .from('contacts').select('*').eq('id', contactId).eq('user_id', user.id).maybeSingle();
-    if (contactError) return errorResponse(500, `Failed to load contact: ${contactError.message}`);
+    if (contactError) return serverError('send-contact-email', contactError, { message: 'Failed to load contact' });
     if (!contact) return errorResponse(404, 'Contact not found');
 
     if (!contact.email || !EMAIL_RE.test(contact.email)) return errorResponse(422, 'This contact has no valid email address');
@@ -78,7 +79,7 @@ exports.handler = withAuth(async (event, user) => {
       const { data: template, error: templateError } = await supabase
         .from('email_templates').select('id, subject, body, user_id, is_default').eq('id', body.templateId)
         .or(`user_id.eq.${user.id},is_default.eq.true`).maybeSingle();
-      if (templateError) return errorResponse(500, `Failed to load template: ${templateError.message}`);
+      if (templateError) return serverError('send-contact-email', templateError, { message: 'Failed to load template' });
       if (!template) return errorResponse(404, 'Template not found');
       subject = subject || template.subject;
       text = text || template.body;
@@ -103,7 +104,7 @@ exports.handler = withAuth(async (event, user) => {
       user_id: user.id,
       from_email: process.env.SDR_FROM_EMAIL || process.env.FROM_EMAIL || 'noreply@smartcrm.app',
       to_email: contact.email,
-      subject: filledSubject.text.trim(),
+      subject: filledSubject.text.replace(/[\r\n]+/g, ' ').trim(),
       body_text: filledBody.text,
       body_html: html,
       status,
@@ -112,7 +113,7 @@ exports.handler = withAuth(async (event, user) => {
       ...(scheduledFor ? { scheduled_for: scheduledFor } : {}),
     };
     const { data: saved, error: insertError } = await supabase.from('emails').insert(row).select('id').maybeSingle();
-    if (insertError) return errorResponse(500, `Failed to store email: ${insertError.message}`);
+    if (insertError) return serverError('send-contact-email', insertError, { message: 'Failed to store email' });
 
     const providerConfigured = !!(process.env.RESEND_API_KEY || process.env.SENDGRID_API_KEY);
     return ok({
@@ -128,6 +129,6 @@ exports.handler = withAuth(async (event, user) => {
           : 'Queued, but no email provider (RESEND_API_KEY / SENDGRID_API_KEY) is configured, so it cannot be delivered yet.',
     });
   } catch (err) {
-    return errorResponse(500, err.message || 'Failed to store email');
+    return serverError('send-contact-email', err, { message: 'Failed to store email' });
   }
 });

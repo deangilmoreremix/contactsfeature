@@ -7,6 +7,7 @@
  * Tables: contacts (ownership, user_id), agent_memory (read only).
  */
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { failure } = require('./_errors');
 const { supabase } = require('./_supabaseClient');
 const { isDemoRequest } = require('./_demo');
 const { loadAgentMemory } = require('../../lib/memory/loadMemory');
@@ -51,7 +52,6 @@ exports.handler = withAuth(async (event, user) => {
     return json(200, { contactId, memory: { short: pick(memory.short), mid: pick(memory.mid), long: pick(memory.long) } });
   } catch (e) {
     const status = statusFor(e);
-    if (status === 500) console.error('[memory-get] error:', e);
-    return errorResponse(status, status === 500 ? `Failed to load memory: ${e.message}` : e.message);
+    return failure('memory-get', e, 'Failed to load memory', status);
   }
 });

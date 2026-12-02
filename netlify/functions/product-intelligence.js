@@ -1,5 +1,7 @@
 const crypto = require('crypto');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { failure } = require('./_errors');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { createResponse } = require('./_responses');
 const { parseJsonBody } = require('./_agentCatalog');
 const { isDemoRequest } = require('./_demo');
@@ -149,7 +151,7 @@ function toAnalysisResults(json, fileName) {
   };
 }
 
-exports.handler = withAuth(async (event) => {
+exports.handler = withAuthQuota(async (event) => {
   const body = parseJsonBody(event);
   if (!body) return errorResponse(400, 'Invalid JSON body');
 
@@ -198,7 +200,6 @@ exports.handler = withAuth(async (event) => {
     });
     return ok(toAnalysisResults(response.json, safeName));
   } catch (err) {
-    const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 && err.statusCode !== 401 ? err.statusCode : 500;
-    return errorResponse(status, err.message || 'Document analysis failed');
+    return failure('product-intelligence', err, 'Document analysis failed');
   }
 });

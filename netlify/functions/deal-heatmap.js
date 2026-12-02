@@ -12,7 +12,9 @@
  * Tables: deals (read, update risk_* columns), contacts (read). AI: Responses API, "thinking" tier.
  * Demo: body.demo === true or a demo contact record -> deterministic flagged output, no AI call, no write.
  */
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { failure } = require('./_errors');
+const { withAuthQuota } = require('./_quota');
 const { supabase } = require('./_supabaseClient');
 const { isDemoRequest } = require('./_demo');
 const { createResponse } = require('./_responses');
@@ -49,7 +51,7 @@ function demoResult(dealId, deal) {
   };
 }
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   let body;
   try { body = JSON.parse(event.body || '{}'); } catch { return errorResponse(400, 'Invalid JSON body'); }
   if (!body || typeof body !== 'object') return errorResponse(400, 'Invalid JSON body');
@@ -83,7 +85,6 @@ exports.handler = withAuth(async (event, user) => {
     });
   } catch (e) {
     const status = statusFor(e);
-    if (status >= 500) console.error('[deal-heatmap] error:', e);
-    return errorResponse(status, status === 500 || status === 502 ? `Failed to compute deal risk: ${e.message}` : e.message);
+    return failure('deal-heatmap', e, 'Failed to compute deal risk', status);
   }
-});
+}, { free: (b) => b.list === true });

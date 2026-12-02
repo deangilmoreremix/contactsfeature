@@ -2,6 +2,10 @@ import type { Handler } from '@netlify/functions';
 
 export const handler: Handler = async (event, context) => {
   const baseUrl = process.env.URL || 'https://contacts.smartcrm.vip';
+  let targetOrigin = baseUrl;
+  try { targetOrigin = new URL(baseUrl).origin; } catch { /* keep as is */ }
+  // Safe to embed in an inline <script>: JSON string with "<" escaped.
+  const targetOriginJs = JSON.stringify(targetOrigin).replace(/</g, '\\u003c');
   
   if (event.httpMethod === 'GET') {
     const { token, refresh_token } = event.queryStringParameters || {};
@@ -38,7 +42,7 @@ export const handler: Handler = async (event, context) => {
                 </div>
                 <script>
                   if (window.opener) {
-                    window.opener.postMessage({ type: 'netlify-auth-success' }, '*');
+                    window.opener.postMessage({ type: 'netlify-auth-success' }, ${targetOriginJs});
                   }
                 </script>
               </div>
@@ -78,19 +82,18 @@ export const handler: Handler = async (event, context) => {
 
   if (event.httpMethod === 'POST') {
     try {
-      const body = JSON.parse(event.body || '{}');
-      
+      // Validate that the body is JSON, but never echo it back.
+      JSON.parse(event.body || '{}');
+
       return {
         statusCode: 200,
         headers: {
           'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Origin': targetOrigin,
           'Access-Control-Allow-Headers': 'Content-Type',
+          Vary: 'Origin',
         },
-        body: JSON.stringify({ 
-          message: 'Auth callback received', 
-          data: body 
-        }),
+        body: JSON.stringify({ message: 'Auth callback received' }),
       };
     } catch (error) {
       return {

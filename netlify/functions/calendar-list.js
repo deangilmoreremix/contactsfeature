@@ -1,6 +1,7 @@
 // POST { from?: ISO, to?: ISO, contactId?: uuid, limit?: number, demo?: boolean }
 // -> { events: [{ id, contact_id, datetime, end_time, status, title, timezone, contacts: { id, name, email } }], from, to, demo? }
 const { supabase } = require('./_supabaseClient');
+const { failure } = require('./_errors');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { isDemoRequest } = require('./_demo');
 const { fetchUserEvents } = require('../../lib/calendar/availability');
@@ -62,6 +63,6 @@ exports.handler = withAuth(async (event, user) => {
     return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ events, from: from.toISOString(), to: to.toISOString() }) };
   } catch (err) {
     console.error('[calendar-list]', err);
-    return errorResponse(err.statusCode || 500, err.message || 'Failed to load events');
+    return failure('calendar-list', err, 'Failed to load events');
   }
 });

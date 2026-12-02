@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createJson } from "../_shared/responses.ts";
 import { isDemoRequest } from "../_shared/demo.ts";
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import { HttpError, UUID_RE, capArray, capString, consumeQuota, handleError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -9,7 +9,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, {
       status: 200,
@@ -17,16 +17,10 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const requestId = newRequestId()
   try {
-    const supabaseClient = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-      {
-        global: {
-          headers: { Authorization: req.headers.get("Authorization")! },
-        },
-      }
-    );
+    const auth = await requireUser(req)
+    const supabaseClient = auth.userClient;
 
     if (req.method === "GET") {
       const url = new URL(req.url);
@@ -44,7 +38,7 @@ Deno.serve(async (req: Request) => {
       const { data: templates, error } = await query;
 
       if (error) {
-        throw new Error(`Failed to fetch templates: ${error.message}`);
+        throw error;
       }
 
       return new Response(
@@ -60,7 +54,8 @@ Deno.serve(async (req: Request) => {
 
     if (req.method === "POST") {
       const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
-      const requestBody = await req.json();
+      const __body = await readJsonLimited(req, 1_000_000);
+      const requestBody = __body
       const {
         action,
         templateData,
@@ -93,6 +88,8 @@ Deno.serve(async (req: Request) => {
       }
 
       if (action === "generate" && aiGenerate && openaiApiKey) {
+        // Charged before OpenAI; demo requests returned above.
+        await consumeQuota(auth);
         const systemPrompt = `You are an expert email template designer for B2B sales. Create professional, reusable email templates with:
 - Clear, engaging subject lines
 - Proper variable placeholders (use {{variable_name}} format)
@@ -104,18 +101,18 @@ Return ONLY valid JSON with this exact structure:
 {
   "name": "template name",
   "description": "brief template description",
-  "category": "${category || "general"}",
+  "category": "${capString(category, 60).replace(/[^\w -]/g, "") || "general"}",
   "subject": "subject with {{variables}}",
   "body": "body content with {{variables}} and proper formatting",
   "variables": ["array", "of", "variable", "names"]
 }`;
 
-        const userPrompt = `Create a professional email template for: ${purpose || category || "general business communication"}
+        const userPrompt = `Create a professional email template for: ${capString(purpose, 300) || capString(category, 60) || "general business communication"}
 
 Template should:
 1. Include appropriate variable placeholders for personalization
 2. Have a compelling subject line
-3. Be structured for ${category || "general"} emails
+3. Be structured for ${capString(category, 60) || "general"} emails
 4. Include common variables like {{first_name}}, {{company_name}}, {{sender_name}}
 5. Be professional yet approachable
 6. Include a clear call-to-action
@@ -130,18 +127,16 @@ Return ONLY valid JSON, no other text.`;
           maxOutputTokens: 800,
         });
 
-        const { data: user } = await supabaseClient.auth.getUser();
-
-        const { data: newTemplate, error: insertError } = await supabaseClient
+                const { data: newTemplate, error: insertError } = await supabaseClient
           .from("email_templates")
           .insert({
-            user_id: user?.user?.id,
-            name: generatedTemplate.name,
-            description: generatedTemplate.description,
-            category: generatedTemplate.category,
-            subject: generatedTemplate.subject,
-            body: generatedTemplate.body,
-            variables: generatedTemplate.variables,
+            user_id: auth.user.id,
+            name: capString(generatedTemplate.name, 200),
+            description: capString(generatedTemplate.description, 1000),
+            category: capString(generatedTemplate.category, 60) || "general",
+            subject: capString(generatedTemplate.subject, 300),
+            body: capString(generatedTemplate.body, 50000),
+            variables: capArray<string>(generatedTemplate.variables, 50).map((v) => capString(v, 60)),
             is_default: false,
             is_ai_generated: true,
             model: "gpt-4o-mini",
@@ -150,7 +145,7 @@ Return ONLY valid JSON, no other text.`;
           .single();
 
         if (insertError) {
-          throw new Error(`Failed to save template: ${insertError.message}`);
+          throw insertError;
         }
 
         return new Response(
@@ -166,18 +161,16 @@ Return ONLY valid JSON, no other text.`;
       }
 
       if (action === "create" && templateData) {
-        const { data: user } = await supabaseClient.auth.getUser();
-
-        const { data: newTemplate, error: insertError } = await supabaseClient
+                const { data: newTemplate, error: insertError } = await supabaseClient
           .from("email_templates")
           .insert({
-            user_id: user?.user?.id,
-            name: templateData.name,
-            description: templateData.description,
-            category: templateData.category || "general",
-            subject: templateData.subject,
-            body: templateData.body,
-            variables: templateData.variables || [],
+            user_id: auth.user.id,
+            name: capString(templateData.name, 200),
+            description: capString(templateData.description, 1000),
+            category: capString(templateData.category, 60) || "general",
+            subject: capString(templateData.subject, 300),
+            body: capString(templateData.body, 50000),
+            variables: capArray<string>(templateData.variables, 50).map((v) => capString(v, 60)),
             is_default: false,
             is_ai_generated: false,
           })
@@ -185,7 +178,7 @@ Return ONLY valid JSON, no other text.`;
           .single();
 
         if (insertError) {
-          throw new Error(`Failed to create template: ${insertError.message}`);
+          throw insertError;
         }
 
         return new Response(
@@ -199,26 +192,26 @@ Return ONLY valid JSON, no other text.`;
         );
       }
 
-      throw new Error("Invalid action or missing required data");
+      throw new HttpError(400, "Invalid action or missing required data");
     }
 
     if (req.method === "PUT") {
-      const { templateId, templateData } = await req.json();
+      const { templateId, templateData } = await readJsonLimited(req, 200_000);
 
-      if (!templateId || !templateData) {
-        throw new Error("Template ID and data are required");
+      if (typeof templateId !== "string" || !UUID_RE.test(templateId) || !templateData || typeof templateData !== "object") {
+        throw new HttpError(400, "Template ID and data are required");
       }
 
       const { data: updatedTemplate, error: updateError } =
         await supabaseClient
           .from("email_templates")
           .update({
-            name: templateData.name,
-            description: templateData.description,
-            category: templateData.category,
-            subject: templateData.subject,
-            body: templateData.body,
-            variables: templateData.variables,
+            name: capString(templateData.name, 200),
+            description: capString(templateData.description, 1000),
+            category: capString(templateData.category, 60) || "general",
+            subject: capString(templateData.subject, 300),
+            body: capString(templateData.body, 50000),
+            variables: capArray<string>(templateData.variables, 50).map((v) => capString(v, 60)),
             updated_at: new Date().toISOString(),
           })
           .eq("id", templateId)
@@ -226,7 +219,7 @@ Return ONLY valid JSON, no other text.`;
           .single();
 
       if (updateError) {
-        throw new Error(`Failed to update template: ${updateError.message}`);
+        throw updateError;
       }
 
       return new Response(
@@ -241,10 +234,10 @@ Return ONLY valid JSON, no other text.`;
     }
 
     if (req.method === "DELETE") {
-      const { templateId } = await req.json();
+      const { templateId } = await readJsonLimited(req, 10_000);
 
-      if (!templateId) {
-        throw new Error("Template ID is required");
+      if (typeof templateId !== "string" || !UUID_RE.test(templateId)) {
+        throw new HttpError(400, "Template ID is required");
       }
 
       const { error: deleteError } = await supabaseClient
@@ -253,7 +246,7 @@ Return ONLY valid JSON, no other text.`;
         .eq("id", templateId);
 
       if (deleteError) {
-        throw new Error(`Failed to delete template: ${deleteError.message}`);
+        throw deleteError;
       }
 
       return new Response(
@@ -267,18 +260,8 @@ Return ONLY valid JSON, no other text.`;
       );
     }
 
-    throw new Error(`Unsupported method: ${req.method}`);
+    throw new HttpError(405, "Unsupported method");
   } catch (error) {
-    console.error("Email templates operation failed:", error);
-    return new Response(
-      JSON.stringify({
-        error: "Operation failed",
-        details: error.message,
-      }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
+    return handleError(error, requestId, 'email-templates', req)
   }
-});
+}, "GET, POST, PUT, DELETE, OPTIONS"));

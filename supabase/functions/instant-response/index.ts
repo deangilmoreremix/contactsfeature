@@ -1,29 +1,28 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createStructured } from "../_shared/responses.ts"
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
+    const auth = await requireUser(req)
+    const supabaseClient = auth.userClient
 
-    const { message, context, contactData, demo } = await req.json()
+    const __body = await readJsonLimited(req, 1_000_000)
+
+    await consumeQuotaUnlessDemo(auth, __body)
+
+    const { message, context, contactData, demo } = __body
 
     if (typeof message !== 'string' || !message.trim()) {
       return jsonResponse({ error: 'Missing "message" in request body' }, 400)
@@ -42,12 +41,9 @@ serve(async (req) => {
       return aiFailure(aiError)
     }
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return handleError(error, requestId, 'instant-response', req)
   }
-})
+}))
 
 async function generateInstantResponse(message: string, context: any = {}, contactData: any = {}) {
   // Analyze the incoming message
@@ -290,7 +286,7 @@ function aiFailure(err: unknown) {
   const message = err instanceof Error ? err.message : String(err)
   console.error('[instant-response] AI call failed:', message)
   const status = /not configured/i.test(message) ? 500 : 502
-  return jsonResponse({ error: 'AI request failed', details: message }, status)
+  return jsonResponse({ error: 'AI request failed' }, status)
 }
 
 function compact(value: unknown, max = 24000): string {

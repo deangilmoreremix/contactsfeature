@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { isDemoRequest, demoResponse } = require('./_demo');
 const { validateContactId, parseBody } = require('./_validation');
 const { createLogger, generateCorrelationId } = require('./_logger');
@@ -7,7 +8,7 @@ const { getGTMPrompt } = require('./_gtmPrompts');
 
 const log = createLogger('ai-enrichment');
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   const body = parseBody(event);

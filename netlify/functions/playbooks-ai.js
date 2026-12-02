@@ -5,7 +5,10 @@
 // POST { action: 'list' } -> { playbooks: [...] }   (the user's rows in adaptive_playbooks)
 // Everything is scoped to the authenticated user. Demo: flagged `demo: true`, no OpenAI call, no DB writes.
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const { failure } = require('./_errors');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { isDemoRequest } = require('./_demo');
 const { createResponse } = require('./_responses');
 
@@ -47,7 +50,17 @@ function validPlaybook(p) {
     strArr(p.top_scripts, 20) && objArr(p.objections, 30, ['objection', 'response']) && objArr(p.followups, 30, ['when', 'channel', 'message']);
 }
 
+/** Returns `id` only when it is a UUID of a row the user owns; anything else is dropped (never trusted from the client). */
+async function ownedIdOrNull(table, id, userId) {
+  if (typeof id !== 'string' || !UUID_RE.test(id)) return null;
+  const { data, error } = await supabase.from(table).select('id').eq('id', id).eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  return data ? data.id : null;
+}
+
 async function savePlaybook(user, { name, playbook, contactId, dealId, contact }) {
+  const safeContactId = await ownedIdOrNull('contacts', contactId, user.id);
+  const safeDealId = await ownedIdOrNull('deals', dealId, user.id);
   const row = {
     user_id: user.id,
     name: String(name || (contact && contact.company ? `Playbook: ${contact.company}` : 'AI Playbook')).slice(0, 200),
@@ -60,16 +73,16 @@ async function savePlaybook(user, { name, playbook, contactId, dealId, contact }
       { name: 'Objections & Responses', items: playbook.objections },
       { name: 'Follow-Up Patterns', items: playbook.followups },
     ],
-    triggers: { contactId: contactId || null, dealId: dealId || null },
+    triggers: { contactId: safeContactId, dealId: safeDealId },
     success_metrics: {},
     ai_generated: true,
   };
   const { data, error } = await supabase.from('adaptive_playbooks').insert(row).select('id, name').maybeSingle();
-  if (error || !data) throw new Error(`Failed to save playbook: ${error ? error.message : 'no row returned'}`);
+  if (error || !data) throw error || new Error('Failed to save playbook: no row returned');
   return data;
 }
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   let body;
   try {
     body = JSON.parse(event.body || '{}');
@@ -165,7 +178,6 @@ Provide: a short summary of why deals like this are won or lost, 3-5 top scripts
     }
     return ok(payload);
   } catch (err) {
-    console.error('[playbooks-ai]', err);
-    return errorResponse(err.statusCode || 500, err.message || 'Playbooks request failed');
+    return failure('playbooks-ai', err, 'Playbooks request failed');
   }
-});
+}, { free: (b) => b.action === 'list' || b.action === 'save' });

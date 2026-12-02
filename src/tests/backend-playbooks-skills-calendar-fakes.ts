@@ -75,7 +75,9 @@ export function createFakeSupabase(tables: Tables) {
     };
     return q;
   }
-  return { from, calls };
+  // consume_ai_quota_for: always within quota in these tests
+  const rpc = async () => ({ data: true, error: null });
+  return { from, calls, rpc };
 }
 
 export const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });

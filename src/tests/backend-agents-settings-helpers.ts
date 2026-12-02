@@ -52,6 +52,8 @@ export function makeDb(handler: (q: Query) => DbResult | Promise<DbResult>) {
     queries,
     storage: { from: () => storage },
     storageMock: storage,
+    // consume_ai_quota_for: always within quota in these tests
+    rpc: async () => ({ data: true, error: null }),
     from(table: string) {
       const q: Query = { table, op: 'select', filters: [] };
       queries.push(q);

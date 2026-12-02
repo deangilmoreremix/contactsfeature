@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { HttpError, capString, consumeQuotaUnlessDemo, handleError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
+import { AiServiceError } from '../_shared/responses.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -14,48 +15,55 @@ function jsonResponse(body: unknown, status: number): Response {
   })
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization') ?? '' },
-        },
-      }
-    )
+    const auth = await requireUser(req)
+    const supabaseClient = auth.userClient
 
-    const { query, searchType, filters, options, demo } = await req.json()
+    const __body = await readJsonLimited(req, 100_000)
+
+    await consumeQuotaUnlessDemo(auth, __body)
+
+    const { query, searchType, filters, options, demo } = __body
 
     if (!query || typeof query !== 'string' || !query.trim()) {
       return jsonResponse({ error: 'query is required' }, 400)
     }
+    const safeQuery = capString(query, 500)
+    const safeFilters = {
+      status: capString(filters?.status, 100) || undefined,
+      company: capString(filters?.company, 200) || undefined,
+    }
+    const limitNum = Math.floor(Number(options?.limit))
+    const safeOptions = {
+      threshold: typeof options?.threshold === 'number' ? Math.min(1, Math.max(0, options.threshold)) : undefined,
+      limit: Number.isFinite(limitNum) && limitNum > 0 ? Math.min(MAX_RESULT_LIMIT, limitNum) : 20,
+    }
 
     // DEMO path: legacy keyword/Levenshtein scoring over the (empty) placeholder data sources.
     const results = demo === true
-      ? { ...(await performSemanticSearch(query, searchType, filters, options)), demo: true }
-      : await performEmbeddingSearch(supabaseClient, query, searchType, filters ?? {}, options ?? {})
+      ? { ...(await performSemanticSearch(safeQuery, searchType, filters, options)), demo: true }
+      : await performEmbeddingSearch(supabaseClient, auth.user.id, safeQuery, searchType, safeFilters, safeOptions)
 
     return jsonResponse(results, 200)
   } catch (error) {
-    console.error('semantic-search failed:', error)
-    const msg = error instanceof Error ? error.message : 'Search failed'
-    const upstream = msg.includes('OpenAI') && !msg.includes('API key not configured')
-    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
+    return handleError(error, requestId, 'semantic-search', req)
   }
-})
+}))
 
 // ---------------------------------------------------------------------------
 // REAL path: OpenAI Embeddings + cosine similarity over the caller's own CRM rows (RLS applies).
 // ---------------------------------------------------------------------------
 
 const EMBEDDING_MODEL = Deno.env.get('SMARTCRM_EMBEDDING_MODEL') || 'text-embedding-3-small'
-const MAX_ITEMS_PER_TYPE = 300
+const MAX_ITEMS_PER_TYPE = 100
+const MAX_TOTAL_ROWS = 200 // rows embedded per request (cost bound)
+const MAX_RESULT_LIMIT = 50
 const MAX_TEXT_CHARS = 1500
 const EMBED_BATCH = 128
 
@@ -77,10 +85,13 @@ async function embedTexts(texts: string[]): Promise<number[][]> {
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: EMBEDDING_MODEL, input: batch }),
     })
-    if (!res.ok) throw new Error(`OpenAI embeddings API error: ${await res.text()}`)
+    if (!res.ok) {
+      console.error('OpenAI embeddings HTTP', res.status, (await res.text()).slice(0, 1000))
+      throw new AiServiceError(`embeddings_http_${res.status}`)
+    }
     const json = await res.json()
     const data: Array<{ index: number; embedding: number[] }> = json.data ?? []
-    if (data.length !== batch.length) throw new Error('OpenAI embeddings API returned an unexpected number of vectors')
+    if (data.length !== batch.length) throw new AiServiceError('embeddings_bad_count')
     for (const d of data) {
       if (embeddingCache.size >= EMBEDDING_CACHE_LIMIT) {
         const oldest = embeddingCache.keys().next().value
@@ -127,19 +138,22 @@ function textOf(kind: Kind, item: any): string {
     .slice(0, MAX_TEXT_CHARS)
 }
 
-async function loadCorpora(supabase: any, wanted: Kind[], filters: any, warnings: string[]): Promise<Corpus[]> {
-  const needContacts = wanted.some((k) => k === 'contact' || k === 'company' || k === 'conversation')
+async function loadCorpora(supabase: any, userId: string, wanted: Kind[], filters: any, warnings: string[]): Promise<Corpus[]> {
   let contacts: any[] = []
 
-  if (needContacts) {
-    let q = supabase.from('contacts').select('*').limit(MAX_ITEMS_PER_TYPE)
+  {
+    // Explicit ownership scope in addition to RLS.
+    let q = supabase.from('contacts').select('*').eq('user_id', userId).limit(MAX_ITEMS_PER_TYPE)
     if (filters.status) q = q.eq('status', filters.status)
     if (filters.company) q = q.eq('company', filters.company)
     const { data, error } = await q
-    if (error) warnings.push(`contacts unavailable: ${error.message}`)
+    if (error) { console.error('semantic-search contacts query failed:', error); warnings.push('contacts unavailable') }
     else contacts = data ?? []
   }
   const contactById = new Map(contacts.map((c) => [c.id, c]))
+  const ownedIds = contacts.map((c) => c.id)
+  // emails / notes / files are only read for the caller's own (loaded) contacts.
+  const skipChildren = ownedIds.length === 0
 
   const corpora: Corpus[] = []
   for (const kind of wanted) {
@@ -166,12 +180,13 @@ async function loadCorpora(supabase: any, wanted: Kind[], filters: any, warnings
       })
     } else if (kind === 'conversation') {
       const items: any[] = []
-      const { data: emails, error: emailErr } = await supabase
+      const { data: emails, error: emailErr } = skipChildren ? { data: [], error: null } : await supabase
         .from('emails')
         .select('id, contact_id, subject, body_text, sent_at, is_inbound, from_email, to_email')
+        .in('contact_id', ownedIds)
         .order('sent_at', { ascending: false })
         .limit(MAX_ITEMS_PER_TYPE)
-      if (emailErr) warnings.push(`emails unavailable: ${emailErr.message}`)
+      if (emailErr) { console.error('semantic-search emails query failed:', emailErr); warnings.push('emails unavailable') }
       for (const e of emails ?? []) {
         items.push({
           id: e.id,
@@ -185,12 +200,13 @@ async function loadCorpora(supabase: any, wanted: Kind[], filters: any, warnings
           sentiment: undefined,
         })
       }
-      const { data: notes, error: noteErr } = await supabase
+      const { data: notes, error: noteErr } = skipChildren ? { data: [], error: null } : await supabase
         .from('notes')
         .select('id, contact_id, content, note_type, created_at')
+        .in('contact_id', ownedIds)
         .order('created_at', { ascending: false })
         .limit(MAX_ITEMS_PER_TYPE)
-      if (noteErr) warnings.push(`notes unavailable: ${noteErr.message}`)
+      if (noteErr) { console.error('semantic-search notes query failed:', noteErr); warnings.push('notes unavailable') }
       for (const n of notes ?? []) {
         items.push({
           id: n.id,
@@ -205,12 +221,13 @@ async function loadCorpora(supabase: any, wanted: Kind[], filters: any, warnings
       }
       corpora.push({ kind, items })
     } else {
-      const { data, error } = await supabase
+      const { data, error } = skipChildren ? { data: [], error: null } : await supabase
         .from('contact_files')
         .select('id, file_name, file_type, file_size, description, tags, created_at, public_url')
+        .in('contact_id', ownedIds)
         .order('created_at', { ascending: false })
         .limit(MAX_ITEMS_PER_TYPE)
-      if (error) warnings.push(`contact_files unavailable: ${error.message}`)
+      if (error) { console.error('semantic-search contact_files query failed:', error); warnings.push('contact_files unavailable') }
       corpora.push({
         kind,
         items: (data ?? []).map((d: any) => ({
@@ -265,7 +282,7 @@ function toResult(kind: Kind, item: any, score: number, query: string) {
   }
 }
 
-async function performEmbeddingSearch(supabase: any, query: string, searchType: string | undefined, filters: any, options: any) {
+async function performEmbeddingSearch(supabase: any, userId: string, query: string, searchType: string | undefined, filters: any, options: any) {
   const startTime = Date.now()
   const kinds: Record<string, Kind[]> = {
     contacts: ['contact'],
@@ -277,13 +294,13 @@ async function performEmbeddingSearch(supabase: any, query: string, searchType: 
   const universal = wanted.length > 1
   const warnings: string[] = []
 
-  const corpora = await loadCorpora(supabase, wanted, filters, warnings)
+  const corpora = await loadCorpora(supabase, userId, wanted, filters, warnings)
 
   // Embed the query together with every row text in as few API calls as possible.
   const rows: Array<{ kind: Kind; item: any; text: string }> = []
   for (const c of corpora) for (const item of c.items) {
     const text = textOf(c.kind, item)
-    if (text.trim()) rows.push({ kind: c.kind, item, text })
+    if (text.trim() && rows.length < MAX_TOTAL_ROWS) rows.push({ kind: c.kind, item, text })
   }
 
   let scored: Array<{ kind: Kind; item: any; score: number }> = []
@@ -296,7 +313,7 @@ async function performEmbeddingSearch(supabase: any, query: string, searchType: 
   }
 
   const threshold = typeof options.threshold === 'number' ? options.threshold : 0.25
-  const limit = options.limit || 20
+  const limit = Math.min(MAX_RESULT_LIMIT, options.limit || 20)
   const perTypeCap = universal ? 5 : limit
 
   const results: any[] = []

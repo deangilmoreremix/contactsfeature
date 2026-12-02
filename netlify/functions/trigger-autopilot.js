@@ -1,7 +1,10 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { validateContactId, parseBody } = require('./_validation');
 const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
+const { serverError } = require('./_errors');
+const { withUntrustedNotice, stripTags, singleLine, textToSafeHtml } = require('./_untrusted');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
 const log = createLogger('trigger-autopilot');
@@ -141,7 +144,7 @@ Return JSON with "subject" and "body" fields only.`;
 
   const content = await callOpenAI(
     [
-      { role: 'system', content: 'You are an expert SDR (Sales Development Representative) AI. Generate personalized, human-sounding sales emails. Always return valid JSON with "subject" and "body" fields.' },
+      { role: 'system', content: withUntrustedNotice('You are an expert SDR (Sales Development Representative) AI. Generate personalized, human-sounding sales emails. Always return valid JSON with "subject" and "body" fields.') },
       { role: 'user', content: prompt },
     ],
     { model, temperature: 0.7, maxTokens: 1000 }
@@ -179,8 +182,15 @@ async function runAutopilotStep(contact, settings) {
       })
       .select()
       .maybeSingle();
-    if (error) throw new Error(`Failed to create autopilot state: ${error.message}`);
-    state = newState;
+    if (error) {
+      // A concurrent request may have created it first (unique index on lead_id, agent_type): re-read.
+      const { data: raced } = await supabase.from('autopilot_state').select('*')
+        .eq('lead_id', contact.id).eq('agent_type', 'sdr_autopilot').maybeSingle();
+      if (!raced) throw error;
+      state = raced;
+    } else {
+      state = newState;
+    }
   }
 
   if (['paused', 'stopped', 'completed'].includes(state.status)) {
@@ -223,39 +233,81 @@ async function runAutopilotStep(contact, settings) {
     return { skipped: true, reason: 'Duplicate email detected within the last hour' };
   }
 
-  const emailContent = await generateEmailWithAI(
-    contact, stage, followUpCount,
-    settings.persona_id,
-    settings.notes || settings.custom_instructions
-  );
-
   const delayHours = getNextFollowUpDelay(stage === 'cold_email' ? 0 : followUpCount);
   const nextActionAt = new Date(Date.now() + delayHours * 60 * 60 * 1000).toISOString();
-
-  const { error: emailError } = await supabase.from('emails').insert({
-    contact_id: contact.id,
-    to_email: contact.email,
-    subject: emailContent.subject,
-    body_html: emailContent.body,
-    body_text: emailContent.body,
-    status: 'queued',
-    agent_type: stage,
-    autopilot_state_id: state.id,
-    is_inbound: false,
-    user_id: state.user_id || settings.user_id || null,
-  });
-  if (emailError) throw new Error(`Failed to queue email: ${emailError.message}`);
-
   const nextStage = stage === 'cold_email' ? 'follow_up' : stage;
   const nextFollowUp = stage === 'cold_email' ? 0 : followUpCount + 1;
 
-  await supabase.from('autopilot_state').update({
+  // Atomic claim: advance the state only if nobody else has moved it since we read it
+  // (UPDATE ... WHERE id = $1 AND current_stage = $2 AND follow_up_count = $3). Two concurrent runs can
+  // therefore never both queue the same step; the loser skips.
+  let claim = supabase.from('autopilot_state').update({
     current_stage: nextStage,
     follow_up_count: nextFollowUp,
     total_emails_sent: (state.total_emails_sent || 0) + 1,
     last_email_sent_at: new Date().toISOString(),
     messages_sent: (state.messages_sent || 0) + 1,
     next_action_at: nextActionAt,
+    updated_at: new Date().toISOString(),
+  }).eq('id', state.id).eq('status', 'active');
+  claim = state.current_stage == null ? claim.is('current_stage', null) : claim.eq('current_stage', state.current_stage);
+  claim = state.follow_up_count == null ? claim.is('follow_up_count', null) : claim.eq('follow_up_count', state.follow_up_count);
+  const { data: claimed, error: claimError } = await claim.select('id');
+  if (claimError) throw claimError;
+  if (!claimed || claimed.length === 0) return { skipped: true, reason: 'Another run is already processing this step' };
+
+  const revertClaim = async () => { try { await supabase.from('autopilot_state').update({
+    current_stage: state.current_stage == null ? null : state.current_stage,
+    follow_up_count: state.follow_up_count == null ? null : state.follow_up_count,
+    total_emails_sent: state.total_emails_sent || 0,
+    messages_sent: state.messages_sent || 0,
+    next_action_at: state.next_action_at || new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }).eq('id', state.id); } catch { /* best effort */ } };
+
+  let emailContent;
+  try {
+    emailContent = await generateEmailWithAI(
+      contact, stage, followUpCount,
+      settings.persona_id,
+      settings.notes || settings.custom_instructions
+    );
+  } catch (err) {
+    await revertClaim();
+    throw err;
+  }
+
+  // Model output is untrusted: no markup, single-line subject.
+  const subject = singleLine(stripTags(emailContent.subject), 200) || `Quick note for ${contact.firstname || contact.name || 'you'}`;
+  const bodyText = stripTags(emailContent.body).slice(0, 10000);
+  if (!bodyText.trim() || !contact.email) {
+    await revertClaim();
+    return { skipped: true, reason: 'No usable email content or recipient' };
+  }
+  emailContent = { subject, body: bodyText };
+
+  // The first touch is saved as a draft unless the autopilot settings explicitly enable auto-send.
+  const autoSend = settings.auto_send === true;
+  const emailStatus = stage === 'cold_email' && !autoSend ? 'draft' : 'queued';
+
+  const { error: emailError } = await supabase.from('emails').insert({
+    contact_id: contact.id,
+    to_email: contact.email,
+    subject: emailContent.subject,
+    body_html: textToSafeHtml(emailContent.body),
+    body_text: emailContent.body,
+    status: emailStatus,
+    agent_type: stage,
+    autopilot_state_id: state.id,
+    is_inbound: false,
+    user_id: state.user_id || settings.user_id || null,
+  });
+  if (emailError) {
+    await revertClaim();
+    throw emailError;
+  }
+
+  await supabase.from('autopilot_state').update({
     state_json: { ...state.state_json, last_subject: emailContent.subject, last_stage: stage },
     updated_at: new Date().toISOString(),
   }).eq('id', state.id);
@@ -275,11 +327,12 @@ async function runAutopilotStep(contact, settings) {
     followUpCount: nextFollowUp,
     subject: emailContent.subject,
     nextActionAt,
-    emailQueued: true,
+    emailQueued: emailStatus === 'queued',
+    emailStatus,
   };
 }
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   const body = parseBody(event);
@@ -323,7 +376,6 @@ exports.handler = withAuth(async (event, user) => {
       body: JSON.stringify({ contactId, result }),
     };
   } catch (err) {
-    log.error('Autopilot trigger failed', { contactId, error: err.message });
-    return errorResponse(500, 'Failed to trigger autopilot');
+    return serverError('trigger-autopilot', err, { message: 'Failed to trigger autopilot', meta: { contactId } });
   }
 });

@@ -6,7 +6,9 @@
 //  reschedule: { eventId, datetime }  cancel: { eventId }
 // Demo (body.demo === true or a mock contact): flagged `demo: true`, no OpenAI call, no DB writes.
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { failure } = require('./_errors');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { isDemoRequest } = require('./_demo');
 const responses = require('./_responses');
 const { createResponsesAI } = require('../../lib/skills/ai');
@@ -39,12 +41,27 @@ function notificationPayload(n) {
   return n ? { notified: n.notified, notification: n } : { notified: false, notification: { notified: false, status: 'not_requested', reason: 'notify=false' } };
 }
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   let body;
   try {
     body = JSON.parse(event.body || '{}');
   } catch {
     return errorResponse(400, 'Invalid JSON body');
+  }
+
+  for (const key of ['contactId', 'eventId']) {
+    if (body[key] !== undefined && body[key] !== null && (typeof body[key] !== 'string' || body[key].length > 64)) {
+      return errorResponse(400, `${key} must be a string of at most 64 characters`);
+    }
+  }
+  if (body.notes !== undefined && body.notes !== null && (typeof body.notes !== 'string' || body.notes.length > 2000)) {
+    return errorResponse(400, 'notes must be a string of at most 2000 characters');
+  }
+  if (body.title !== undefined && body.title !== null && (typeof body.title !== 'string' || body.title.length > 200)) {
+    return errorResponse(400, 'title must be a string of at most 200 characters');
+  }
+  if (body.description !== undefined && body.description !== null && (typeof body.description !== 'string' || body.description.length > 2000)) {
+    return errorResponse(400, 'description must be a string of at most 2000 characters');
   }
 
   const action = body.action || 'schedule';
@@ -124,9 +141,11 @@ exports.handler = withAuth(async (event, user) => {
     return ok({ event: shape(r.event, contact), ...notificationPayload(r.notification) });
   } catch (err) {
     if (err instanceof CalendarError || err.name === 'CalendarError') {
-      return { statusCode: err.statusCode, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message, ...(err.details ? { details: err.details } : {}) }) };
+      // CalendarError messages are written by the calendar library (validation / conflicts), never upstream text.
+      if (err.statusCode >= 400 && err.statusCode < 500) {
+        return { statusCode: err.statusCode, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message, ...(err.details ? { details: err.details } : {}) }) };
+      }
     }
-    console.error('[calendar-schedule]', err);
-    return errorResponse(err.statusCode || 500, err.message || 'Calendar request failed');
+    return failure('calendar-schedule', err, 'Calendar request failed');
   }
-});
+}, { free: (b) => (b.action || 'schedule') !== 'propose' });

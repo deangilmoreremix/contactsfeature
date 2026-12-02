@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createStructured } from "../_shared/responses.ts";
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 /**
  * ProductIntel Pro - Roadmap Prioritization Edge Function
@@ -76,38 +77,22 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false,
-        },
-      }
-    )
+    const auth = await requireUser(req)
+    const supabaseClient = auth.userClient
+    const user = { user: auth.user }
 
-    const authHeader = req.headers.get('Authorization') ?? ''
-    const token = authHeader.replace('Bearer ', '')
-    const { data: user } = await supabaseClient.auth.getUser(token)
+    const __body = await readJsonLimited(req, 1_000_000)
 
-    if (!user.user) {
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized' }),
-        {
-          status: 401,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        }
-      )
-    }
+    await consumeQuotaUnlessDemo(auth, __body)
 
-    const { featureRequests, businessObjectives, resourceConstraints, marketInsights, demo }: RequestBody = await req.json()
+    const { featureRequests, businessObjectives, resourceConstraints, marketInsights, demo }: RequestBody = __body
 
     if (!featureRequests || !businessObjectives) {
       return new Response(
@@ -132,7 +117,7 @@ serve(async (req) => {
       } catch (aiError) {
         console.error('Roadmap model error:', aiError);
         return new Response(
-          JSON.stringify({ error: 'AI roadmap generation failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          JSON.stringify({ error: 'AI roadmap generation failed' }),
           { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
@@ -142,8 +127,8 @@ serve(async (req) => {
       .from('ai_usage_logs')
       .insert({
         user_id: user.user.id,
-        feature_used: 'roadmap-prioritization',
-        model_id: modelUsed,
+        feature: 'roadmap-prioritization',
+        model: modelUsed,
         tokens_used: JSON.stringify(result).length,
         success: true
       })
@@ -156,19 +141,9 @@ serve(async (req) => {
     )
 
   } catch (error) {
-    console.error('Roadmap prioritization error:', error)
-
-    return new Response(
-      JSON.stringify({
-        error: error.message || 'Internal server error during roadmap prioritization'
-      }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      }
-    )
+    return handleError(error, requestId, 'roadmap-prioritization', req)
   }
-})
+}))
 
 function calculatePriorityScore(feature: any, objectives: string[]): number {
   let score = 0;

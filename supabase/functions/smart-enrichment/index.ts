@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createStructured } from '../_shared/responses.ts'
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -14,13 +15,17 @@ function jsonResponse(body: unknown, status: number): Response {
   })
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const body = await req.json()
+    const auth = await requireUser(req)
+    const __body = await readJsonLimited(req, 1_000_000)
+    await consumeQuotaUnlessDemo(auth, __body)
+    const body = __body
     // Accept { data, enrichmentType, options } and the hook shape { contactId, contact, priority }.
     const hookShape = body.data === undefined && body.contact && typeof body.contact === 'object'
     const data = body.data ?? body.contact
@@ -40,12 +45,9 @@ serve(async (req) => {
     const result = await performRealEnrichment(data, enrichmentType, body.contactId)
     return jsonResponse(result, 200)
   } catch (error) {
-    console.error('smart-enrichment failed:', error)
-    const msg = error instanceof Error ? error.message : 'Enrichment failed'
-    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
-    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
+    return handleError(error, requestId, 'smart-enrichment', req)
   }
-})
+}))
 
 async function performRealEnrichment(data: any, type: string | undefined, contactId?: string) {
   // Pure local normalization (no inference, no AI) for the basic type.

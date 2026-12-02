@@ -7,6 +7,7 @@
  * Tables: contacts (ownership, user_id), deals (read only, latest deal of the contact).
  */
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { failure } = require('./_errors');
 const { supabase } = require('./_supabaseClient');
 const { isDemoRequest } = require('./_demo');
 const { decideMood } = require('../../lib/mood/determineMood');
@@ -41,7 +42,6 @@ exports.handler = withAuth(async (event, user) => {
     return json(200, { contactId, mood, reason, contact: publicContact(contact), deal: publicDeal(deal) });
   } catch (e) {
     const status = statusFor(e);
-    if (status === 500) console.error('[mood-preview] error:', e);
-    return errorResponse(status, status === 500 ? `Failed to compute mood: ${e.message}` : e.message);
+    return failure('mood-preview', e, 'Failed to compute mood', status);
   }
 });

@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { isDemoRequest, demoResponse } = require('./_demo');
 const { parseJsonResponse, MODEL_CONFIG } = require('./_streamingUtils');
 const { createStreamingResponse } = require('./_openaiClient');
@@ -45,7 +46,7 @@ const TONE_CONFIG = {
   direct: 'Concise, to-the-point, and action-oriented. No fluff, clear ask.',
 };
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   // Check if streaming is requested
@@ -200,7 +201,7 @@ Return ONLY valid JSON with "subject" and "body" fields. Example: {"subject": "Q
             controller.close();
           } catch (error) {
             log.error('Streaming email composition failed', { contactId: contact.id, error: error.message });
-            const errorData = JSON.stringify({ type: 'error', error: error.message });
+            const errorData = JSON.stringify({ type: 'error', error: 'The AI request failed. Please try again.' });
             controller.enqueue(encoder.encode(`data: ${errorData}\n\n`));
             controller.close();
           }

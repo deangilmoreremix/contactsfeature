@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createStructured } from '../_shared/responses.ts'
+import { createStructured, UNTRUSTED_DATA_NOTICE } from '../_shared/responses.ts'
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -14,17 +15,25 @@ function jsonResponse(body: unknown, status: number): Response {
   })
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const { contacts, threshold, detectionType, demo } = await req.json()
+    const auth = await requireUser(req)
+    const __body = await readJsonLimited(req, 500_000)
+    await consumeQuotaUnlessDemo(auth, __body)
+    const { contacts: rawContacts, threshold: rawThreshold, detectionType: rawType, demo } = __body
 
-    if (!Array.isArray(contacts)) {
+    if (!Array.isArray(rawContacts)) {
       return jsonResponse({ error: 'contacts (array) is required' }, 400)
     }
+    // The pairwise pre-filter is O(n^2): cap the input.
+    const contacts = capArray<any>(rawContacts, MAX_CONTACTS).filter((c) => c && typeof c === 'object')
+    const threshold = typeof rawThreshold === 'number' && rawThreshold > 0 && rawThreshold <= 1 ? rawThreshold : 0.8
+    const detectionType = capString(rawType, 30)
 
     // DEMO path: heuristic string-similarity only, no API call.
     if (demo === true) {
@@ -34,15 +43,13 @@ serve(async (req) => {
 
     return jsonResponse(await detectDuplicatesWithAI(contacts, threshold || 0.8, detectionType), 200)
   } catch (error) {
-    console.error('duplicate-detection failed:', error)
-    const msg = error instanceof Error ? error.message : 'Duplicate detection failed'
-    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
-    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
+    return handleError(error, requestId, 'duplicate-detection', req)
   }
-})
+}))
 
 const AI_CHUNK = 12
 const MAX_AI_GROUPS = 60
+const MAX_CONTACTS = 200
 
 const brief = (c: any) => ({
   id: c.id, name: c.name, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone,
@@ -71,7 +78,8 @@ For each candidate group you get a master record and a list of possible duplicat
 - Never assume facts not in the records. If evidence is thin, say isDuplicate=false or give low confidence.
 - keepRecord: 0 to keep the master, or 1-based position of the duplicate that has the most complete/recent data.
 - mergeNotes: one short sentence on which fields to preserve when merging.
-- recommendations: up to 5 data-hygiene suggestions grounded in the patterns you saw (empty if none).`
+- recommendations: up to 5 data-hygiene suggestions grounded in the patterns you saw (empty if none).
+${UNTRUSTED_DATA_NOTICE}`
 
   for (let start = 0; start < groups.length; start += AI_CHUNK) {
     const chunk = groups.slice(start, start + AI_CHUNK)

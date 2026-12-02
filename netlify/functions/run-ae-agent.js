@@ -1,9 +1,22 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { runToolLoop } = require('./_responses');
+const { serverError, aiError } = require('./_errors');
+const { UNTRUSTED_NOTICE, withUntrustedNotice, textToSafeHtml, singleLine } = require('./_untrusted');
+
+// Deal stages the AE agent may move a deal to (the app stores free-text stages; hyphens are normalised to underscores).
+const ALLOWED_DEAL_STAGES = new Set([
+  'lead', 'qualification', 'discovery', 'proposal', 'negotiation', 'closed_won', 'closed_lost', 'won', 'lost',
+]);
+const MAX_NEXT_STEPS = 2000;
+const MAX_PROPOSED_TIMES = 10;
+const MAX_TIME_LEN = 100;
+const MAX_SUBJECT = 300;
+const MAX_BODY = 10000;
 
 // Shared with agents-sdk-run.js so both endpoints use the same AE system prompt.
-const AE_INSTRUCTIONS = 'You are an Account Executive (AE) agent. Focus on closing deals, building relationships, and moving opportunities forward. Use the tools to act, then give a clear action plan with next steps.';
+const AE_INSTRUCTIONS = withUntrustedNotice('You are an Account Executive (AE) agent. Focus on closing deals, building relationships, and moving opportunities forward. Use the tools to act, then give a clear action plan with next steps.');
 
 const AE_TOOLS = [
   {
@@ -36,7 +49,7 @@ const AE_TOOLS = [
     description: 'Update the deal status and next steps',
     parameters: {
       type: 'object',
-      properties: { deal_id: { type: 'string' }, new_status: { type: 'string' }, next_steps: { type: 'string' } },
+      properties: { deal_id: { type: 'string' }, new_status: { type: 'string', enum: [...ALLOWED_DEAL_STAGES] }, next_steps: { type: 'string' } },
       required: ['deal_id', 'new_status'],
     },
   },
@@ -52,43 +65,49 @@ function buildHandlers({ contact, deal, user, autoSend }) {
         contact_id: contact.id,
         from_email: process.env.SDR_FROM_EMAIL || 'sdr@smartcrm.ai',
         to_email: contact.email,
-        subject,
-        body_text: body,
-        body_html: body,
+        subject: singleLine(subject, MAX_SUBJECT),
+        body_text: String(body).slice(0, MAX_BODY),
+        body_html: textToSafeHtml(String(body).slice(0, MAX_BODY)),
         status: autoSend ? 'queued' : 'draft',
         is_inbound: false,
         agent_type: 'ae_agent',
         user_id: user.id,
       });
-      if (error) return { error: `Failed to save email: ${error.message}` };
+      if (error) { serverError('run-ae-agent', error); return { error: 'Failed to save email' }; }
       return { success: true, status: autoSend ? 'queued' : 'draft' };
     },
     async schedule_meeting({ meeting_type, proposed_times }) {
+      const type = ['call', 'meeting', 'demo'].includes(meeting_type) ? meeting_type : 'meeting';
+      const times = (Array.isArray(proposed_times) ? proposed_times : [])
+        .slice(0, MAX_PROPOSED_TIMES).map((t) => String(t).slice(0, MAX_TIME_LEN));
       const { error } = await supabase.from('tasks').insert({
         contact_id: contact.id,
-        title: `Schedule ${meeting_type} with ${contact.name || 'contact'}`,
-        description: `Proposed times: ${(proposed_times || []).join(', ') || 'none provided'}`,
+        user_id: user.id,
+        title: `Schedule ${type} with ${singleLine(contact.name || 'contact', 100)}`,
+        description: `Proposed times: ${times.join(', ') || 'none provided'}`,
         priority: 'high',
         status: 'open',
         created_by: 'ae-agent',
       });
-      if (error) return { error: `Failed to create task: ${error.message}` };
+      if (error) { serverError('run-ae-agent', error); return { error: 'Failed to create task' }; }
       return { success: true };
     },
     async update_deal_status({ deal_id, new_status, next_steps }) {
       if (!deal || deal.id !== deal_id) return { error: 'Deal not found for this contact' };
+      const stage = String(new_status || '').trim().toLowerCase().replace(/-/g, '_');
+      if (!ALLOWED_DEAL_STAGES.has(stage)) return { error: `new_status must be one of: ${[...ALLOWED_DEAL_STAGES].join(', ')}` };
       const { error } = await supabase
         .from('deals')
-        .update({ stage: new_status, notes: next_steps || deal.notes, updated_at: new Date().toISOString() })
+        .update({ stage, notes: next_steps ? String(next_steps).slice(0, MAX_NEXT_STEPS) : deal.notes, updated_at: new Date().toISOString() })
         .eq('id', deal.id)
         .eq('user_id', user.id);
-      if (error) return { error: `Failed to update deal: ${error.message}` };
+      if (error) { serverError('run-ae-agent', error); return { error: 'Failed to update deal' }; }
       return { success: true };
     },
   };
 }
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   let body;
   try {
     body = JSON.parse(event.body || '{}');
@@ -144,7 +163,7 @@ exports.handler = withAuth(async (event, user) => {
         completed_at: new Date().toISOString(),
       });
     } catch (_logErr) {
-      console.warn('Failed to log AE agent run:', _logErr);
+      serverError('run-ae-agent', _logErr);
     }
 
     await supabase
@@ -165,26 +184,26 @@ exports.handler = withAuth(async (event, user) => {
       }),
     };
   } catch (error) {
-    console.error('AE Agent execution failed:', error);
+    const failure = aiError('run-ae-agent', error, { message: 'AE agent execution failed. Please try again.' });
     try {
       await supabase.from('agent_runs').insert({
         agent_id: 'ae-agent',
         contact_id: contactId,
         user_id: user.id,
         status: 'failed',
-        error_message: error.message,
+        error_message: 'run failed',
         completed_at: new Date().toISOString(),
       });
     } catch (_logErr) {
-      console.warn('Failed to log AE agent error:', _logErr);
+      serverError('run-ae-agent', _logErr);
     }
-    const status = error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
-    return errorResponse(status === 401 ? 502 : status, `AE agent execution failed: ${error.message}`);
+    return failure;
   }
 });
 
 function buildAEAgentPrompt(contact, deal, memory) {
   let prompt = `You are an Account Executive (AE) agent following up with a qualified lead.
+${UNTRUSTED_NOTICE}
 
 Contact Information:
 - Name: ${contact.name || 'Unknown'}

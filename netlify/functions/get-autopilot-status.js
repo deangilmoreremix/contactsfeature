@@ -1,4 +1,5 @@
 const { withAuth } = require('./_auth');
+const { reportError } = require('./_errors');
 const { supabase } = require('./_supabaseClient');
 
 const corsHeaders = {
@@ -107,7 +108,7 @@ exports.handler = withAuth(async (event, user) => {
       headers: corsHeaders,
       body: JSON.stringify({
         error: 'Failed to load autopilot status',
-        details: error.message
+        correlationId: reportError('get-autopilot-status', error)
       })
     };
   }

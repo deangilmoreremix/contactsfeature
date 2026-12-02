@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createStructured } from "../_shared/responses.ts";
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 /**
  * Lead Nurturing Edge Function - ProductIntel Pro
@@ -172,38 +173,22 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false,
-        },
-      }
-    )
+    const auth = await requireUser(req)
+    const supabaseClient = auth.userClient
+    const user = { user: auth.user }
 
-    const authHeader = req.headers.get('Authorization') ?? ''
-    const token = authHeader.replace('Bearer ', '')
-    const { data: user } = await supabaseClient.auth.getUser(token)
+    const __body = await readJsonLimited(req, 1_000_000)
 
-    if (!user.user) {
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized' }),
-        {
-          status: 401,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        }
-      )
-    }
+    await consumeQuotaUnlessDemo(auth, __body)
 
-    const requestData: LeadNurturingRequest = await req.json()
+    const requestData: LeadNurturingRequest = __body
 
     if (!requestData.leadId || !requestData.leadData) {
       return new Response(
@@ -230,7 +215,7 @@ serve(async (req) => {
       } catch (aiError) {
         console.error('Lead nurturing model error:', aiError)
         return new Response(
-          JSON.stringify({ error: 'AI nurture strategy generation failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          JSON.stringify({ error: 'AI nurture strategy generation failed' }),
           { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
@@ -241,8 +226,8 @@ serve(async (req) => {
       .from('ai_usage_logs')
       .insert({
         user_id: user.user.id,
-        feature_used: 'lead-nurturing',
-        model_id: modelUsed,
+        feature: 'lead-nurturing',
+        model: modelUsed,
         tokens_used: JSON.stringify(nurtureStrategy).length,
         success: true
       })
@@ -255,19 +240,9 @@ serve(async (req) => {
     )
 
   } catch (error) {
-    console.error('Lead nurturing error:', error)
-
-    return new Response(
-      JSON.stringify({
-        error: error.message || 'Internal server error during lead nurturing analysis'
-      }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      }
-    )
+    return handleError(error, requestId, 'lead-nurturing', req)
   }
-})
+}))
 
 async function generateNurtureStrategy(request: LeadNurturingRequest): Promise<NurtureStrategy> {
   const { leadData, nurtureGoals, availableContent, constraints, salesContext } = request

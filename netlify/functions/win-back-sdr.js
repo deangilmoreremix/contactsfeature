@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { buildSdrSystemPrompt, parseJsonResponse } = require('./_streamingUtils');
 const { createStreamingResponse } = require('./_openaiClient');
 const { createLogger, generateCorrelationId } = require('./_logger');
@@ -10,7 +11,7 @@ const { isDemoRequest, demoResponse } = require('./_demo');
 const log = createLogger('win-back-sdr');
 
 // Main handler - supports both streaming and non-streaming
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   // Check if streaming is requested
@@ -67,7 +68,8 @@ exports.handler = withAuth(async (event, user) => {
     const { data: deals } = await supabase
       .from('deals')
       .select('*')
-      .eq('contact_id', contactId)
+      .eq('contact_id', contact.id)
+      .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(5);
 
@@ -174,7 +176,7 @@ Email requirements:
             controller.close();
           } catch (error) {
             log.error('Streaming win-back failed', { contactId, error: error.message });
-            const errorData = JSON.stringify({ type: 'error', error: error.message });
+            const errorData = JSON.stringify({ type: 'error', error: 'The AI request failed. Please try again.' });
             controller.enqueue(encoder.encode(`data: ${errorData}\n\n`));
             controller.close();
           }

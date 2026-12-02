@@ -12,23 +12,44 @@
  *    functions?: Array<{ name, description, parameters, strict? }>,
  *    jsonSchema?: { name, schema, strict? },
  *    maxOutputTokens?: number,
- *    previousResponseId?: string
  *  }
+ *
+ * Hardening: per-user daily quota (see _quota.js), allowlisted task/tier, ~200 KB text input cap (inline
+ * base64 files/images are capped separately), maxOutputTokens <= 16000, `previousResponseId` is ignored (a client
+ * could otherwise chain onto another tenant's stored response), and upstream errors are never echoed.
  */
 
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAuthQuota } = require('./_quota');
 const { createResponse } = require('./_responses');
+const { aiError } = require('./_errors');
 
-// Netlify sync functions accept ~6MB bodies; base64 PDFs/images are sent inline as input items.
-const MAX_INPUT_CHARS = 5500000;
-const MAX_OUTPUT_TOKENS = 32000;
+// Text input is capped at ~200 KB. Inline base64 files/images (document summarizer) have their own larger cap
+// because Netlify sync functions accept ~6MB bodies; product-intelligence is the dedicated document endpoint.
+const MAX_INPUT_CHARS = 200000;
+const MAX_INLINE_BINARY_CHARS = 5500000;
+const MAX_OUTPUT_TOKENS = 16000;
 const TASKS = new Set([
   'sdr', 'ae', 'autopilot', 'research', 'analysis', 'deep_reasoning', 'analytics',
   'heavy_analytics', 'summary', 'ui-helper', 'fast', 'quick', 'email', 'communication',
 ]);
 const TIER_NAMES = new Set(['default', 'thinking', 'fast', 'pro']);
 
-exports.handler = withAuth(async (event) => {
+/** Splits the input size into text characters and inline base64 payload characters (data: URLs). */
+function measureInput(input) {
+  let textChars = 0;
+  let binaryChars = 0;
+  const visit = (v) => {
+    if (typeof v === 'string') {
+      if (v.startsWith('data:') && v.length > 1000) binaryChars += v.length; else textChars += v.length;
+    } else if (Array.isArray(v)) v.forEach(visit);
+    else if (v && typeof v === 'object') Object.values(v).forEach(visit);
+  };
+  visit(input);
+  return { textChars, binaryChars };
+}
+
+exports.handler = withAuthQuota(async (event) => {
   let body;
   try {
     body = JSON.parse(event.body || '{}');
@@ -36,7 +57,7 @@ exports.handler = withAuth(async (event) => {
     return errorResponse(400, 'Invalid JSON body');
   }
 
-  const { task, tier, instructions, input, webSearch, functions, jsonSchema, maxOutputTokens, previousResponseId } = body;
+  const { task, tier, instructions, input, webSearch, functions, jsonSchema, maxOutputTokens } = body;
 
   if (input === undefined || input === null || (typeof input === 'string' && !input.trim())) {
     return errorResponse(400, 'input is required');
@@ -44,12 +65,14 @@ exports.handler = withAuth(async (event) => {
   if (typeof input !== 'string' && !Array.isArray(input)) {
     return errorResponse(400, 'input must be a string or an array of items');
   }
-  if (JSON.stringify(input).length + (instructions || '').length > MAX_INPUT_CHARS) {
+  if (instructions && typeof instructions !== 'string') return errorResponse(400, 'instructions must be a string');
+  const { textChars, binaryChars } = measureInput(input);
+  if (textChars + (instructions || '').length > MAX_INPUT_CHARS || binaryChars > MAX_INLINE_BINARY_CHARS) {
     return errorResponse(413, 'Input too large');
   }
+  if (jsonSchema && JSON.stringify(jsonSchema).length > 50000) return errorResponse(413, 'jsonSchema too large');
   if (task && !TASKS.has(task)) return errorResponse(400, 'Unknown task');
   if (tier && !TIER_NAMES.has(tier)) return errorResponse(400, 'Unknown tier');
-  if (instructions && typeof instructions !== 'string') return errorResponse(400, 'instructions must be a string');
 
   const tools = [];
   if (webSearch) {
@@ -95,12 +118,9 @@ exports.handler = withAuth(async (event) => {
       tools,
       jsonSchema,
       maxOutputTokens: Math.min(Number(maxOutputTokens) || 8000, MAX_OUTPUT_TOKENS),
-      previousResponseId,
     });
     return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(result) };
   } catch (err) {
-    console.error('ai-respond error:', err.message);
-    const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
-    return errorResponse(status === 401 ? 502 : status, err.message || 'AI request failed');
+    return aiError('ai-respond', err);
   }
 });

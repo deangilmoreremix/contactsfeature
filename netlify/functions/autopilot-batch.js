@@ -1,6 +1,7 @@
 const { supabase } = require('./_supabaseClient');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { fetchWithTimeout } = require('./_fetchWithRetry');
+const { serverError } = require('./_errors');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
 const log = createLogger('autopilot-batch');
@@ -22,6 +23,11 @@ async function triggerAutopilotForContact(contactId, authHeader) {
     },
     30000
   );
+  if (!response.ok) {
+    const err = new Error(`trigger-autopilot responded ${response.status}`);
+    err.statusCode = response.status;
+    throw err;
+  }
   return response.json();
 }
 
@@ -46,12 +52,15 @@ exports.handler = withAuth(async (event, user) => {
     const { data: dueStates, error: statesError } = await supabase
       .from('autopilot_state')
       .select('id, lead_id, current_stage, follow_up_count, next_action_at, user_id')
+      .eq('user_id', user.id)
       .eq('status', 'active')
       .lte('next_action_at', now)
       .order('next_action_at', { ascending: true })
       .limit(BATCH_SIZE);
 
-    if (statesError) throw new Error(`Failed to query autopilot states: ${statesError.message}`);
+    if (statesError) {
+      return serverError('autopilot-batch', statesError, { message: 'Failed to load autopilot states' });
+    }
 
     if (!dueStates || dueStates.length === 0) {
       return {
@@ -77,16 +86,18 @@ exports.handler = withAuth(async (event, user) => {
     for (let i = 0; i < settled.length; i++) {
       const outcome = settled[i];
       const state = dueStates[i];
+      // Defence in depth: only ever report/log rows that belong to the caller.
+      if (state.user_id !== user.id) continue;
       if (outcome.status === 'fulfilled') {
         results.push({ contactId: state.lead_id, success: true });
         processed++;
       } else {
-        const errMsg = outcome.reason?.message || 'Unknown error';
+        const errMsg = `trigger failed (${outcome.reason?.statusCode || 'error'})`;
         results.push({ contactId: state.lead_id, success: false });
         errors++;
         await supabase.from('agent_logs').insert({
           contact_id: state.lead_id,
-          user_id: state.user_id,
+          user_id: user.id,
           agent_type: 'sdr',
           level: 'error',
           message: `Batch autopilot error: ${errMsg}`,
@@ -100,10 +111,9 @@ exports.handler = withAuth(async (event, user) => {
     return {
       statusCode: 200,
       headers: CORS_HEADERS,
-      body: JSON.stringify({ processed, errors, total: dueStates.length, results }),
+      body: JSON.stringify({ processed, errors, total: results.length, results }),
     };
   } catch (err) {
-    log.error('Batch autopilot failed', { error: err.message });
-    return errorResponse(500, 'Batch autopilot failed');
+    return serverError('autopilot-batch', err, { message: 'Batch autopilot failed' });
   }
 });

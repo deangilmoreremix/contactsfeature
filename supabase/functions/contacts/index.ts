@@ -1,32 +1,16 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+import { HttpError, handleError, jsonOk, newRequestId, preflight, readJsonLimited, requireUser } from '../_shared/auth.ts'
 
 serve(async (req) => {
-  // Handle CORS
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
+  if (req.method === 'OPTIONS') return preflight(req)
+  const requestId = newRequestId()
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
-
-    const { action, data } = await req.json()
+    await requireUser(req)
+    const { action, data } = await readJsonLimited(req, 200_000)
+    if (!data || typeof data !== 'object') throw new HttpError(400, 'data is required')
 
     let result
-
     switch (action) {
       case 'validate':
         result = await validateContactData(data)
@@ -38,23 +22,20 @@ serve(async (req) => {
         result = await processContactData(data)
         break
       default:
-        throw new Error(`Unknown action: ${action}`)
+        throw new HttpError(400, 'Unknown action')
     }
 
-    return new Response(JSON.stringify(result), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return jsonOk(result, req)
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return handleError(error, requestId, 'contacts', req)
   }
 })
 
 async function validateContactData(data: any) {
   // Validate contact data
-  const { email, phone, name } = data
+  const email = typeof data.email === 'string' ? data.email : ''
+  const phone = typeof data.phone === 'string' ? data.phone : ''
+  const name = typeof data.name === 'string' ? data.name : ''
 
   const errors = []
 
@@ -81,11 +62,11 @@ async function enrichContactData(data: any) {
   const enriched = { ...data }
 
   // Add basic enrichment
-  if (data.email) {
+  if (typeof data.email === 'string') {
     enriched.emailDomain = data.email.split('@')[1]
   }
 
-  if (data.name) {
+  if (typeof data.name === 'string') {
     const nameParts = data.name.trim().split(' ')
     enriched.firstName = nameParts[0]
     enriched.lastName = nameParts.slice(1).join(' ')

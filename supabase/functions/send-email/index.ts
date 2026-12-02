@@ -1,91 +1,103 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.39.3";
+import {
+  HttpError,
+  capString,
+  handleError,
+  isValidEmail,
+  jsonError,
+  jsonOk,
+  newRequestId,
+  preflight,
+  readJsonLimited,
+  requireUser,
+  stripCrLf,
+} from "../_shared/auth.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers":
-    "Content-Type, Authorization, X-Client-Info, Apikey",
-};
+const METHODS = "POST, OPTIONS";
+const MAX_SUBJECT = 300;
+const MAX_BODY_HTML = 200_000;
 
-interface SendEmailRequest {
-  to: string;
-  subject: string;
-  body_html: string;
-  from_name?: string;
-  from_email?: string;
-  contact_id?: string;
-  mailbox_key?: string;
-}
-
+/**
+ * Records an outbound email for one of the caller's contacts.
+ *
+ * Security: the sender identity is NEVER taken from the request (from_email / from_name / source / status
+ * in the body are ignored). The sender is the verified address configured in SDR_FROM_EMAIL; without it
+ * the record is stored as a 'draft' and is not queued. The recipient must be the contact's own address.
+ */
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { status: 200, headers: corsHeaders });
-  }
+  if (req.method === "OPTIONS") return preflight(req, METHODS);
+  const requestId = newRequestId();
 
   try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    const { user, userClient } = await requireUser(req);
+    const payload = await readJsonLimited<Record<string, unknown>>(req, 300_000);
 
-    const payload: SendEmailRequest = await req.json();
+    const to = capString(payload?.to, 254).trim();
+    const subject = stripCrLf(capString(payload?.subject, MAX_SUBJECT));
+    const bodyHtml = capString(payload?.body_html, MAX_BODY_HTML);
+    const contactId = typeof payload?.contact_id === "string" ? payload.contact_id : "";
 
-    if (!payload.to || !payload.subject || !payload.body_html) {
-      return new Response(
-        JSON.stringify({
-          success: false,
-          error: "Missing required fields: to, subject, body_html",
-        }),
-        {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
+    if (!to || !subject || !bodyHtml) {
+      return jsonError(400, "Missing required fields: to, subject, body_html", requestId, req);
+    }
+    if (!isValidEmail(to)) return jsonError(400, "Invalid recipient email address", requestId, req);
+    if (!contactId) return jsonError(400, "contact_id is required", requestId, req);
+
+    // Ownership + recipient check through the caller's own (RLS-bound) client.
+    const { data: contact, error: contactError } = await userClient
+      .from("contacts")
+      .select("id, email, user_id")
+      .eq("id", contactId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (contactError) {
+      console.error(`[send-email] ${requestId} contact lookup failed:`, contactError);
+      return jsonError(500, "Internal server error", requestId, req);
+    }
+    if (!contact) return jsonError(404, "Contact not found", requestId, req);
+    if (!contact.email || String(contact.email).trim().toLowerCase() !== to.toLowerCase()) {
+      return jsonError(400, "Recipient must match the contact's email address", requestId, req);
     }
 
-    const fromEmail = payload.from_email || "noreply@smartcrm.app";
-    const fromName = payload.from_name || "SmartCRM";
+    const verifiedSender = (Deno.env.get("SDR_FROM_EMAIL") ?? "").trim();
+    const senderConfigured = isValidEmail(verifiedSender);
+    const fromEmail = senderConfigured ? verifiedSender : "noreply@smartcrm.app";
+    const fromName = (Deno.env.get("SDR_FROM_NAME") ?? "SmartCRM").replace(/[\r\n<>"]/g, "").slice(0, 80) || "SmartCRM";
+    const status = senderConfigured ? "queued" : "draft";
+    const mailboxKey = capString(payload?.mailbox_key, 64).replace(/[^\w.-]/g, "") || "default";
     const messageId = `msg_${crypto.randomUUID()}`;
     const sentAt = new Date().toISOString();
 
-    if (payload.contact_id) {
-      await supabase.from("emails").insert({
-        contact_id: payload.contact_id,
-        from_email: fromEmail,
-        to_email: payload.to,
-        subject: payload.subject,
-        body_html: payload.body_html,
-        sent_at: sentAt,
-        status: "queued",
-        mailbox_key: payload.mailbox_key || "default",
-        message_id: messageId,
-        direction: "outbound",
-        source: "sdr_autopilot",
-      });
+    const { error: insertError } = await userClient.from("emails").insert({
+      contact_id: contact.id,
+      from_email: fromEmail,
+      to_email: contact.email,
+      subject,
+      body_html: bodyHtml,
+      sent_at: sentAt,
+      status,
+      mailbox_key: mailboxKey,
+      message_id: messageId,
+      direction: "outbound",
+      source: "sdr_autopilot",
+    });
+    if (insertError) {
+      console.error(`[send-email] ${requestId} insert failed:`, insertError);
+      return jsonError(500, "Failed to record email", requestId, req);
     }
 
-    return new Response(
-      JSON.stringify({
+    return jsonOk(
+      {
         success: true,
         message_id: messageId,
         sent_at: sentAt,
-        recipient: payload.to,
+        status,
+        recipient: contact.email,
         from: `${fromName} <${fromEmail}>`,
-      }),
-      {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
+      },
+      req,
     );
   } catch (error) {
-    return new Response(
-      JSON.stringify({
-        success: false,
-        error: error instanceof Error ? error.message : "Unknown error",
-      }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
+    return handleError(error, requestId, "send-email", req);
   }
 });

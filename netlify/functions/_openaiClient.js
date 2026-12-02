@@ -74,7 +74,7 @@ async function* createStreamingResponse(params) {
 
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}));
-    yield { type: 'error', error: { message: (data.error && data.error.message) || `OpenAI error ${res.status}` } };
+    yield { type: 'error', error: { message: `AI provider error (${res.status})` } };
     return;
   }
 
@@ -106,8 +106,7 @@ async function* createStreamingResponse(params) {
         yield { type: 'error', error: { message: 'Response incomplete (token limit). Increase maxTokens.' } };
         return;
       } else if (event.type === 'response.failed' || event.type === 'error') {
-        const e = event.error || (event.response && event.response.error) || { message: 'OpenAI request failed' };
-        yield { type: 'error', error: e };
+        yield { type: 'error', error: { message: 'AI provider request failed' } };
         return;
       }
     }

@@ -15,8 +15,8 @@ export type VideoPlanGenerator = (
 
 export interface CreateVideoScriptOptions {
   db?: DbClient;
-  /** When set, the contact must belong to this user. */
-  userId?: string;
+  /** REQUIRED: the contact must belong to this user. */
+  userId: string;
   /** Page the video is about. The model reads it through the web_search tool; the server never fetches it. */
   productUrl?: string;
   generate?: VideoPlanGenerator;
@@ -52,22 +52,12 @@ async function defaultGenerate(prompt: string, schema: { name: string; schema: a
   return callOpenAI(prompt, { tier: "default", jsonSchema: schema, webSearch: !!ctx.productUrl });
 }
 
-export async function createVideoScript(contactId: string, template: string, opts: CreateVideoScriptOptions = {}) {
+export async function createVideoScript(contactId: string, template: string, opts: CreateVideoScriptOptions) {
+  if (!opts || !opts.userId) throw new Error("createVideoScript requires a userId");
   const db = opts.db ?? supabase;
   const generate: VideoPlanGenerator = opts.generate ?? defaultGenerate;
 
-  let contact: any;
-  let deal: any;
-  if (opts.userId) {
-    ({ contact, deal } = await loadOwnedContactAndDeal(db, contactId, opts.userId));
-  } else {
-    const { data, error } = await db.from("contacts").select("*").eq("id", contactId).maybeSingle();
-    if (error || !data) throw new Error("Contact not found");
-    contact = data;
-    const { data: d } = await db.from("deals").select("*").eq("contact_id", contactId)
-      .order("updated_at", { ascending: false }).limit(1).maybeSingle();
-    deal = d || null;
-  }
+  const { contact, deal } = await loadOwnedContactAndDeal(db, contactId, opts.userId);
 
   const memory = await loadAgentMemory(contactId, db);
   const memoryBlock = buildMemoryPrompt(memory.short, memory.mid, memory.long);

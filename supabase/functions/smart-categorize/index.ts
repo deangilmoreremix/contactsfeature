@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createStructured } from '../_shared/responses.ts'
+import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -7,16 +8,21 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const requestId = newRequestId()
   try {
-    const body = await req.json()
+    const auth = await requireUser(req)
+    const __body = await readJsonLimited(req, 300_000)
+    await consumeQuotaUnlessDemo(auth, __body)
+    const body = __body
     // Accept batch { contacts, criteria } and single { contactId, contact } shapes.
     const single = !Array.isArray(body.contacts) && body.contact && typeof body.contact === 'object'
     const contacts: any[] = Array.isArray(body.contacts) ? body.contacts : single ? [body.contact] : []
+    if (contacts.length > MAX_ITEMS) throw new HttpError(400, `At most ${MAX_ITEMS} contacts are allowed per request`)
     const criteria = body.criteria ?? {}
 
     if (contacts.length === 0) {
@@ -41,12 +47,9 @@ serve(async (req) => {
     }
     return jsonResponse(result, 200)
   } catch (error) {
-    console.error('smart-categorize failed:', error)
-    const msg = error instanceof Error ? error.message : 'Categorization failed'
-    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
-    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
+    return handleError(error, requestId, 'smart-categorize', req)
   }
-})
+}))
 
 function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -55,7 +58,8 @@ function jsonResponse(body: unknown, status: number): Response {
   })
 }
 
-const CHUNK_SIZE = 40
+const CHUNK_SIZE = 25
+const MAX_ITEMS = 25
 
 async function categorizeContactsWithAI(contacts: any[], criteria: any) {
   const categories: Record<string, any[]> = { hot: [], warm: [], cold: [], unqualified: [] }

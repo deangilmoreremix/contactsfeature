@@ -7,6 +7,26 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json',
 };
 
+/**
+ * CORS headers for a request. FUNCTION_ALLOW_ORIGINS (comma separated origins) restricts browser access;
+ * when it is unset the headers fall back to '*' (development default).
+ */
+function corsHeaders(event) {
+  const allow = (process.env.FUNCTION_ALLOW_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (allow.length === 0) return { ...CORS_HEADERS };
+  const h = event && event.headers ? event.headers : {};
+  const origin = h.origin || h.Origin;
+  const headers = { ...CORS_HEADERS, Vary: 'Origin' };
+  if (origin && allow.includes(origin)) headers['Access-Control-Allow-Origin'] = origin;
+  else headers['Access-Control-Allow-Origin'] = allow[0];
+  return headers;
+}
+
+function withCors(event, response) {
+  if (!response || typeof response !== 'object') return response;
+  return { ...response, headers: { ...corsHeaders(event), ...(response.headers || {}), ...corsHeaders(event) } };
+}
+
 function errorResponse(statusCode, message) {
   return {
     statusCode,
@@ -38,18 +58,24 @@ async function authenticateRequest(event) {
 function withAuth(handler) {
   return async (event) => {
     if (event.httpMethod === 'OPTIONS') {
-      return { statusCode: 200, headers: CORS_HEADERS, body: '' };
+      return withCors(event, { statusCode: 200, body: '' });
     }
 
     if (event.httpMethod !== 'POST') {
-      return errorResponse(405, 'Method not allowed');
+      return withCors(event, errorResponse(405, 'Method not allowed'));
     }
 
     const { user, error } = await authenticateRequest(event);
-    if (error) return error;
+    if (error) return withCors(event, error);
 
-    return handler(event, user);
+    // Every response (including early returns and uncaught errors) carries the CORS headers for this origin.
+    try {
+      return withCors(event, await handler(event, user));
+    } catch (err) {
+      const { serverError } = require('./_errors');
+      return withCors(event, serverError('withAuth', err));
+    }
   };
 }
 
-module.exports = { authenticateRequest, withAuth, CORS_HEADERS, errorResponse };
+module.exports = { authenticateRequest, withAuth, CORS_HEADERS, corsHeaders, withCors, errorResponse };

@@ -14,7 +14,9 @@
  * AI: Responses API ("default" tier). The page is read by the model through the web_search tool,
  *     restricted to the page's host; this server never fetches the user-supplied URL (no SSRF).
  */
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { failure } = require('./_errors');
+const { withAuthQuota } = require('./_quota');
 const { supabase } = require('./_supabaseClient');
 const { isDemoRequest } = require('./_demo');
 const { createResponse, webSearchTool } = require('./_responses');
@@ -58,7 +60,7 @@ function demoResult(contactId, goal, productUrl) {
   };
 }
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAuthQuota(async (event, user) => {
   let body;
   try { body = JSON.parse(event.body || '{}'); } catch { return errorResponse(400, 'Invalid JSON body'); }
   if (!body || typeof body !== 'object') return errorResponse(400, 'Invalid JSON body');
@@ -107,7 +109,6 @@ exports.handler = withAuth(async (event, user) => {
     });
   } catch (e) {
     const status = statusFor(e);
-    if (status >= 500) console.error('[video-agent] error:', e);
-    return errorResponse(status, status >= 500 ? `Failed to generate video plan: ${e.message}` : e.message);
+    return failure('video-agent', e, 'Failed to generate video plan', status);
   }
 });
