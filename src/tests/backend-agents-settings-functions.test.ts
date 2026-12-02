@@ -73,7 +73,8 @@ describe('get-personas / get-agents', () => {
     const broken = makeDb(() => ({ error: { message: 'boom' } }));
     const res = await loadFunction('get-agents.js', broken).call({});
     expect(res.statusCode).toBe(500);
-    expect(parse(res).error).toMatch(/boom/);
+    expect(parse(res).error).not.toMatch(/boom/);
+    expect(parse(res).correlationId).toBeTruthy();
   });
 });
 
@@ -300,7 +301,7 @@ describe('execute-deal-ai', () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 429, json: async () => ({ error: { message: 'rate limited' } }) });
     const res = await loadFunction('execute-deal-ai.js', db).call({ task: 'deal_analyze', dealId: DEAL_ID });
     expect(res.statusCode).toBe(429);
-    expect(parse(res).error).toBe('rate limited');
+    expect(parse(res).error).not.toBe('rate limited'); // upstream text is never echoed
   });
 });
 
@@ -325,7 +326,9 @@ describe('gemini-image-generator', () => {
     const out = parse(await loadFunction('gemini-image-generator.js', db).call({ prompt: 'a chart', aspect_ratio: '16:9', agent_id: 'ae' }));
     expect(out.success).toBe(true);
     expect(out.images).toHaveLength(1);
-    expect(out.images[0].url).toMatch(/^https:\/\/cdn\.test\/1111/);
+    // The bucket is private: a 1-hour signed URL is returned and the storage path is stored.
+    expect(out.images[0].url).toMatch(/^https:\/\/cdn\.test\/signed\/1111/);
+    expect(out.images[0].storage_path).toMatch(/^1111/);
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(sent.tools[0]).toMatchObject({ type: 'image_generation', size: '1536x1024' });
     expect(sent).not.toHaveProperty('temperature');
@@ -415,6 +418,6 @@ describe('product-intelligence', () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: { message: 'bad file' } }) });
     const res = await loadFunction('product-intelligence.js', makeDb(() => ({}))).call({ fileName: 'a.pdf', mimeType: 'application/pdf', data: pdf });
     expect(res.statusCode).toBe(400);
-    expect(parse(res).error).toBe('bad file');
+    expect(parse(res).error).not.toBe('bad file'); // upstream text is never echoed
   });
 });

@@ -1249,7 +1249,7 @@ describe('SmartCRM Agent System - Integration Test Guide', () => {
                 data: { id: `run-${i}`, status: 'running' },
                 error: null
               })
-            })
+            }))
           }))
         } as any);
 
@@ -1387,7 +1387,7 @@ describe('SmartCRM Agent System - Integration Test Guide', () => {
                 data: mockContact,
                 error: null
               })
-            })
+            }))
           }))
         } as any);
 
@@ -1398,7 +1398,7 @@ describe('SmartCRM Agent System - Integration Test Guide', () => {
                 data: { id: `run-${i}`, status: 'running' },
                 error: null
               })
-            })
+            }))
           }))
         } as any);
 

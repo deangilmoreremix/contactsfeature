@@ -47,10 +47,9 @@ function reportError(fnName, err, opts = {}) {
 /** Maps an AI-provider error to a safe status (upstream 4xx/5xx are not echoed) with a generic message. */
 function aiError(fnName, err, opts = {}) {
   const upstream = err && err.statusCode;
-  let status = 502;
+  let status = upstream ? 502 : 500;
   let message = opts.message || 'The AI request failed. Please try again.';
-  if (upstream === 429) { status = 503; message = 'The AI service is busy. Please try again shortly.'; }
-  else if (upstream === 413 || upstream === 400) { status = 502; }
+  if (upstream === 429) { status = 429; message = 'The AI service is busy. Please try again shortly.'; }
   return serverError(fnName, err, { status, message });
 }
 
@@ -61,11 +60,18 @@ function aiError(fnName, err, opts = {}) {
  */
 function failure(fnName, err, message, status) {
   let st = status || (err && err.statusCode) || 500;
-  if (st === 401 || st === 403 || st === 429) st = st === 429 ? 503 : 502;
+  if (st === 401 || st === 403) st = 502;
   if (st >= 400 && st < 500 && err && err.message && !err.upstream) {
     return { statusCode: st, headers: HEADERS, body: JSON.stringify({ error: String(err.message).slice(0, 300) }) };
   }
   return serverError(fnName, err, { status: st >= 500 ? st : 500, message: message || 'Request failed. Please try again.' });
 }
 
-module.exports = { serverError, aiError, reportError, failure };
+/** An Error that carries a 400 status: intentional validation messages are returned to the client by `failure`. */
+function badRequest(message) {
+  const err = new Error(message);
+  err.statusCode = 400;
+  return err;
+}
+
+module.exports = { serverError, aiError, reportError, failure, badRequest };

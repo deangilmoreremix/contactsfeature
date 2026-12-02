@@ -46,6 +46,7 @@ export function makeDb(handler: (q: Query) => DbResult | Promise<DbResult>) {
   const storage = {
     upload: vi.fn(async () => ({ error: null })),
     remove: vi.fn(async () => ({ error: null })),
+    createSignedUrl: vi.fn(async (name: string) => ({ data: { signedUrl: `https://cdn.test/signed/${name}?token=t` }, error: null })),
     getPublicUrl: vi.fn((name: string) => ({ data: { publicUrl: `https://cdn.test/${name}` } })),
   };
   const client = {

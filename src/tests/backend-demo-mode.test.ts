@@ -33,7 +33,7 @@ function loadCjs(file: string, stubs: Record<string, unknown> = {}, cache = new 
 const UUID = '11111111-1111-4111-8111-111111111111';
 const REAL_CONTACT = { id: UUID, name: 'Real Person', company: 'Real Co', title: 'CTO', email: 'real@realco.test', industry: 'SaaS' };
 const DEMO_SNAPSHOT = { name: 'Demo Person', company: 'Demo Co', title: 'VP Sales', email: 'demo@democo.test', isMockData: true };
-const REAL_DEAL = { id: 'deal-1', name: 'Real Deal', company: 'Real Co', value: 1000 };
+const REAL_DEAL = { id: '55555555-5555-4555-8555-555555555555', name: 'Real Deal', company: 'Real Co', value: 1000 };
 
 const JSON_REPLY = JSON.stringify({ subject: 'Real subject', body: 'Real body', questions: [], insights: [], ok: true });
 const message = (text: string) => ({
@@ -84,7 +84,7 @@ describe('netlify functions: demo mode vs real mode', () => {
 
   // Chainable Supabase stub: every builder method returns the chain; awaiting it resolves a row.
   const makeChain = (table: string) => {
-    const row = table === 'contacts' ? { id: UUID, name: 'Real Person', firstname: 'Real', company: 'Real Co', title: 'CTO', email: 'real@realco.test', industry: 'SaaS' } : null;
+    const row = table === 'contacts' ? { id: UUID, name: 'Real Person', firstname: 'Real', company: 'Real Co', title: 'CTO', email: 'real@realco.test', industry: 'SaaS' } : table === 'deals' ? { id: '55555555-5555-4555-8555-555555555555', user_id: UUID } : null;
     const result = { data: table === 'contacts' ? row : table === 'deals' ? null : [], error: null };
     const chain: any = new Proxy({}, {
       get: (_t, prop) => {

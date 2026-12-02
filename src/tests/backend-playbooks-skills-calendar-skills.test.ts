@@ -89,7 +89,8 @@ describe('skills-api', () => {
     createResponse.mockRejectedValue(Object.assign(new Error('OPENAI_API_KEY is not configured on the server'), { statusCode: 500 }));
     const res = await call(load(), { skillId: 'negotiation', contactId: 'c1' });
     expect(res.statusCode).toBe(500);
-    expect(res.json.error).toMatch(/OPENAI_API_KEY/);
+    expect(res.json.error).not.toMatch(/OPENAI_API_KEY/); // server config detail is logged, not echoed
+    expect(res.json.correlationId).toBeTruthy();
   });
 
   it('demo requests return flagged output with no AI call and no DB access', async () => {

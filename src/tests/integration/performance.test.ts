@@ -372,7 +372,7 @@ describe('Performance and Load Testing', () => {
                 data: { id: `run-${i}`, status: 'running' },
                 error: null
               })
-            })
+            }))
           }))
         } as any);
 
@@ -459,7 +459,7 @@ describe('Performance and Load Testing', () => {
                 data: { id: `run-seq-${i}`, status: 'running' },
                 error: null
               })
-            })
+            }))
           }))
         } as any);
 
@@ -588,7 +588,7 @@ describe('Performance and Load Testing', () => {
       const queryTimes: number[] = [];
 
       // Execute multiple complex queries
-      for (let i = 0; i: 20; i++) {
+      for (let i = 0; i < 20; i++) {
         // Setup mocks for each query
         vi.mocked(supabase.from).mockReturnValueOnce({
           select: vi.fn(() => ({
@@ -733,7 +733,7 @@ describe('Performance and Load Testing', () => {
                   data: mockAgent,
                   error: null
                 })
-              })
+              }))
             }))
           } as any);
 
@@ -744,8 +744,8 @@ describe('Performance and Load Testing', () => {
                   data: { id: `endurance-run-${Date.now()}`, status: 'running' },
                   error: null
                 })
-              })
-            })
+              }))
+            }))
           } as any);
 
           global.fetch = vi.fn().mockResolvedValueOnce({
@@ -761,7 +761,7 @@ describe('Performance and Load Testing', () => {
           vi.mocked(supabase.from).mockReturnValueOnce({
             update: vi.fn(() => ({
               eq: vi.fn().mockResolvedValue({ error: null })
-            })
+            }))
           } as any);
 
           await agentFramework.executeAgent({
@@ -832,7 +832,7 @@ describe('Performance and Load Testing', () => {
                 data: { id: `rate-limit-run-${i}`, status: 'running' },
                 error: null
               })
-            })
+            }))
           }))
         } as any);
 

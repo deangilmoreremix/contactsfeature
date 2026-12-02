@@ -24,7 +24,8 @@ function corsHeaders(event) {
 
 function withCors(event, response) {
   if (!response || typeof response !== 'object') return response;
-  return { ...response, headers: { ...corsHeaders(event), ...(response.headers || {}), ...corsHeaders(event) } };
+  // Only the CORS keys are overwritten; Content-Type (e.g. text/event-stream) and other headers are kept.
+  return { ...response, headers: { ...(response.headers || {}), ...corsHeaders(event), ...(response.headers && response.headers['Content-Type'] ? { 'Content-Type': response.headers['Content-Type'] } : {}) } };
 }
 
 function errorResponse(statusCode, message) {

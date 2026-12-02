@@ -108,7 +108,7 @@ describe('Responses API helper', () => {
 
   it('surfaces OpenAI API errors with status code', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: { message: 'bad effort' } }) });
-    await expect(responses.createResponse({ input: 'x' })).rejects.toMatchObject({ message: 'bad effort', statusCode: 400 });
+    await expect(responses.createResponse({ input: 'x' })).rejects.toMatchObject({ message: 'AI provider error (400)', statusCode: 400, detail: 'bad effort' });
   });
 
   it('fails clearly when the API key is missing', async () => {
@@ -150,6 +150,7 @@ describe('ai-respond proxy validation', () => {
 
   const authedHandler = () =>
     requireCjs('ai-respond.js', {
+      './_supabaseClient': { supabase: { rpc: async () => ({ data: true, error: null }) } },
       './_auth': {
         withAuth: (fn: any) => (event: any) => fn(event, { id: 'u1' }),
         CORS_HEADERS: {},

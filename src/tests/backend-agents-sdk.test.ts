@@ -60,7 +60,7 @@ function makeDb() {
     };
     return chain;
   };
-  return { supabase: { from }, log, rows };
+  return { supabase: { from, rpc: async () => ({ data: true, error: null }) }, log, rows };
 }
 
 /** Fake SDK: just enough surface for the handler. run() invokes the scripted tool calls on the start agent. */
@@ -175,7 +175,7 @@ describe('agents-sdk-run (SDK mocked)', () => {
       const res = await post({ input: 'x', contactId: CONTACT_ID });
       expect(res.statusCode).toBe(500);
       const out = parse(res);
-      expect(out.error).toContain('OpenAI exploded');
+      expect(out.error).not.toContain('OpenAI exploded'); // detail is logged, not echoed
       expect(out.demo).toBeUndefined();
     });
   });

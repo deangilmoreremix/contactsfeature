@@ -1,13 +1,10 @@
 const { withAuthQuota } = require('./_quota');
-const { reportError } = require('./_errors');
+const { reportError, badRequest } = require('./_errors');
 const { isDemoRequest, parseEventBody, demoResponse } = require('./_demo');
-const { createClient } = require('@supabase/supabase-js');
+const { supabase } = require('./_supabaseClient');
+const { requireOwned } = require('./_ownership');
 const { createResponse } = require('./_responses');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_ANON_KEY
-);
 
 function getPlaybookTypeInstructions(playbookType) {
   const instructions = {
@@ -23,52 +20,52 @@ function getPlaybookTypeInstructions(playbookType) {
 function validateInput(contact, currentStage, businessGoals, automationType, playbookType, aiProvider) {
   // Validate contact object
   if (!contact || typeof contact !== 'object') {
-    throw new Error('Invalid contact: must be an object');
+    throw badRequest('Invalid contact: must be an object');
   }
   if (!contact.id || typeof contact.id !== 'string') {
-    throw new Error('Invalid contact.id: must be a non-empty string');
+    throw badRequest('Invalid contact.id: must be a non-empty string');
   }
   if (!contact.name || typeof contact.name !== 'string') {
-    throw new Error('Invalid contact.name: must be a non-empty string');
+    throw badRequest('Invalid contact.name: must be a non-empty string');
   }
   if (!contact.company || typeof contact.company !== 'string') {
-    throw new Error('Invalid contact.company: must be a non-empty string');
+    throw badRequest('Invalid contact.company: must be a non-empty string');
   }
 
   // Validate currentStage
   const validStages = ['prospect', 'qualified', 'proposal', 'negotiation', 'closed_won', 'closed_lost'];
   if (!validStages.includes(currentStage)) {
-    throw new Error(`Invalid currentStage: must be one of ${validStages.join(', ')}`);
+    throw badRequest(`Invalid currentStage: must be one of ${validStages.join(', ')}`);
   }
 
   // Validate businessGoals
   if (!Array.isArray(businessGoals)) {
-    throw new Error('Invalid businessGoals: must be an array');
+    throw badRequest('Invalid businessGoals: must be an array');
   }
   if (businessGoals.length > 10) {
-    throw new Error('Invalid businessGoals: maximum 10 goals allowed');
+    throw badRequest('Invalid businessGoals: maximum 10 goals allowed');
   }
   for (const goal of businessGoals) {
     if (typeof goal !== 'string' || goal.length > 200) {
-      throw new Error('Invalid businessGoals: each goal must be a string under 200 characters');
+      throw badRequest('Invalid businessGoals: each goal must be a string under 200 characters');
     }
   }
 
   // Validate automationType
   const validAutomationTypes = ['comprehensive', 'aggressive', 'conservative', 'relationship', 'transactional'];
   if (!validAutomationTypes.includes(automationType)) {
-    throw new Error(`Invalid automationType: must be one of ${validAutomationTypes.join(', ')}`);
+    throw badRequest(`Invalid automationType: must be one of ${validAutomationTypes.join(', ')}`);
   }
 
   // Validate playbookType
   if (!validAutomationTypes.includes(playbookType)) {
-    throw new Error(`Invalid playbookType: must be one of ${validAutomationTypes.join(', ')}`);
+    throw badRequest(`Invalid playbookType: must be one of ${validAutomationTypes.join(', ')}`);
   }
 
   // Validate aiProvider
   const validProviders = ['openai', 'gemini'];
   if (!validProviders.includes(aiProvider)) {
-    throw new Error(`Invalid aiProvider: must be one of ${validProviders.join(', ')}`);
+    throw badRequest(`Invalid aiProvider: must be one of ${validProviders.join(', ')}`);
   }
 }
 
@@ -93,6 +90,9 @@ exports.handler = withAuthQuota(async (event, user) => {
       playbookType = 'comprehensive',
       aiProvider = 'openai'
     } = JSON.parse(event.body);
+
+    // The service client bypasses RLS: the entity must belong to the caller.
+    await requireOwned('contacts', contact, user.id, 'contact');
 
     // Validate all inputs
     validateInput(contact, currentStage, businessGoals, automationType, playbookType, aiProvider);
@@ -151,6 +151,9 @@ exports.handler = withAuthQuota(async (event, user) => {
       })
     };
   } catch (error) {
+    if (error && (error.statusCode === 400 || error.statusCode === 404) && error.detail === undefined) {
+      return { statusCode: error.statusCode, body: JSON.stringify({ success: false, error: error.message }) };
+    }
     console.error('Adaptive playbook generation failed:', error);
     return {
       statusCode: 500,

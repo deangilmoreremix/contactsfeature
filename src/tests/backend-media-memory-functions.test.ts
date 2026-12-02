@@ -87,8 +87,8 @@ function seed(): Record<string, Row[]> {
       { id: DEMO_CONTACT, user_id: USER, name: 'Demo Person', email: 'demo@example.com', isMockData: true, status: 'lead' },
     ],
     deals: [
-      { id: MY_DEAL, contact_id: MY_CONTACT, stage: 'negotiation', value: 5000, risk_score: 10, objection_level: 8, stage_stagnation: 20, days_since_reply: 15, updated_at: '2026-01-01' },
-      { id: OTHER_DEAL, contact_id: OTHER_CONTACT, stage: 'proposal', value: 9000, risk_score: 95, objection_level: 2, stage_stagnation: 1, days_since_reply: 1, updated_at: '2026-01-02' },
+      { id: MY_DEAL, user_id: USER, contact_id: MY_CONTACT, stage: 'negotiation', value: 5000, risk_score: 10, objection_level: 8, stage_stagnation: 20, days_since_reply: 15, updated_at: '2026-01-01' },
+      { id: OTHER_DEAL, user_id: 'someone-else', contact_id: OTHER_CONTACT, stage: 'proposal', value: 9000, risk_score: 95, objection_level: 2, stage_stagnation: 1, days_since_reply: 1, updated_at: '2026-01-02' },
     ],
     agent_memory: [
       { id: 'm1', contact_id: MY_CONTACT, memory_type: 'short', data: { last_message: 'hello' }, updated_at: '2026-02-01' },
@@ -286,7 +286,9 @@ describe('voice-agent', () => {
       url.includes('/v1/responses') ? responsesOk('script text') : { ok: false, status: 500, json: async () => ({ error: { message: 'tts down' } }) });
     const res = await h.handler(ev({ contactId: MY_CONTACT, script: 'Hi' }));
     expect(res.statusCode).toBe(502);
-    expect(parse(res).error).toContain('tts down');
+    // Upstream detail ('tts down') is logged server-side only; the client gets a generic message + correlation id.
+    expect(parse(res).error).not.toContain('tts down');
+    expect(parse(res).correlationId).toBeTruthy();
     const job = h.db.writes.find((w) => w.table === 'voice_jobs')!;
     expect(job.payload).toMatchObject({ status: 'failed' });
     expect(job.payload['audio_base64']).toBeUndefined();
@@ -519,7 +521,8 @@ describe('memory-get', () => {
     const h = load('memory-get.js', { failTables: ['agent_memory'] });
     const res = await h.handler(ev({ contactId: MY_CONTACT }));
     expect(res.statusCode).toBe(500);
-    expect(parse(res).error).toContain('agent_memory unavailable');
+    expect(parse(res).error).not.toContain('agent_memory');
+    expect(parse(res).correlationId).toBeTruthy();
   });
 
   it('demo request is flagged and returns sample layers only', async () => {

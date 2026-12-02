@@ -1,13 +1,10 @@
 const { withAuthQuota } = require('./_quota');
-const { reportError } = require('./_errors');
+const { reportError, badRequest } = require('./_errors');
 const { isDemoRequest, parseEventBody, demoResponse } = require('./_demo');
-const { createClient } = require('@supabase/supabase-js');
+const { supabase } = require('./_supabaseClient');
+const { requireOwned } = require('./_ownership');
 const { createResponse } = require('./_responses');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_ANON_KEY
-);
 
 exports.handler = withAuthQuota(async (event, user) => {
   if (event.httpMethod !== 'POST') {
@@ -28,6 +25,9 @@ exports.handler = withAuthQuota(async (event, user) => {
       analysisType = 'comprehensive',
       aiProvider = 'openai'
     } = JSON.parse(event.body);
+
+    // The service client bypasses RLS: the entity must belong to the caller.
+    await requireOwned('contacts', recipient, user.id, 'recipient');
 
     console.log('Email analysis request:', {
       recipientId: recipient?.id,
@@ -80,6 +80,9 @@ exports.handler = withAuthQuota(async (event, user) => {
       })
     };
   } catch (error) {
+    if (error && (error.statusCode === 400 || error.statusCode === 404) && error.detail === undefined) {
+      return { statusCode: error.statusCode, body: JSON.stringify({ success: false, error: error.message }) };
+    }
     console.error('Email analysis failed:', error);
     return {
       statusCode: 500,

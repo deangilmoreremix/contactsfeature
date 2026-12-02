@@ -48,7 +48,7 @@ class ImageStorageService {
 
       if (!mainBucketExists) {
         await supabase.storage.createBucket(this.BUCKET_NAME, {
-          public: true,
+          public: false, // private: images are served through signed URLs
           allowedMimeTypes: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'],
           fileSizeLimit: 10485760 // 10MB
         });
@@ -57,7 +57,7 @@ class ImageStorageService {
 
       if (!thumbnailBucketExists) {
         await supabase.storage.createBucket(this.THUMBNAIL_BUCKET_NAME, {
-          public: true,
+          public: false, // private: images are served through signed URLs
           allowedMimeTypes: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'],
           fileSizeLimit: 1048576 // 1MB
         });
@@ -105,10 +105,7 @@ class ImageStorageService {
         throw new Error(`Upload failed: ${uploadError.message}`);
       }
 
-      // Get public URL
-      const { data: { publicUrl } } = supabase.storage
-        .from(this.BUCKET_NAME)
-        .getPublicUrl(uniqueFilename);
+      // Buckets are private: store the storage path; signed URLs are created when images are read.
 
       // Generate and upload thumbnail
       let thumbnailUrl: string | undefined;
@@ -122,10 +119,7 @@ class ImageStorageService {
           });
 
         if (thumbData) {
-          const { data: { publicUrl: thumbPublicUrl } } = supabase.storage
-            .from(this.THUMBNAIL_BUCKET_NAME)
-            .getPublicUrl(thumbnailFilename);
-          thumbnailUrl = thumbPublicUrl;
+          thumbnailUrl = thumbnailFilename; // path; signed on read
         }
       } catch (thumbnailError) {
         logger.warn('Thumbnail generation failed, continuing without thumbnail', thumbnailError as Error);
@@ -136,7 +130,7 @@ class ImageStorageService {
         user_id: user.id,
         filename: uniqueFilename,
         original_filename: filename,
-        url: publicUrl,
+        url: uniqueFilename,
         thumbnail_url: thumbnailUrl || null,
         file_size: fileSize,
         mime_type: blob.type,
@@ -163,9 +157,10 @@ class ImageStorageService {
 
       logger.info(`Successfully saved image: ${filename}`, { userId: user.id, imageId: savedImage.id });
 
+      const [signedImage] = await this.withSignedUrls([savedImage as SavedImage]);
       return {
         success: true,
-        image: savedImage as SavedImage
+        image: (signedImage ?? savedImage) as SavedImage
       };
 
     } catch (error) {
@@ -175,6 +170,46 @@ class ImageStorageService {
         error: error instanceof Error ? error.message : 'Unknown error occurred'
       };
     }
+  }
+
+  /** Extract a storage path from a stored value (a path, or a legacy public URL). */
+  private toStoragePath(value: string | null | undefined, bucket: string): string | null {
+    if (!value) return null;
+    if (!/^https?:\/\//i.test(value)) return value;
+    const marker = `/${bucket}/`;
+    const idx = value.indexOf(marker);
+    return idx === -1 ? null : decodeURIComponent(value.slice(idx + marker.length).split('?')[0] ?? '');
+  }
+
+  /** Replace stored paths with 1-hour signed URLs (buckets are private). */
+  private async withSignedUrls(images: SavedImage[]): Promise<SavedImage[]> {
+    if (images.length === 0) return images;
+    const sign = async (bucket: string, paths: string[]): Promise<Map<string, string>> => {
+      const out = new Map<string, string>();
+      if (paths.length === 0) return out;
+      const { data, error } = await supabase.storage.from(bucket).createSignedUrls(paths, 3600);
+      if (error || !data) {
+        logger.warn('Could not sign image URLs', error as unknown as Error);
+        return out;
+      }
+      for (const entry of data) {
+        if (entry.path && entry.signedUrl) out.set(entry.path, entry.signedUrl);
+      }
+      return out;
+    };
+
+    const mainPaths = images.map(i => this.toStoragePath(i.url, this.BUCKET_NAME));
+    const thumbPaths = images.map(i => this.toStoragePath(i.thumbnail_url, this.THUMBNAIL_BUCKET_NAME));
+    const [mainMap, thumbMap] = await Promise.all([
+      sign(this.BUCKET_NAME, [...new Set(mainPaths.filter((p): p is string => !!p))]),
+      sign(this.THUMBNAIL_BUCKET_NAME, [...new Set(thumbPaths.filter((p): p is string => !!p))]),
+    ]);
+
+    return images.map((image, i) => ({
+      ...image,
+      url: (mainPaths[i] && mainMap.get(mainPaths[i] as string)) || image.url,
+      thumbnail_url: (thumbPaths[i] && thumbMap.get(thumbPaths[i] as string)) || image.thumbnail_url || null,
+    }));
   }
 
   /**
@@ -198,7 +233,7 @@ class ImageStorageService {
         throw new Error(`Failed to fetch images: ${error.message}`);
       }
 
-      return data || [];
+      return this.withSignedUrls((data || []) as SavedImage[]);
     } catch (error) {
       logger.error('Failed to get user images', error as Error);
       throw error;
