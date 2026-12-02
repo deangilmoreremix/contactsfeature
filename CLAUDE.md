@@ -167,7 +167,8 @@ Located in `src/components/sdr/` with corresponding Netlify functions:
 ## Environment Variables
 
 Required in `.env`:
-- `OPENAI_API_KEY` -- OpenAI API access (server-side only)
+- `API_KEY_ENCRYPTION_SECRET` -- encrypts users' saved BYOK keys (Netlify + Supabase secret, same value; min 16 chars)
+- `OPENAI_API_KEY` -- NOT required (BYOK); only read when `ALLOW_PLATFORM_KEY=true` (dev)
 - `VITE_SUPABASE_URL` / `SUPABASE_URL` -- Supabase project URL
 - `VITE_SUPABASE_ANON_KEY` / `SUPABASE_ANON_KEY` -- Supabase anonymous key
 - `SUPABASE_SERVICE_ROLE_KEY` -- Server-side Supabase access (Netlify env only)
