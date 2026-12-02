@@ -1,5 +1,4 @@
 import React, { memo, useState } from 'react';
-import { AvatarWithStatus } from '../ui/AvatarWithStatus';
 import { Contact } from '../../types';
 import { Loader2, User } from 'lucide-react';
 

@@ -5,7 +5,6 @@ import {
   TrendingUp,
   Sparkles,
   Target,
-  Users,
   BarChart3,
   MessageSquare,
   Loader2,

@@ -4,11 +4,7 @@ import { ModernButton } from '../ui/ModernButton';
 import { 
   Brain, 
   Sparkles, 
-  User, 
-  Building, 
-  Mail, 
   TrendingUp, 
-  Target, 
   CheckCircle,
   Loader2,
   Award

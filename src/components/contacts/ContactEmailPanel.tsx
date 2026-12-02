@@ -4,8 +4,7 @@ import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { useToast } from '../ui/Toast';
-import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { CitationBadge } from '../ui/CitationBadge';
+import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { Contact } from '../../types';
 import { AIEmailGenerator } from '../email/AIEmailGenerator';
@@ -14,9 +13,8 @@ import { EmailTemplateSelector } from '../email/EmailTemplateSelector';
 import { SocialMessageGenerator } from '../email/SocialMessageGenerator';
 import { EmailScheduler } from '../email/EmailScheduler';
 import { EmailAnalytics } from '../email/EmailAnalytics';
-import { webSearchService } from '../../services/webSearchService';
 import { gpt5ToolsService } from '../../services/gpt5ToolsService';
-import { ERROR_MESSAGES, LOADING_MESSAGES } from '../../utils/constants';
+import { ERROR_MESSAGES } from '../../utils/constants';
 import { saveSdrDraft } from '../../utils/sdrDraftUtils';
 import { isDemoContact } from '../../demo/demoFixtures';
 import { isValidEmail, safeClipboardWrite } from '../../utils/validation';
@@ -35,7 +33,6 @@ import {
   Brain,
   Sparkles,
   Mail as MailIcon,
-  Smartphone,
   Calendar
 } from 'lucide-react';
 

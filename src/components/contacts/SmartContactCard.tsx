@@ -4,7 +4,6 @@ import { useHoverPreview } from '../../hooks/useHoverPreview';
 import { useContactMetrics } from '../../hooks/useContactMetrics';
 import { AvatarWithStatus } from '../ui/AvatarWithStatus';
 import { AgentStatusIndicator } from './AgentStatusIndicator';
-import { ModernButton } from '../ui/ModernButton';
 import {
   Mail,
   Phone,
@@ -14,7 +13,6 @@ import {
   Activity,
   Clock,
   Heart,
-  Zap,
   Sparkles,
   Target,
   BookOpen

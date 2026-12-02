@@ -13,8 +13,6 @@ import {
   XCircle,
   Settings,
   MessageSquare,
-  Image as ImageIcon,
-  FileText,
   Users,
   TrendingUp,
   Database,

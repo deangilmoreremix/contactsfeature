@@ -3,7 +3,7 @@
  * Handles web scraping, document analysis, and intelligence generation using GPT-5.1 Responses API
  */
 
-import { AnalysisResults, GeneratedContent, AnalysisInput, AnalysisProgress, AnalysisError } from '../types/productIntelligence';
+import { AnalysisResults, GeneratedContent } from '../types/productIntelligence';
 import { gpt51ResponsesService } from './gpt51ResponsesService';
 import { logger } from './logger.service';
 import { callNetlify } from '../utils/authedFetch';

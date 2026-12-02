@@ -7,7 +7,6 @@ import { ModernButton } from '../ui/ModernButton';
 import {
   BarChart3,
   TrendingUp,
-  TrendingDown,
   Mail,
   Eye,
   MousePointer,
@@ -21,7 +20,7 @@ import {
   CheckCircle,
   Zap
 } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
+import { XAxis, YAxis, CartesianGrid, ResponsiveContainer, AreaChart, Area } from 'recharts';
 
 interface EmailMetrics {
   totalSent: number;

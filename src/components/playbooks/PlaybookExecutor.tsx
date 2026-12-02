@@ -5,7 +5,6 @@ import { SDRModal } from '../modals/SDRModal';
 import { ModernButton } from '../ui/ModernButton';
 import { SmartTooltip } from '../ui/SmartTooltip';
 import {
-  Play,
   CheckCircle,
   Clock,
   Users,

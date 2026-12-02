@@ -16,9 +16,7 @@ import {
   Mail,
   Phone,
   MapPin,
-  Camera,
-  RefreshCw
-} from 'lucide-react';
+  Camera} from 'lucide-react';
 
 interface AIResearchButtonProps {
   searchType: 'email' | 'name' | 'linkedin' | 'twitter' | 'facebook' | 'instagram' | 'whatsapp' | 'social' | 'auto';

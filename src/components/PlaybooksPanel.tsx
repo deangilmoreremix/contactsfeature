@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
-import { SDRPreferencesService } from "../services/sdrPreferencesService";
 import { SDRUserPreferences } from "../types/sdr-preferences";
 
 interface PlaybooksResponse {

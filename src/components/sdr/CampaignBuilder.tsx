@@ -13,10 +13,7 @@ import {
   Phone,
   Calendar,
   Save,
-  Eye,
-  Copy,
-  Settings
-} from 'lucide-react';
+  Eye} from 'lucide-react';
 
 interface CampaignBuilderProps {
   agentId: string;

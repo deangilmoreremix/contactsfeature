@@ -59,16 +59,16 @@ describe('SmartCRM Agent System', () => {
       const metadata = netlifyAdapter.getFunctionMetadata('generate-demo-visuals');
 
       expect(metadata).toBeDefined();
-      expect(metadata?.parameters.properties.prompt).toBeDefined();
-      expect(metadata?.parameters.properties.contact_id).toBeDefined();
+      expect(metadata?.parameters.properties['prompt']).toBeDefined();
+      expect(metadata?.parameters.properties['contact_id']).toBeDefined();
     });
 
     it('should integrate with email composer', async () => {
       const metadata = netlifyAdapter.getFunctionMetadata('email-composer');
 
       expect(metadata).toBeDefined();
-      expect(metadata?.parameters.properties.contact).toBeDefined();
-      expect(metadata?.parameters.properties.generate_images).toBeDefined();
+      expect(metadata?.parameters.properties['contact']).toBeDefined();
+      expect(metadata?.parameters.properties['generate_images']).toBeDefined();
     });
   });
 });

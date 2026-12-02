@@ -8,7 +8,6 @@ import {
   CheckCircle, 
   Loader2,
   Send,
-  Settings,
   BarChart3
 } from 'lucide-react';
 

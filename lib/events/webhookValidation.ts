@@ -49,11 +49,11 @@ interface WebhookConfig {
 // Get secrets from environment
 function getWebhookSecrets(): WebhookConfig {
   return {
-    agentmailSecret: process.env.AGENTMAIL_WEBHOOK_SECRET,
-    sendgridSecret: process.env.SENDGRID_WEBHOOK_SECRET,
-    mailgunSecret: process.env.MAILGUN_WEBHOOK_SECRET,
-    postmarkSecret: process.env.POSTMARK_WEBHOOK_SECRET,
-    sesSecret: process.env.SES_WEBHOOK_SECRET
+    agentmailSecret: process.env['AGENTMAIL_WEBHOOK_SECRET'],
+    sendgridSecret: process.env['SENDGRID_WEBHOOK_SECRET'],
+    mailgunSecret: process.env['MAILGUN_WEBHOOK_SECRET'],
+    postmarkSecret: process.env['POSTMARK_WEBHOOK_SECRET'],
+    sesSecret: process.env['SES_WEBHOOK_SECRET']
   };
 }
 
@@ -376,10 +376,10 @@ export async function prefetchSnsCertificate(certUrl: string): Promise<boolean> 
 
 /** Canonical string-to-sign for an SNS message (AWS documentation, "Verifying the signatures of Amazon SNS messages"). */
 function snsStringToSign(msg: Record<string, any>): string | null {
-  const type = msg.Type;
+  const type = msg['Type'];
   let fields: string[];
   if (type === 'Notification') {
-    fields = ['Message', 'MessageId', ...(msg.Subject !== undefined ? ['Subject'] : []), 'Timestamp', 'TopicArn', 'Type'];
+    fields = ['Message', 'MessageId', ...(msg['Subject'] !== undefined ? ['Subject'] : []), 'Timestamp', 'TopicArn', 'Type'];
   } else if (type === 'SubscriptionConfirmation' || type === 'UnsubscribeConfirmation') {
     fields = ['Message', 'MessageId', 'SubscribeURL', 'Timestamp', 'Token', 'TopicArn', 'Type'];
   } else {
@@ -422,12 +422,12 @@ function validateSESSignature(
     }
 
     // Optional topic pinning.
-    const expectedTopic = process.env.SES_SNS_TOPIC_ARN;
+    const expectedTopic = process.env['SES_SNS_TOPIC_ARN'];
     if (expectedTopic && body.TopicArn !== expectedTopic) {
       return { valid: false, error: 'Unexpected SNS topic' };
     }
 
-    const pem = process.env.SES_SNS_CERT_PEM || snsCertCache.get(body.SigningCertURL);
+    const pem = process.env['SES_SNS_CERT_PEM'] || snsCertCache.get(body.SigningCertURL);
     if (!pem) {
       return { valid: false, error: 'SNS signing certificate not available' };
     }

@@ -5,11 +5,8 @@
  * and ensures data consistency across different storage backends.
  */
 
-import { supabase } from './supabaseClient';
 import { contactAPI } from './contact-api.service';
-import { cacheService } from './cache.service';
 import { logger } from './logger.service';
-import { Contact } from '../types';
 
 interface SyncOperation {
   id: string;

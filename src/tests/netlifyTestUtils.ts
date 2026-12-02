@@ -34,7 +34,7 @@ export function expectNetlifyCall(fetchMock: ReturnType<typeof vi.fn>, fn: strin
   const [url, init] = fetchMock.mock.calls[nth] as [string, RequestInit];
   expect(url).toBe(`/.netlify/functions/${fn}`);
   expect(init.method).toBe('POST');
-  expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TEST_TOKEN}`);
+  expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TEST_TOKEN}`);
   expect(JSON.parse(init.body as string)).toEqual(body);
 }
 

@@ -19,10 +19,10 @@ const seed = () => ({
 
 describe('process-email-queue security', () => {
   beforeEach(() => {
-    process.env.RESEND_API_KEY = 're_test';
-    delete process.env.SENDGRID_API_KEY;
+    process.env['RESEND_API_KEY'] = 're_test';
+    delete process.env['SENDGRID_API_KEY'];
   });
-  afterEach(() => { vi.unstubAllGlobals(); delete process.env.RESEND_API_KEY; });
+  afterEach(() => { vi.unstubAllGlobals(); delete process.env['RESEND_API_KEY']; });
 
   const load = (db: any) => loadCjs('process-email-queue.js', supabaseStubs(db)).handler;
 
@@ -36,10 +36,10 @@ describe('process-email-queue security', () => {
     expect(recipients).toEqual(['Buyer@Example.com']); // sent to the CONTACT's address only
     expect(recipients).not.toContain('ceo@bank.example');
 
-    const phish = db.tables.emails.find((e) => e.id === 'e-phish')!;
-    expect(phish.status).toBe('failed');
-    expect(phish.error_message).toBe('recipient mismatch');
-    expect(db.tables.emails.find((e) => e.id === 'e-ok')!.status).toBe('sent');
+    const phish = db.tables['emails'].find((e) => e['id'] === 'e-phish')!;
+    expect(phish['status']).toBe('failed');
+    expect(phish['error_message']).toBe('recipient mismatch');
+    expect(db.tables['emails'].find((e) => e['id'] === 'e-ok')!['status']).toBe('sent');
   });
 
   it('sends an Idempotency-Key per email and strips line breaks from the subject', async () => {
@@ -61,9 +61,9 @@ describe('process-email-queue security', () => {
     expect(a.statusCode).toBe(200);
     expect(b.statusCode).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const email = db.tables.emails[0];
-    expect(email.status).toBe('sent');
-    expect(email.send_attempts).toBe(1);
+    const email = db.tables['emails'][0];
+    expect(email['status']).toBe('sent');
+    expect(email['send_attempts']).toBe(1);
   });
 
   it('reverts a claimed row to queued when the provider fails (and fails it after the last attempt)', async () => {
@@ -72,12 +72,12 @@ describe('process-email-queue security', () => {
     const db = makeMemDb(tables);
     stubFetch(() => ({ ok: false, status: 500, text: async () => 'boom', json: async () => ({}) }));
     await post(load(db), U1, {});
-    expect(db.tables.emails[0].status).toBe('queued');
-    expect(db.tables.emails[0].send_attempts).toBe(1);
+    expect(db.tables['emails'][0]['status']).toBe('queued');
+    expect(db.tables['emails'][0]['send_attempts']).toBe(1);
 
-    db.tables.emails[0].send_attempts = 2;
+    db.tables['emails'][0]['send_attempts'] = 2;
     await post(load(db), U1, {});
-    expect(db.tables.emails[0].status).toBe('failed');
+    expect(db.tables['emails'][0]['status']).toBe('failed');
   });
 
   it("only processes the caller's own queue", async () => {

@@ -646,11 +646,11 @@ class AgentFramework {
 
       case 'generate-demo-visuals':
         return await this.callNetlifyFunction('gemini-image-generator', {
-          prompt: args?.prompt || '',
+          prompt: args?.['prompt'] || '',
           variants: 3,
           aspect_ratio: '16:9',
-          contact_id: args?.contact_id,
-          deal_id: args?.deal_id,
+          contact_id: args?.['contact_id'],
+          deal_id: args?.['deal_id'],
           agent_id: request.agentId,
           feature: 'demo-visuals',
           format: 'presentation'

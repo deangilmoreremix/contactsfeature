@@ -10,7 +10,6 @@ import {
   Check,
   Plus,
   Trash2,
-  Bot,
   Sparkles,
 } from 'lucide-react';
 import { ProductAIAssistant } from './ProductAIAssistant';
@@ -21,10 +20,6 @@ import type {
   PricingTier,
   ValueProposition,
   CompanySize,
-  PRODUCT_CATEGORIES,
-  COMMON_INDUSTRIES,
-  COMMON_DEPARTMENTS,
-  COMMON_TITLES,
 } from '../../types/userProduct';
 
 interface ProductWizardProps {

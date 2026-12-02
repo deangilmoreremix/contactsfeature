@@ -1,6 +1,6 @@
 import { logger } from "./logger";
 
-const MCP_BASE_URL = process.env.MCP_BASE_URL || "";
+const MCP_BASE_URL = process.env['MCP_BASE_URL'] || "";
 const DEFAULT_TIMEOUT_MS = 15000;
 const MAX_RETRIES = 2;
 const BASE_DELAY_MS = 1000;
@@ -64,7 +64,7 @@ export async function executeTool(
     throw new Error("MCP_BASE_URL not configured");
   }
   // MCP servers act on CRM data for a user: never call one without credentials (fail closed).
-  const authToken = process.env.MCP_AUTH_TOKEN;
+  const authToken = process.env['MCP_AUTH_TOKEN'];
   if (!authToken) {
     throw new Error("MCP_AUTH_TOKEN not configured");
   }

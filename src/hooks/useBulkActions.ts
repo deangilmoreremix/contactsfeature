@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { useContactStore } from '../hooks/useContactStore';
 import { Contact } from '../types/contact';
 

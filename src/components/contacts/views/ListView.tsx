@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Contact } from '../../../types/contact';
 import { ViewDensity } from '../../../types/view';
 import { SmartContactCard } from '../SmartContactCard';

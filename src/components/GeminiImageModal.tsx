@@ -1,7 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 // Google Generative AI is optional - imported dynamically to prevent crashes
-import { ModernButton } from './ui/ModernButton';
-import { GlassCard } from './ui/GlassCard';
 import {
   buildPrompt,
   FEATURE_BENEFITS,
@@ -22,24 +20,6 @@ import { imageStorageService, type SavedImage } from "../services/imageStorage.s
 import { callNetlify } from "../utils/authedFetch";
 import { SavedImagesGallery } from "./SavedImagesGallery";
 import {
-  X,
-  Wand2,
-  Sparkles,
-  Download,
-  Upload,
-  Image as ImageIcon,
-  Settings,
-  Palette,
-  FileText,
-  Smartphone,
-  Monitor,
-  Shirt,
-  History,
-  Trash2,
-  RotateCcw,
-  Copy,
-  Heart,
-  Edit,
   Loader2,
   Users,
   MessageSquare,

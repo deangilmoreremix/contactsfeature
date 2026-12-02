@@ -7,11 +7,9 @@ import {
   UnipileAccount,
   SendMessageRequest,
   MessageResponse,
-  UnipileApiResponse,
   PaginatedResponse,
   ContactInfo,
   UnipileError,
-  ConnectionError,
   AuthenticationError,
   RateLimitError
 } from '../types/unipile';
@@ -405,14 +403,14 @@ let unipileClient: UnipileClient | null = null;
 
 export const getUnipileClient = (): UnipileClient => {
   if (!unipileClient) {
-    const apiKey = import.meta.env.VITE_UNIPILE_API_KEY;
+    const apiKey = import.meta.env['VITE_UNIPILE_API_KEY'];
     if (!apiKey) {
       throw new Error('VITE_UNIPILE_API_KEY environment variable is required');
     }
 
     unipileClient = new UnipileClient({
       apiKey,
-      baseUrl: import.meta.env.VITE_UNIPILE_BASE_URL,
+      baseUrl: import.meta.env['VITE_UNIPILE_BASE_URL'],
       timeout: 30000,
       retryAttempts: 3
     });

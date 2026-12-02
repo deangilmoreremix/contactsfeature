@@ -8,17 +8,13 @@ import {
   Zap,
   Target,
   BarChart3,
-  Settings,
   Sparkles,
   TrendingUp,
   Clock,
   DollarSign,
   CheckCircle,
   AlertCircle,
-  Info,
-  Layers,
-  RefreshCw
-} from 'lucide-react';
+  Layers} from 'lucide-react';
 
 interface SmartAIControlsProps {
   contact?: Contact;

@@ -8,8 +8,6 @@ import { ModernButton } from '../../ui/ModernButton';
 import {
   GripVertical,
   Settings,
-  Plus,
-  MoreVertical,
   Star,
   Mail,
   Phone,

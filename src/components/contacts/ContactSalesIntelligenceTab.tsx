@@ -4,7 +4,7 @@ import { CommunicationOptimizer } from '../ai-sales-intelligence/CommunicationOp
 import { DiscoveryQuestionsGenerator } from '../ai-sales-intelligence/DiscoveryQuestionsGenerator';
 import { DealHealthPanel } from '../ai-sales-intelligence/DealHealthPanel';
 import { isDemoContact } from '../../demo/demoFixtures';
-import { Target, Settings, Brain } from 'lucide-react';
+import { Settings, Brain } from 'lucide-react';
 
 interface ContactSalesIntelligenceTabProps {
   contact: Contact;

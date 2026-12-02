@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { isDemoContact, demoActivities, demoOrchestratorResult, demoWebSearch, demoGeneratedContent } from '../demo/demoFixtures';
 import { deriveAnalytics } from '../utils/contactAnalytics';
 

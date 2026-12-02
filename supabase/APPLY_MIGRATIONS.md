@@ -76,6 +76,12 @@ update auth.users
 | `MCP_AUTH_TOKEN` | required once `MCP_BASE_URL` is set |
 | `IMAGE_MAX_VARIANTS` | default 2 (max 4) |
 | `FUNCTION_ALLOW_ORIGINS` | optional; comma-separated origins, e.g. `https://contacts.smartcrm.vip` |
+| `VIDEO_RENDER_URL` (+ `VIDEO_RENDER_API_KEY`) | enables the scheduled worker to render queued video jobs (it never sends the video). Unset = worker skips video. |
+| `VOICE_AUTO_SEND=true` + `MCP_BASE_URL` + `MCP_AUTH_TOKEN` | all three are required before the scheduled worker delivers queued voice messages to contacts. Unset = voice jobs are never sent automatically. |
+
+`SUPABASE_SERVICE_ROLE_KEY`: copy the value of your existing `SUPABASE_SERVICE_KEY` into it, mark it **Secret**, then delete the old `SUPABASE_SERVICE_KEY`. Redeploy so functions pick it up.
+
+**Function timeout:** heavy AI functions (deal heatmap, video agent, image generation) can exceed Netlify's default 10 s. Raise it under Site configuration → Functions → Timeout (up to 26 s on your plan); it cannot be set in `netlify.toml`.
 
 ## 7. Rotate exposed secrets
 - `VITE_ELEVENLABS_API_KEY` was baked into the **public** production JavaScript. Rotate the ElevenLabs key and delete this variable. (The build now allowlists which `VITE_` variables can reach the browser, see `vite.config.ts`.)

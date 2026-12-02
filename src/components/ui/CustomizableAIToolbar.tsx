@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { useContactAI, useCommunicationAI } from '../../contexts/AIContext';
-import { ResearchThinkingAnimation, useResearchThinking } from './ResearchThinkingAnimation';
-import { CitationBadge } from './CitationBadge';
+import { useResearchThinking } from './ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from './ResearchStatusOverlay';
 import { SmartTooltip } from './SmartTooltip';
-import { ToolbarTooltip, GoalsTooltip } from './AITooltipContent';
+import { ToolbarTooltip } from './AITooltipContent';
 import { webSearchService } from '../../services/webSearchService';
 import { 
   BarChart3, 

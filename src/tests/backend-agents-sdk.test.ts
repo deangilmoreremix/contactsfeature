@@ -101,7 +101,7 @@ describe('agents-sdk-run (SDK mocked)', () => {
   const getUser = vi.fn();
   let db: ReturnType<typeof makeDb>;
   let mod: any;
-  const SAVED_ENV = { key: process.env.OPENAI_API_KEY };
+  const SAVED_ENV = { key: process.env['OPENAI_API_KEY'] };
 
   const load = () => {
     const stubs = {
@@ -116,8 +116,8 @@ describe('agents-sdk-run (SDK mocked)', () => {
   const parse = (res: any) => JSON.parse(res.body);
 
   beforeEach(() => {
-    process.env.OPENAI_API_KEY = 'sk-server-key';
-    process.env.SUPABASE_URL = 'http://localhost';
+    process.env['OPENAI_API_KEY'] = 'sk-server-key';
+    process.env['SUPABASE_URL'] = 'http://localhost';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
     fetchMock.mockResolvedValue({ ok: false, status: 404, json: async () => ({}) }); // GTM prompt lookups -> none
@@ -128,7 +128,7 @@ describe('agents-sdk-run (SDK mocked)', () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
-    if (SAVED_ENV.key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = SAVED_ENV.key;
+    if (SAVED_ENV.key === undefined) delete process.env['OPENAI_API_KEY']; else process.env['OPENAI_API_KEY'] = SAVED_ENV.key;
   });
 
   it('requires authentication and POST', async () => {
@@ -200,7 +200,7 @@ describe('agents-sdk-run (SDK mocked)', () => {
     });
 
     it('fails clearly when the server has no OPENAI_API_KEY', async () => {
-      delete process.env.OPENAI_API_KEY;
+      delete process.env['OPENAI_API_KEY'];
       const res = await post({ input: 'x' });
       expect(res.statusCode).toBe(500);
       expect(parse(res).error).toContain('OPENAI_API_KEY');
@@ -220,7 +220,7 @@ describe('agents-sdk-run (SDK mocked)', () => {
     it('404s for a deal that is not the user\'s', async () => {
       const { sdk } = makeFakeSdk();
       mod.__test.setSdk(sdk);
-      db.rows.deals[0].user_id = 'someone-else';
+      db.rows['deals'][0].user_id = 'someone-else';
       const res = await post({ input: 'x', dealId: DEAL_ID });
       expect(res.statusCode).toBe(404);
       expect(sdk.run).not.toHaveBeenCalled();
@@ -427,8 +427,8 @@ describe('agents-sdk-run (real SDK, no network)', () => {
   const msg = (text: string) => ({ type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] });
 
   beforeEach(() => {
-    process.env.OPENAI_API_KEY = 'sk-server-key';
-    process.env.SUPABASE_URL = 'http://localhost';
+    process.env['OPENAI_API_KEY'] = 'sk-server-key';
+    process.env['SUPABASE_URL'] = 'http://localhost';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
     getUser.mockReset();

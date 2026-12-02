@@ -47,7 +47,7 @@ describe('runToolLoop', () => {
   const fetchMock = vi.fn();
   let responses: any;
   beforeEach(() => {
-    process.env.OPENAI_API_KEY = 'test-key';
+    process.env['OPENAI_API_KEY'] = 'test-key';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
     responses = loadCjs('_responses.js');
@@ -159,8 +159,8 @@ describe('Netlify functions require authentication', () => {
   };
 
   beforeEach(() => {
-    process.env.OPENAI_API_KEY = 'test-key';
-    process.env.SUPABASE_URL = 'http://localhost';
+    process.env['OPENAI_API_KEY'] = 'test-key';
+    process.env['SUPABASE_URL'] = 'http://localhost';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
     getUser.mockReset();
@@ -204,17 +204,17 @@ describe('Netlify functions require authentication', () => {
   });
 
   it('the public inbound webhook fails closed without a valid secret and never calls OpenAI', async () => {
-    delete process.env.INBOUND_EMAIL_WEBHOOK_SECRET;
-    delete process.env.AGENTMAIL_WEBHOOK_SECRET;
+    delete process.env['INBOUND_EMAIL_WEBHOOK_SECRET'];
+    delete process.env['AGENTMAIL_WEBHOOK_SECRET'];
     const { handler } = loadCjs('inbound-email-webhook.js', stubs, new Map());
     const event = { httpMethod: 'POST', headers: {}, body: JSON.stringify({ from: 'a@b.co' }) };
     expect((await handler(event)).statusCode).toBe(401);
 
-    process.env.INBOUND_EMAIL_WEBHOOK_SECRET = 's3cret';
+    process.env['INBOUND_EMAIL_WEBHOOK_SECRET'] = 's3cret';
     expect((await handler({ ...event, headers: { 'x-webhook-secret': 'wrong' } })).statusCode).toBe(401);
     expect((await handler({ ...event, headers: { 'x-webhook-secret': 's3cret' } })).statusCode).toBe(200);
     expect(fetchMock).not.toHaveBeenCalled();
-    delete process.env.INBOUND_EMAIL_WEBHOOK_SECRET;
+    delete process.env['INBOUND_EMAIL_WEBHOOK_SECRET'];
   });
 });
 

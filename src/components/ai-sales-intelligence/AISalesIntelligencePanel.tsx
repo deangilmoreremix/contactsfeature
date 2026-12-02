@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { invokeEdge, isDemoContact, errorMessage } from '../../utils/authedFetch';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { AlertCircle, Loader2, TrendingUp, MessageSquare, Target, Zap } from 'lucide-react';
+import { AlertCircle, TrendingUp, MessageSquare, Target, Zap } from 'lucide-react';
 
 interface Contact {
   id: string;

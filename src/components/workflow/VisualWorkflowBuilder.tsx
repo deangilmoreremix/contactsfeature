@@ -1,17 +1,12 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { CitationBadge } from '../ui/CitationBadge';
+import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import {
   Zap,
   Play,
-  Square,
   Settings,
-  Plus,
-  Trash2,
-  ArrowRight,
   GitBranch,
   CheckCircle,
   AlertCircle,
@@ -23,21 +18,12 @@ import {
   Database,
   Webhook,
   Code,
-  Filter,
   Target,
   Users,
   DollarSign,
   BarChart3,
   Save,
-  Download,
-  Upload,
-  Copy,
-  Eye,
-  Edit,
-  X,
-  Move,
-  RotateCcw
-} from 'lucide-react';
+  X} from 'lucide-react';
 
 interface WorkflowNode {
   id: string;

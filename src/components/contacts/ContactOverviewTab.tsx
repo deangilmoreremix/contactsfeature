@@ -1,5 +1,4 @@
 import React, { memo, useState } from 'react';
-import { AvatarUpload } from '../ui/AvatarUpload';
 import { Contact } from '../../types/contact';
 import { ContactEnrichmentData } from '../../services/aiEnrichmentService';
 import { socialPlatforms } from '../../constants/contactConstants';

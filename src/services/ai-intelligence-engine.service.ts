@@ -6,7 +6,7 @@
 import { logger } from './logger.service';
 import { cacheService } from './cache.service';
 import { Contact } from '../types';
-import { contactAI, ContactInsight, ContactScore } from './contact-ai.service';
+import { ContactInsight } from './contact-ai.service';
 import { communicationAI } from './communication-ai.service';
 
 export interface IntelligenceCorrelation {
@@ -162,19 +162,19 @@ class AIIntelligenceEngine {
       patternType: outcome === 'success' ? 'success' : 'failure',
       conditions: {
         action,
-        contactInterestLevel: context.interestLevel,
-        contactIndustry: context.industry,
-        dealStage: context.dealStage,
-        communicationHistory: context.communicationHistory?.length || 0
+        contactInterestLevel: context['interestLevel'],
+        contactIndustry: context['industry'],
+        dealStage: context['dealStage'],
+        communicationHistory: context['communicationHistory']?.length || 0
       },
       outcomes: {
         result: outcome,
-        responseTime: context.responseTime,
-        engagementIncrease: context.engagementIncrease
+        responseTime: context['responseTime'],
+        engagementIncrease: context['engagementIncrease']
       },
       frequency: 1,
       confidence: 70,
-      applicableContactTypes: [context.industry, context.interestLevel],
+      applicableContactTypes: [context['industry'], context['interestLevel']],
     };
 
     this.learningPatterns.push(pattern);
@@ -398,7 +398,7 @@ class AIIntelligenceEngine {
         effort: 'low',
         impact: 'medium',
         confidence: 85,
-        basedOnPatterns: patterns.filter(p => p.conditions.contactIndustry === 'Technology').map(p => p.id),
+        basedOnPatterns: patterns.filter(p => p.conditions['contactIndustry'] === 'Technology').map(p => p.id),
         createdAt: new Date().toISOString()
       });
     }
@@ -514,7 +514,7 @@ class AIIntelligenceEngine {
     // Analyze patterns to determine best contact time
     const successfulTimes = patterns
       .filter(p => p.patternType === 'success')
-      .map(p => p.outcomes.responseTime)
+      .map(p => p.outcomes['responseTime'])
       .filter(Boolean);
     
     if (successfulTimes.length > 0) {

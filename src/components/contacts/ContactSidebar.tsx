@@ -1,17 +1,15 @@
 import React from 'react';
 import { AvatarUpload } from '../ui/AvatarUpload';
-import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types/contact';
 import { useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { aiEnrichmentService, ContactEnrichmentData } from '../../services/aiEnrichmentService';
 import { isDemoContact, demoEnrichment, demoDelay } from '../../demo/demoFixtures';
 import { useContactEditing } from '../../hooks/useContactEditing';
 import {
-  X, Edit, Mail, Phone, Plus, MessageSquare, FileText, Calendar,
-  User, Globe, Clock, Building, Tag, Brain, TrendingUp,
-  BarChart3, Zap, Activity, Database, Target,
-  Search, Sparkles, Wand2, Settings, Heart, HeartOff
-} from 'lucide-react';
+  X, Edit, Mail, Phone, Plus, MessageSquare, FileText, 
+  User, Globe, Clock, Building, Brain, 
+  Zap, Database, Target,
+  Search, Sparkles, Wand2, Heart} from 'lucide-react';
 import {
   interestColors,
   interestLabels,

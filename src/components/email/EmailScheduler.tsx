@@ -9,10 +9,8 @@ import {
   Calendar,
   Clock,
   Send,
-  Zap,
   Target,
   TrendingUp,
-  AlertCircle,
   CheckCircle,
   Loader2
 } from 'lucide-react';

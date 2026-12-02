@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { AgentButton } from './AgentButton';
@@ -10,9 +10,6 @@ import {
   Calendar,
   Rocket,
   Settings,
-  Briefcase,
-  Wrench,
-  Mic,
   MessageSquare,
   Mail,
   BarChart3,
@@ -20,11 +17,7 @@ import {
   Brain,
   Bot,
   Sparkles,
-  ArrowRight,
-  Clock,
-  DollarSign,
   CheckCircle,
-  AlertCircle,
   Loader2
 } from 'lucide-react';
 

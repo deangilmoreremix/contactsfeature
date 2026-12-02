@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Playbook, RECURRING_REVENUE_PLAYBOOKS, getPlaybooksByCategory } from '../../data/playbooks';
+import { Playbook, RECURRING_REVENUE_PLAYBOOKS } from '../../data/playbooks';
 import { ModernButton } from '../ui/ModernButton';
 import { SmartTooltip } from '../ui/SmartTooltip';
 import {

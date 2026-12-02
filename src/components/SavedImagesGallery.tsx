@@ -7,7 +7,6 @@ import {
   X,
   Download,
   Trash2,
-  Eye,
   Calendar,
   FileText,
   Image as ImageIcon,

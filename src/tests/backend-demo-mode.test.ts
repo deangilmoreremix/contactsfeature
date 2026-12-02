@@ -105,9 +105,9 @@ describe('netlify functions: demo mode vs real mode', () => {
   };
 
   beforeEach(() => {
-    process.env.OPENAI_API_KEY = 'test-key';
-    process.env.SUPABASE_URL = 'http://localhost';
-    process.env.SUPABASE_ANON_KEY = 'anon';
+    process.env['OPENAI_API_KEY'] = 'test-key';
+    process.env['SUPABASE_URL'] = 'http://localhost';
+    process.env['SUPABASE_ANON_KEY'] = 'anon';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
     fromSpy.mockReset();

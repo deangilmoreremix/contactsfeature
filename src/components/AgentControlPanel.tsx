@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { callNetlify, errorMessage } from "../utils/authedFetch";
 
 interface Agent {

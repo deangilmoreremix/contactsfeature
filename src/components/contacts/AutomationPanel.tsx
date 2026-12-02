@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { CitationBadge } from '../ui/CitationBadge';
+import React, { useState } from 'react';
+import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { webSearchService } from '../../services/webSearchService';
 import { aiJson } from '../../services/aiResponsesClient';
@@ -8,20 +7,16 @@ import { isDemoContact, demoAutomations, demoAutomationSuggestions, demoRuleRevi
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types';
-import { edgeFunctionService } from '../../services/edgeFunctionService';
 import { analyticsService } from '../../services/analyticsService';
-import { SDRPersonaSelector } from './SDRPersonaSelector';
 import {
   Zap,
   Play,
   Pause,
-  Calendar,
   Mail,
   Phone,
   MessageSquare,
   Clock,
   Target,
-  AlertCircle,
   CheckCircle,
   Settings,
   Plus,
@@ -31,7 +26,6 @@ import {
   Filter,
   ArrowRight,
   Bell,
-  RefreshCw,
   Sparkles,
   Brain,
   Award,

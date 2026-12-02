@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useAI } from '../../contexts/AIContext';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
@@ -7,7 +7,6 @@ import {
   Brain, 
   TrendingUp, 
   AlertTriangle, 
-  Target, 
   Clock, 
   DollarSign, 
   Zap,
@@ -16,7 +15,6 @@ import {
   RefreshCw,
   ThumbsUp,
   ThumbsDown,
-  Star,
   Settings,
   Layers,
   Sparkles,

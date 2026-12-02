@@ -3,7 +3,6 @@
  * AI calls are mocked at the AIContext / webSearchService boundary. Real contacts surface real errors; demo contacts
  * (isExample / createdBy "demo") never call the AI services; demo web research comes from the demo fixtures.
  */
-import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, renderHook, act } from '@testing-library/react';
 

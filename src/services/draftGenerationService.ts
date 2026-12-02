@@ -8,7 +8,7 @@ import type {
   PersonalizationToken,
   ProductContactMatch,
 } from '../types/userProduct';
-import { gpt52ProductIntelligenceService, AIContentGeneration } from './gpt52ProductIntelligenceService';
+import { gpt52ProductIntelligenceService } from './gpt52ProductIntelligenceService';
 import { logger } from './logger.service';
 
 interface DraftGenerationContext {

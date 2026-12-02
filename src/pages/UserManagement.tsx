@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, Trash2, RefreshCw, Users, AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 

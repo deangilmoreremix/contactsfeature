@@ -10,15 +10,8 @@ import {
   Star,
   CheckSquare,
   Square,
-  Download,
-  Trash2,
   ChevronDown,
-  Tag,
-  MoreHorizontal,
-  Flame,
-  Snowflake,
-  RefreshCw
-} from 'lucide-react';
+  MoreHorizontal} from 'lucide-react';
 import { useContactStore } from '../../../hooks/useContactStore';
 import { useUpdateOneRecord } from '../../../hooks/useRecords';
 
@@ -103,7 +96,7 @@ const allColumns: ColumnDefinition[] = [
         inactive: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400'
       };
       return (
-        <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${statusColors[value] || statusColors.inactive}`}>
+        <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${statusColors[value] || statusColors['inactive']}`}>
           {value}
         </span>
       );

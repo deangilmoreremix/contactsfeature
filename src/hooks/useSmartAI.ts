@@ -5,7 +5,6 @@
 
 import { useState, useCallback } from 'react';
 import { enhancedAI, EnhancedAIAnalysisRequest, SmartBulkRequest } from '../services/enhanced-ai-integration.service';
-import { taskRouter } from '../services/task-router.service';
 import { logger } from '../services/logger.service';
 import { aiOrchestrator, AIRequest } from '../services/ai-orchestrator.service';
 import { Contact } from '../types';
@@ -78,8 +77,8 @@ export const useSmartAI = () => {
     
     try {
       // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] || '';
+      const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'] || '';
       
       if (!supabaseUrl || !supabaseKey) {
         console.warn('Supabase environment variables not defined, using fallback mode');
@@ -143,8 +142,8 @@ export const useSmartAI = () => {
     
     try {
       // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] || '';
+      const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'] || '';
       
       if (!supabaseUrl || !supabaseKey) {
         console.warn('Supabase environment variables not defined, using fallback mode');
@@ -201,8 +200,8 @@ export const useSmartAI = () => {
     
     try {
       // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] || '';
+      const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'] || '';
       
       if (!supabaseUrl || !supabaseKey) {
         console.warn('Supabase environment variables not defined, using fallback mode');
@@ -263,8 +262,8 @@ export const useSmartAI = () => {
     
     try {
       // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] || '';
+      const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'] || '';
       
       if (!supabaseUrl || !supabaseKey) {
         console.warn('Supabase environment variables not defined, using fallback mode');

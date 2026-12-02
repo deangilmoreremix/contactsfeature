@@ -1,12 +1,10 @@
 import React, { useState, useRef } from 'react';
 import { ModernButton } from '../ui/ModernButton';
 import { useContactStore } from '../../hooks/useContactStore';
-import { Contact } from '../../types';
 import {
   X,
   Upload,
   Download,
-  FileText,
   AlertCircle,
   CheckCircle,
   Info,

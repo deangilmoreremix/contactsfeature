@@ -12,7 +12,6 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useUserProducts } from '../hooks/useUserProducts';
-import { useProductMatches, useProductDrafts } from '../hooks/useProductMatches';
 import { ProductCard } from '../components/products/ProductCard';
 import { ProductWizard } from '../components/products/ProductWizard';
 import { ProductMatchDashboard } from '../components/products/ProductMatchDashboard';

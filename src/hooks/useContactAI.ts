@@ -2,7 +2,6 @@ import { useState, useCallback, useEffect } from 'react';
 import { useContactAI as useAIContext } from '../contexts/AIContext';
 import { ContactInsight } from '../services/contact-ai.service';
 import { useContactStore } from './useContactStore';
-import { Contact } from '../types';
 import { validateContactData, sanitizeString } from '../utils/validation';
 import { ERROR_MESSAGES } from '../utils/constants';
 

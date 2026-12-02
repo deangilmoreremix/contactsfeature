@@ -5,7 +5,7 @@ import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { AgentButton } from './AgentButton';
 import { downloadTextFile, slugify } from './exportUtils';
-import { AlertCircle, Heart, TrendingUp, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Heart, AlertTriangle, CheckCircle } from 'lucide-react';
 
 interface Deal {
   id: string;

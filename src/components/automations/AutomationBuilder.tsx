@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { automationService } from '../../services/automation.service';
 import { ContactAutomation } from '../../types/automation';
-import { Plus, Settings, Play, Pause, Trash2, Edit } from 'lucide-react';
+import { Plus, Settings, Play, Pause, Trash2 } from 'lucide-react';
 
 export const AutomationBuilder: React.FC = () => {
   const [automations, setAutomations] = useState<ContactAutomation[]>([]);

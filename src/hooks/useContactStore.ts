@@ -14,7 +14,6 @@ import { contactAPI } from '../services/contact-api.service';
 import { automationService } from '../services/automation.service';
 import { logger } from '../services/logger.service';
 import { sampleContacts } from './sampleContacts';
-import { useDebounce } from './useDebounce';
 import { handleError, logError, withErrorHandling } from '../utils/errorHandling';
 
 interface ContactState {

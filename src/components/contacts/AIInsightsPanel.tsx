@@ -1,29 +1,23 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useContactAI } from '../../contexts/AIContext';
-import { useAdvancedAI, useIntelligenceEngine } from '../../hooks/useAdvancedAI';
+import { useIntelligenceEngine } from '../../hooks/useAdvancedAI';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { CitationBadge } from '../ui/CitationBadge';
+import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { webSearchService } from '../../services/webSearchService';
 import { Contact } from '../../types';
-import { AIErrorBoundary } from '../ui/ErrorBoundary';
-import { ContactCardSkeleton } from '../ui/LoadingSkeleton';
 import {
   Brain,
   TrendingUp,
   AlertTriangle,
   Target,
   Clock,
-  DollarSign,
-  Users,
   BarChart3,
   Lightbulb,
   RefreshCw,
   ThumbsUp,
   ThumbsDown,
-  Star,
   Zap,
   Eye,
   CheckCircle,

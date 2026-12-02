@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { GlassCard } from '../ui/GlassCard';
-import { TrendingUp, TrendingDown, DollarSign, Target, Users, Trophy } from 'lucide-react';
+import { TrendingUp, TrendingDown, DollarSign, Target, Trophy } from 'lucide-react';
 
 const kpiData = [
   {

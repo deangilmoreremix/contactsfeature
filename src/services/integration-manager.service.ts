@@ -3,7 +3,7 @@
  * Main orchestrator that coordinates all integration services
  */
 
-import { contactAPI, ContactFilters } from './contact-api.service';
+import { contactAPI } from './contact-api.service';
 import { aiIntegration, AIAnalysisRequest, BulkAnalysisRequest } from './ai-integration.service';
 import { httpClient } from './http-client.service';
 import { validationService } from './validation.service';

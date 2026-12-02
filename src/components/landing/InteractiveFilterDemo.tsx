@@ -4,12 +4,9 @@ import { ModernButton } from '../ui/ModernButton';
 import { AvatarWithStatus } from '../ui/AvatarWithStatus';
 import { 
   Search, 
-  Filter, 
   Users, 
-  ChevronDown,
   Target,
   Building,
-  Mail,
   Star,
   Sparkles,
   Award,

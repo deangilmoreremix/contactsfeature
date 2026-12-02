@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useContactStore } from '../hooks/useContactStore';
 import { useView } from '../contexts/ViewContext';
 import { Contact } from '../types/contact';

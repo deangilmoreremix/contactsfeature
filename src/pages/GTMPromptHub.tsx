@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Search,
   Sparkles,
@@ -6,7 +6,6 @@ import {
   Copy,
   Check,
   RefreshCw,
-  Settings,
   BookOpen,
   Zap,
   Filter,
@@ -17,15 +16,8 @@ import {
   Save,
   Edit3,
   Trash2,
-  ChevronDown,
   Lightbulb,
   MessageSquare,
-  Mail,
-  Phone,
-  FileText,
-  Users,
-  TrendingUp,
-  Target,
   ArrowRight,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';

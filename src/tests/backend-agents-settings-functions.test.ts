@@ -3,10 +3,10 @@ import { loadFunction, makeDb, parse, openAiMessage, USER, OTHER_USER, CONTACT_I
 
 const fetchMock = vi.fn();
 beforeEach(() => {
-  process.env.OPENAI_API_KEY = 'test-key';
-  process.env.SUPABASE_URL = 'http://localhost';
-  delete process.env.RESEND_API_KEY;
-  delete process.env.SENDGRID_API_KEY;
+  process.env['OPENAI_API_KEY'] = 'test-key';
+  process.env['SUPABASE_URL'] = 'http://localhost';
+  delete process.env['RESEND_API_KEY'];
+  delete process.env['SENDGRID_API_KEY'];
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockReset();
 });
@@ -240,7 +240,7 @@ describe('send-contact-email', () => {
     const out = parse(await loadFunction('send-contact-email.js', db).call({ ...base, status: 'queued' }));
     expect(out).toMatchObject({ status: 'queued', sent: false, providerConfigured: false });
     expect(out.message).toMatch(/no email provider/i);
-    process.env.RESEND_API_KEY = 'k';
+    process.env['RESEND_API_KEY'] = 'k';
     const out2 = parse(await loadFunction('send-contact-email.js', db).call({ ...base, status: 'queued' }));
     expect(out2.providerConfigured).toBe(true);
     expect(out2.sent).toBe(false);

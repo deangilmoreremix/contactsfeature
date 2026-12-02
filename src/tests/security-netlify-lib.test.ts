@@ -60,7 +60,7 @@ describe('webhook signature validators', () => {
   });
 
   it('AgentMail: needs a fresh timestamp, signature over timestamp.body', () => {
-    process.env.AGENTMAIL_WEBHOOK_SECRET = 's';
+    process.env['AGENTMAIL_WEBHOOK_SECRET'] = 's';
     const body = '{"x":1}';
     const sign = (ts: number) => createHmac('sha256', 's').update(`${ts}.${body}`).digest('hex');
     const ok = validateWebhookSignature({ headers: { 'x-agentmail-signature': sign(now()), 'x-agentmail-timestamp': String(now()) }, body }, 'agentmail');
@@ -71,7 +71,7 @@ describe('webhook signature validators', () => {
   });
 
   it('SendGrid / Mailgun / Postmark verify and reject tampering', () => {
-    process.env.SENDGRID_WEBHOOK_SECRET = 'sg'; process.env.MAILGUN_WEBHOOK_SECRET = 'mg'; process.env.POSTMARK_WEBHOOK_SECRET = 'pm';
+    process.env['SENDGRID_WEBHOOK_SECRET'] = 'sg'; process.env['MAILGUN_WEBHOOK_SECRET'] = 'mg'; process.env['POSTMARK_WEBHOOK_SECRET'] = 'pm';
     const body = '{"y":2}';
     const ts = String(now());
     const sg = createHmac('sha256', 'sg').update(`${ts}.${body}`).digest('base64');
@@ -93,11 +93,11 @@ describe('webhook signature validators', () => {
       SigningCertURL: 'https://sns.us-east-1.amazonaws.com/cert.pem',
     };
     const toSign = ['Message', 'MessageId', 'Timestamp', 'TopicArn', 'Type'].map((k) => `${k}\n${msg[k]}\n`).join('');
-    msg.Signature = createSign('RSA-SHA256').update(toSign).sign(privateKey, 'base64');
+    msg['Signature'] = createSign('RSA-SHA256').update(toSign).sign(privateKey, 'base64');
     const req = { headers: { 'x-amz-sns-message-type': 'Notification' }, body: JSON.stringify(msg) };
 
     expect(validateWebhookSignature(req, 'ses').valid).toBe(false); // no certificate available: fail closed
-    process.env.SES_SNS_CERT_PEM = publicKey.export({ type: 'spki', format: 'pem' }) as string;
+    process.env['SES_SNS_CERT_PEM'] = publicKey.export({ type: 'spki', format: 'pem' }) as string;
     expect(validateWebhookSignature(req, 'ses').valid).toBe(true);
     const forged = { ...req, body: JSON.stringify({ ...msg, Message: '{"eventType":"Bounce"}' }) };
     expect(validateWebhookSignature(forged, 'ses').valid).toBe(false);

@@ -5,7 +5,6 @@
  * - Agents with a functionName call that Netlify function directly.
  * - Demo contacts are flagged with `demo: true`; failures show the real backend error (never mocked output).
  */
-import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 

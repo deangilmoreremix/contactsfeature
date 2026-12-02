@@ -11,7 +11,6 @@ import {
   Users,
   MessageSquare,
   TrendingUp,
-  CheckCircle,
   Loader2
 } from 'lucide-react';
 

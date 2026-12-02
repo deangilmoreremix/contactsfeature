@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { productMatchingService } from '../services/productMatchingService';
 import { draftGenerationService } from '../services/draftGenerationService';
@@ -12,7 +12,6 @@ import type {
   DraftType,
   DraftTone,
   MatchTier,
-  getMatchTier,
 } from '../types/userProduct';
 
 interface MatchFilters {

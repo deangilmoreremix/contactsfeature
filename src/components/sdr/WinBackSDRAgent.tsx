@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Settings, Trophy, Copy, Check, Mail } from "lucide-react";
+import { Settings, Copy, Check, Mail } from "lucide-react";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { callNetlify, isDemoContact } from "../../utils/authedFetch";

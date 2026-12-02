@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { executeDealAi } from '../../ai/deal/executeDealAi';
 import { gpt52EnrichmentService } from '../../services/gpt52EnrichmentService';
 import { isDemoContact } from '../../demo/demoFixtures';
-import { metorialService } from '../../services/metorialService';
 import { sanitizeHtml } from '../../utils/validation';
 
 interface SDRButtonGroupProps {

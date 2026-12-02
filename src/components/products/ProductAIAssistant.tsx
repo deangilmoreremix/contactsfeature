@@ -5,8 +5,6 @@ import {
   Sparkles,
   X,
   ChevronDown,
-  ChevronUp,
-  Lightbulb,
   CheckCircle,
   ArrowRight,
   RefreshCw,

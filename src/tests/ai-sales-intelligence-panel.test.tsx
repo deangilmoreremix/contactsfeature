@@ -3,7 +3,6 @@
  * Analysis calls the `lead-nurturing` edge function through invokeEdge (mocked here); real failures are shown to the
  * user (no fabricated nurture status), and demo contacts ask the backend for demo output with `demo: true`.
  */
-import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 

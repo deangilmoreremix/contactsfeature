@@ -37,8 +37,8 @@ describe('deal -> contact ownership scoping', () => {
 
   for (const fn of ['deal-analysis-agent', 'negotiation-coach-agent']) {
     it(`${fn} never loads a contact owned by someone else through deal.contact_id`, async () => {
-      process.env.OPENAI_API_KEY = 'k';
-      process.env.AI_DAILY_QUOTA = '100';
+      process.env['OPENAI_API_KEY'] = 'k';
+      process.env['AI_DAILY_QUOTA'] = '100';
       const db = makeMemDb(seed() as any);
       const fetchMock = stubFetch((url) => (url.includes('openai.com')
         ? responsesOk(JSON.stringify({ analysis: 'ok' }))
@@ -68,8 +68,8 @@ describe('error responses contain no raw upstream or database text', () => {
   });
 
   it('adaptive-playbook (a Responses function) does not echo OpenAI errors', async () => {
-    process.env.OPENAI_API_KEY = 'k';
-    process.env.AI_DAILY_QUOTA = '100';
+    process.env['OPENAI_API_KEY'] = 'k';
+    process.env['AI_DAILY_QUOTA'] = '100';
     const db = makeMemDb({});
     stubFetch(() => ({ ok: false, status: 500, json: async () => ({ error: { message: 'internal: org-SECRET quota detail' } }) }));
     const handler = loadCjs('adaptive-playbook.js', supabaseStubs(db)).handler;
@@ -84,7 +84,7 @@ describe('error responses contain no raw upstream or database text', () => {
   });
 
   it('the Responses functions refuse an entity that belongs to another user (404) before calling OpenAI', async () => {
-    process.env.AI_DAILY_QUOTA = '100';
+    process.env['AI_DAILY_QUOTA'] = '100';
     const db = makeMemDb({ contacts: [{ id: '44444444-4444-4444-8444-444444444444', user_id: U2 }] });
     const fetchMock = stubFetch(() => okJson({}));
     const handler = loadCjs('lead-nurturing.js', supabaseStubs(db)).handler;
@@ -104,7 +104,7 @@ describe('error responses contain no raw upstream or database text', () => {
 describe('video-call-scheduler validation', () => {
   afterEach(() => vi.unstubAllGlobals());
   it('rejects bad title / duration / startTime before any database or Zoom call', async () => {
-    process.env.AI_DAILY_QUOTA = '100';
+    process.env['AI_DAILY_QUOTA'] = '100';
     const db = makeMemDb({ contacts: [] });
     const fetchMock = stubFetch(() => okJson({}));
     const handler = loadCjs('video-call-scheduler.js', supabaseStubs(db)).handler;
@@ -121,7 +121,7 @@ describe('video-call-scheduler validation', () => {
 
 describe('manage-sdr-thread daysOld clamp', () => {
   it('rejects out of range values', async () => {
-    process.env.AI_DAILY_QUOTA = '100';
+    process.env['AI_DAILY_QUOTA'] = '100';
     const db = makeMemDb({ contacts: [] });
     const handler = loadCjs('manage-sdr-thread.js', supabaseStubs(db)).handler;
     for (const daysOld of [0, -5, 366, 1.5, '30']) {
@@ -133,7 +133,7 @@ describe('manage-sdr-thread daysOld clamp', () => {
 
 describe('CORS', () => {
   it('honours FUNCTION_ALLOW_ORIGINS and adds CORS headers to early returns', async () => {
-    process.env.FUNCTION_ALLOW_ORIGINS = 'https://app.example.com';
+    process.env['FUNCTION_ALLOW_ORIGINS'] = 'https://app.example.com';
     const db = makeMemDb({});
     const handler = loadCjs('ai-respond.js', supabaseStubs(db)).handler;
     const res = await handler({ httpMethod: 'POST', headers: { origin: 'https://app.example.com' }, body: '{}' }); // 401 early return
@@ -141,7 +141,7 @@ describe('CORS', () => {
     expect(res.headers['Access-Control-Allow-Origin']).toBe('https://app.example.com');
     const other = await handler({ httpMethod: 'POST', headers: { origin: 'https://evil.example' }, body: '{}' });
     expect(other.headers['Access-Control-Allow-Origin']).toBe('https://app.example.com');
-    delete process.env.FUNCTION_ALLOW_ORIGINS;
+    delete process.env['FUNCTION_ALLOW_ORIGINS'];
     const open = await handler({ httpMethod: 'OPTIONS', headers: {}, body: '' });
     expect(open.headers['Access-Control-Allow-Origin']).toBe('*');
   });

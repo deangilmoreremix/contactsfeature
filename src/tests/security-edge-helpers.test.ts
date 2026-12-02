@@ -22,8 +22,8 @@ beforeEach(async () => {
   vi.stubGlobal('Deno', { env: { get: (k: string) => env[k] } });
   rpc.mockReset();
   getUser.mockReset();
-  delete env.FUNCTION_ALLOW_ORIGINS;
-  delete env.AI_DAILY_QUOTA;
+  delete env['FUNCTION_ALLOW_ORIGINS'];
+  delete env['AI_DAILY_QUOTA'];
   auth = await import('../../supabase/functions/_shared/auth');
 });
 
@@ -64,7 +64,7 @@ describe('consumeQuota', () => {
   });
 
   it('honours AI_DAILY_QUOTA', async () => {
-    env.AI_DAILY_QUOTA = '7';
+    env['AI_DAILY_QUOTA'] = '7';
     rpc.mockResolvedValue({ data: true, error: null });
     await auth.consumeQuota(ctx());
     expect(rpc).toHaveBeenCalledWith('consume_ai_quota', { p_limit: 7 });
@@ -149,7 +149,7 @@ describe('errors and CORS', () => {
 
   it('corsHeaders defaults to * and honours FUNCTION_ALLOW_ORIGINS', () => {
     expect(auth.corsHeaders(req())['Access-Control-Allow-Origin']).toBe('*');
-    env.FUNCTION_ALLOW_ORIGINS = 'https://app.example.com, https://b.example.com';
+    env['FUNCTION_ALLOW_ORIGINS'] = 'https://app.example.com, https://b.example.com';
     const ok = new Request('https://fn.example/x', { headers: { Origin: 'https://b.example.com' } });
     const bad = new Request('https://fn.example/x', { headers: { Origin: 'https://evil.example.com' } });
     expect(auth.corsHeaders(ok)['Access-Control-Allow-Origin']).toBe('https://b.example.com');

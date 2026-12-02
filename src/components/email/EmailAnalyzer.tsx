@@ -4,19 +4,14 @@ import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types';
 import { 
-  Mail, 
   BarChart3, 
   ThumbsUp, 
   AlertCircle, 
   CheckCircle, 
-  Clock, 
   MessageSquare,
   Loader2, 
   Sparkles,
   Target,
-  PieChart,
-  ArrowUp,
-  ArrowDown,
   RefreshCw
 } from 'lucide-react';
 

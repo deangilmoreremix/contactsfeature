@@ -1,7 +1,6 @@
 import {
   MessageSquare, Linkedin, Mail, Twitter, Facebook, Instagram,
-  User, Building, Tag, Activity, Bot, Target, BookOpen, Zap
-} from 'lucide-react';
+  User, Building, Tag, Activity, Bot, Target, BookOpen} from 'lucide-react';
 
 export const interestColors = {
   hot: 'bg-red-500',

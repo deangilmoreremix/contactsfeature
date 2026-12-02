@@ -88,7 +88,7 @@ describe('H2: authentication and quota precede the body and OpenAI', () => {
 
   it('demo requests never consume quota (only an explicit demo === true is exempt)', () => {
     const s = stripComments(read(FN_DIR, '_shared/auth.ts'));
-    expect(s).toMatch(/consumeQuotaUnlessDemo[\s\S]{0,300}\.demo === true/);
+    expect(s).toMatch(/consumeQuotaUnlessDemo[\s\S]{0,300}(\.demo|\['demo'\]) === true/);
   });
 
   it('the quota is enforced through the SECURITY DEFINER RPC, failing closed', () => {

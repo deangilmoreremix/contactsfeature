@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient';
 import { logger } from './logger.service';
-import { imageStorageService, type SavedImage } from './imageStorage.service';
+import { type SavedImage } from './imageStorage.service';
 
 export interface ImageGenerationRequest {
   prompt: string;

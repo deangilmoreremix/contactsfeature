@@ -11,19 +11,8 @@ import {
   Phone,
   PhoneCall,
   PhoneOff,
-  Clock,
-  MessageSquare,
   Calendar,
-  FileText,
-  Mic,
-  MicOff,
-  Volume2,
-  VolumeX,
-  X,
-  CheckCircle,
-  AlertCircle,
-  Loader2
-} from 'lucide-react';
+  X} from 'lucide-react';
 
 interface QuickCallHandlerProps {
    contact: Contact;

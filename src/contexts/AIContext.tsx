@@ -4,7 +4,7 @@
  */
 
 import React, { createContext, useContext, useReducer, useCallback, useEffect } from 'react';
-import { aiOrchestrator, AIRequest, AIResponse } from '../services/ai-orchestrator.service';
+import { aiOrchestrator } from '../services/ai-orchestrator.service';
 import { contactAI, ContactInsight, ContactScore } from '../services/contact-ai.service';
 import { communicationAI } from '../services/communication-ai.service';
 import { logger } from '../services/logger.service';

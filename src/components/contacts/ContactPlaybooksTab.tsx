@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Contact } from '../../types/contact';
-import { PlaybookSelector } from '../playbooks/PlaybookSelector';
 import { PlaybookExecutor } from '../playbooks/PlaybookExecutor';
 import { AdaptivePlaybookGenerator } from '../ai-sales-intelligence/AdaptivePlaybookGenerator';
 import { CommunicationOptimizer } from '../ai-sales-intelligence/CommunicationOptimizer';
@@ -12,10 +11,8 @@ import { SmartTooltip } from '../ui/SmartTooltip';
 import {
   BookOpen,
   Target,
-  ArrowLeft,
   Sparkles,
   Brain,
-  MessageSquare,
   TrendingUp
 } from 'lucide-react';
 

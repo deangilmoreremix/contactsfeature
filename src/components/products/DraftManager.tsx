@@ -12,11 +12,8 @@ import {
   Trash2,
   CheckCircle,
   Clock,
-  Filter,
-  X,
   ChevronDown,
   User,
-  Building,
   Package,
 } from 'lucide-react';
 import type {

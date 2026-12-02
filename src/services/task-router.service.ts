@@ -5,8 +5,7 @@
 
 import { logger } from './logger.service';
 import { rateLimiter } from './rate-limiter.service';
-import { cacheService } from './cache.service';
-import apiConfig, { AIModel, getModelsByCapability } from '../config/api.config';
+import apiConfig, { AIModel } from '../config/api.config';
 
 export interface TaskRequirements {
   accuracy: 'low' | 'medium' | 'high' | 'critical';

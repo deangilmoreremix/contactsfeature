@@ -88,8 +88,8 @@ export function makeMemDb(tables: Tables, opts: { quotaUsed?: Record<string, num
     });
 
     const withJoin = (row: Row) => {
-      if (!join || !row.contact_id) return row;
-      const c = (tables.contacts || []).find((x) => x.id === row.contact_id);
+      if (!join || !row['contact_id']) return row;
+      const c = (tables['contacts'] || []).find((x) => x['id'] === row['contact_id']);
       return { ...row, contacts: c || null };
     };
 
@@ -100,7 +100,7 @@ export function makeMemDb(tables: Tables, opts: { quotaUsed?: Record<string, num
         const rows = (Array.isArray(payload) ? payload : [payload]).map((r: Row) => ({ id: `${table}-${++seq}`, ...r }));
         for (const r of rows) {
           if (table === 'emails' && r.is_inbound && r.message_id
-            && tables.emails.some((e) => e.is_inbound && e.contact_id === r.contact_id && e.message_id === r.message_id)) {
+            && tables['emails'].some((e) => e['is_inbound'] && e['contact_id'] === r.contact_id && e['message_id'] === r.message_id)) {
             return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "emails_inbound_message_id_uniq"' } };
           }
         }
@@ -109,13 +109,13 @@ export function makeMemDb(tables: Tables, opts: { quotaUsed?: Record<string, num
       }
       const candidates = tables[table].map(withJoin).filter(match);
       if (op === 'update') {
-        const hit = candidates.map((c) => tables[table].find((r) => r.id === c.id)!);
+        const hit = candidates.map((c) => tables[table].find((r) => r['id'] === c['id'])!);
         hit.forEach((r) => Object.assign(r, payload));
         return { data: returning ? hit.map((r) => ({ ...r })) : null, error: null };
       }
       if (op === 'delete') {
-        const ids = new Set(candidates.map((c) => c.id));
-        tables[table] = tables[table].filter((r) => !ids.has(r.id));
+        const ids = new Set(candidates.map((c) => c['id']));
+        tables[table] = tables[table].filter((r) => !ids.has(r['id']));
         return { data: null, error: null };
       }
       let out = candidates.map((r) => ({ ...r }));

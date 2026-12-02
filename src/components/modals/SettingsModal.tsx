@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { ModernButton } from '../ui/ModernButton';
-import { DarkModeToggle } from '../ui/DarkModeToggle';
 import UserManagement from '../../pages/UserManagement';
 import {
   X,
@@ -8,10 +7,6 @@ import {
   Brain,
   Bell,
   Shield,
-  Database,
-  Palette,
-  Globe,
-  Zap,
   Save,
   RefreshCw,
   Users

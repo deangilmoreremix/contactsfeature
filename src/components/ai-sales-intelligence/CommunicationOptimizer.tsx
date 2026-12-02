@@ -3,9 +3,9 @@ import { invokeEdge, errorMessage } from '../../utils/authedFetch';
 import { analyticsService } from '../../services/analyticsService';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { AlertCircle, Send, TrendingUp, AlertTriangle, CheckCircle, Zap, MessageSquare, Sparkles, Brain, Settings } from 'lucide-react';
-import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
+import { AlertCircle, Send, AlertTriangle, CheckCircle, Zap, MessageSquare, Settings } from 'lucide-react';
+import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
+import { useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { SDRAgentConfigurator } from '../sdr/SDRAgentConfigurator';
 
 interface CommunicationContext {

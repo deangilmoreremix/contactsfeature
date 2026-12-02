@@ -3,7 +3,6 @@
  * many cards render and score concurrently, repeated mount/unmount works, and failures are reported promptly.
  * Time budgets are deliberately generous (CI machines vary); they catch accidental O(n^2) work or hangs, not micro-timings.
  */
-import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 

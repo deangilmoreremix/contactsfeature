@@ -1,4 +1,4 @@
-import { gpt51ResponsesService, GPT51Request, GPT51Response } from './gpt51ResponsesService';
+import { gpt51ResponsesService, GPT51Response } from './gpt51ResponsesService';
 import { webSearchService } from './webSearchService';
 import { logger } from './logger.service';
 import { supabase } from '../lib/supabase';

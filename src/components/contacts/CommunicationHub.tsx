@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { CitationBadge } from '../ui/CitationBadge';
+import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { Contact } from '../../types';
 import { webSearchService } from '../../services/webSearchService';
@@ -10,7 +9,6 @@ import { aiJson } from '../../services/aiResponsesClient';
 import { contactService } from '../../services/contactService';
 import { channelOf } from '../../utils/contactAnalytics';
 import { isDemoContact, demoCommunications, demoGeneratedContent, demoWebSearch, demoDelay } from '../../demo/demoFixtures';
-import { SDRPersonaSelector } from './SDRPersonaSelector';
 import {
   Mail,
   Phone,
@@ -19,22 +17,10 @@ import {
   Calendar,
   Send,
   Paperclip,
-  Smile,
   MoreHorizontal,
   Clock,
-  CheckCircle,
-  AlertCircle,
   Filter,
   Search,
-  Download,
-  Settings,
-  Linkedin,
-  Twitter,
-  Facebook,
-  Smartphone,
-  ExternalLink,
-  BarChart3,
-  TrendingUp,
   Brain,
   X
 } from 'lucide-react';

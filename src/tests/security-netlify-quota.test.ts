@@ -7,8 +7,8 @@ const responsesOk = (text = 'hello') => okJson({
 });
 
 describe('ai-respond hardening', () => {
-  beforeEach(() => { process.env.OPENAI_API_KEY = 'k'; process.env.AI_DAILY_QUOTA = '2'; });
-  afterEach(() => { vi.unstubAllGlobals(); delete process.env.AI_DAILY_QUOTA; });
+  beforeEach(() => { process.env['OPENAI_API_KEY'] = 'k'; process.env['AI_DAILY_QUOTA'] = '2'; });
+  afterEach(() => { vi.unstubAllGlobals(); delete process.env['AI_DAILY_QUOTA']; });
 
   const load = (db: any) => loadCjs('ai-respond.js', supabaseStubs(db)).handler;
 
@@ -37,7 +37,7 @@ describe('ai-respond hardening', () => {
   });
 
   it('allowlists tier and task server-side', async () => {
-    process.env.AI_DAILY_QUOTA = '50';
+    process.env['AI_DAILY_QUOTA'] = '50';
     const db = makeMemDb({});
     const fetchMock = stubFetch(() => responsesOk());
     const handler = load(db);
@@ -48,7 +48,7 @@ describe('ai-respond hardening', () => {
   });
 
   it('caps input size (413), caps maxOutputTokens at 16000 and never forwards previousResponseId', async () => {
-    process.env.AI_DAILY_QUOTA = '50';
+    process.env['AI_DAILY_QUOTA'] = '50';
     const db = makeMemDb({});
     const fetchMock = stubFetch(() => responsesOk());
     const handler = load(db);
@@ -62,7 +62,7 @@ describe('ai-respond hardening', () => {
   });
 
   it('never echoes the raw OpenAI error message', async () => {
-    process.env.AI_DAILY_QUOTA = '50';
+    process.env['AI_DAILY_QUOTA'] = '50';
     const db = makeMemDb({});
     stubFetch(() => ({ ok: false, status: 400, json: async () => ({ error: { message: 'Incorrect API key provided: sk-live-SECRET123' } }) }));
     const res = await post(load(db), U1, { input: 'x' });
@@ -87,7 +87,7 @@ describe('quota wrapper', () => {
   });
 
   it('charges one unit per generated image (gemini-image-generator)', async () => {
-    process.env.IMAGE_MAX_VARIANTS = '2';
+    process.env['IMAGE_MAX_VARIANTS'] = '2';
     const db = makeMemDb({});
     const mod = loadCjs('gemini-image-generator.js', supabaseStubs(db));
     expect(mod.handler).toBeTypeOf('function');
@@ -95,7 +95,7 @@ describe('quota wrapper', () => {
     const handler = withQuota(async () => ({ statusCode: 200, body: '{}' }), { cost: () => 2 });
     await handler({ body: JSON.stringify({ prompt: 'p', variants: 4 }) }, { id: U1 });
     expect(db.rpcCalls).toHaveLength(2);
-    delete process.env.IMAGE_MAX_VARIANTS;
+    delete process.env['IMAGE_MAX_VARIANTS'];
   });
 
   it('every OpenAI/TTS/image function is wrapped with the quota', async () => {
@@ -145,7 +145,7 @@ describe('autopilot-batch scoping', () => {
     expect(res.processed).toBe(1);
     expect(res.errors).toBe(1);
     // logs are written under the caller, never under another user
-    expect(db.tables.agent_logs.every((l: any) => l.user_id === U1)).toBe(true);
+    expect(db.tables['agent_logs'].every((l: any) => l.user_id === U1)).toBe(true);
     // the state query was filtered by user_id
     const q = db.log.find((l) => l.table === 'autopilot_state')!;
     expect(q.filters).toContainEqual(['user_id', 'eq', U1]);

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback } from 'react';
-import { Camera, Upload, X, RotateCcw } from 'lucide-react';
+import { Camera, Upload, RotateCcw } from 'lucide-react';
 import { supabase } from '../../services/supabaseClient';
 import { aiEnrichmentService } from '../../services/aiEnrichmentService';
 

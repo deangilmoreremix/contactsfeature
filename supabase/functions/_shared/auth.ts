@@ -237,7 +237,7 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 /** Quota is charged unless the caller explicitly sent `demo: true` (demo paths never reach OpenAI). */
 export async function consumeQuotaUnlessDemo(ctx: AuthContext, body: unknown): Promise<void> {
-  if (body && typeof body === "object" && (body as Record<string, unknown>).demo === true) return;
+  if (body && typeof body === "object" && (body as Record<string, unknown>)['demo'] === true) return;
   await consumeQuota(ctx);
 }
 

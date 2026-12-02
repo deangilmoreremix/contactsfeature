@@ -7,16 +7,11 @@ import {
   Target,
   Plus,
   Trash2,
-  Clock,
   Mail,
   ArrowRight,
   Settings,
   Play,
-  Pause,
-  CheckCircle,
-  AlertCircle,
-  Zap
-} from 'lucide-react';
+  Pause} from 'lucide-react';
 
 interface EmailSequenceStep {
   id: string;

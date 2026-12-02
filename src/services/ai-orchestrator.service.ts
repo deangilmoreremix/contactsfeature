@@ -7,9 +7,7 @@ import { aiRespond } from './aiResponsesClient';
 import { isDemoContact, demoOrchestratorResult } from '../demo/demoFixtures';
 import { logger } from './logger.service';
 import { cacheService } from './cache.service';
-import { rateLimiter } from './rate-limiter.service';
 import { httpClient } from './http-client.service';
-import { Contact } from '../types/contact';
 import { getAccessToken } from '../utils/authedFetch';
 
 export interface AIRequest {

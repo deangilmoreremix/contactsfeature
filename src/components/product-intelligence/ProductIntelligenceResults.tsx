@@ -10,16 +10,13 @@ import {
   AlertTriangle,
   Lightbulb,
   Download,
-  Share,
   Zap,
   BarChart3,
   Globe,
   FileText,
   Mail,
   Phone,
-  MessageSquare,
-  Calendar
-} from 'lucide-react';
+  MessageSquare} from 'lucide-react';
 import { AnalysisResults, GeneratedContent } from '../../types/productIntelligence';
 import { ModernButton } from '../ui/ModernButton';
 import { GlassCard } from '../ui/GlassCard';

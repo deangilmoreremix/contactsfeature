@@ -1,22 +1,16 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { GlassCard } from '../ui/GlassCard';
-import { ModernButton } from '../ui/ModernButton';
-import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { CitationBadge } from '../ui/CitationBadge';
+import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { Contact } from '../../types';
 import { webSearchService } from '../../services/webSearchService';
 import { aiJson } from '../../services/aiResponsesClient';
 import { isDemoContact, demoPredictedJourneyEvents, demoDelay } from '../../demo/demoFixtures';
 import { useDocumentSummarization } from '../../hooks/useDocumentSummarization';
-import { fileStorageService, FileUploadResult, FileMetadata } from '../../services/fileStorage.service';
+import { fileStorageService, FileMetadata } from '../../services/fileStorage.service';
 import { journeyService, JourneyEvent as DbJourneyEvent, CreateJourneyEventInput } from '../../services/journeyService';
 import {
   Mail,
-  Phone,
-  MessageSquare,
-  Video,
-  Calendar,
   Clock,
   CheckCircle,
   AlertCircle,
