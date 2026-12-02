@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Contact } from '../../../types/contact';
 import { viewPreferencesService } from '../../../services/viewPreferences.service';
 import { GlassCard } from '../../ui/GlassCard';
+import { ModernButton } from '../../ui/ModernButton';
 import {
   ArrowUpDown,
   ArrowUp,

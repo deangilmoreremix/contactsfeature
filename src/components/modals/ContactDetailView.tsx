@@ -96,6 +96,9 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
             setLastEnrichment={setLastEnrichment}
             isEnriching={isEnriching}
             setIsEnriching={setIsEnriching}
+            onOpenEmail={() => setShowEmailComposer(true)}
+            onOpenCall={() => setShowCallHandler(true)}
+            onOpenSMS={() => setShowSMSComposer(true)}
           />
 
           {/* Main Content Area */}

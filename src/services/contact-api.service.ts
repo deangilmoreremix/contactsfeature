@@ -384,7 +384,12 @@ class ContactAPIService {
       throw new Error('No updates provided');
     }
 
-    const sanitized = validationService.sanitizeContact(updates);
+    // sanitizeContact fills every missing field with '' / undefined, which would blank
+    // untouched fields on a partial update (e.g. a Kanban stage change): keep only the keys being updated.
+    const sanitizedAll = validationService.sanitizeContact(updates);
+    const sanitized = Object.fromEntries(
+      Object.keys(updates).map((key) => [key, sanitizedAll[key]])
+    );
 
     // Check if using fallback mode
     const usingFallback = this.shouldUseFallback();
