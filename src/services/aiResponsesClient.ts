@@ -5,6 +5,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { apiKeyErrorFields } from '../utils/authedFetch';
 import type { ModelTier, SmartCRMTask } from '../config/ai';
 
 export interface AIFunctionTool {
@@ -49,7 +50,7 @@ export interface AIResponseResult<T = unknown> {
 }
 
 export class AIRequestError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public code?: string, public provider?: string) {
     super(message);
     this.name = 'AIRequestError';
   }
@@ -97,7 +98,8 @@ export async function aiRespond<T = unknown>(options: AIResponseOptions): Promis
     );
   }
   if (!res.ok) {
-    throw new AIRequestError(data.error || `AI request failed (${res.status})`, res.status);
+    const f = apiKeyErrorFields(res.status, data);
+    throw new AIRequestError(data.error || `AI request failed (${res.status})`, res.status, f.code, f.provider);
   }
   return data as AIResponseResult<T>;
 }

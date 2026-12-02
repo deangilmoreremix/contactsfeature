@@ -6,11 +6,27 @@
 import { supabase } from '../lib/supabase';
 import { isDemoContact as sharedIsDemoContact } from '../demo/demoFixtures';
 
+export type ApiKeyErrorCode = 'NO_API_KEY' | 'INVALID_API_KEY' | 'PROVIDER_QUOTA';
+
 export class ApiCallError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public code?: string, public provider?: string) {
     super(message);
     this.name = 'ApiCallError';
   }
+}
+
+const API_KEY_CODES: readonly string[] = ['NO_API_KEY', 'INVALID_API_KEY', 'PROVIDER_QUOTA'];
+
+/** True when an error (ApiCallError / AIRequestError / anything with a `code`) means the user's own provider key is missing, invalid or out of quota. */
+export function isApiKeyError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' && API_KEY_CODES.includes(code);
+}
+
+/** Extracts {code, provider} from a 402 body, if it is one of the BYOK codes. */
+export function apiKeyErrorFields(status: number, body: any): { code?: string; provider?: string } {
+  if (status !== 402 || !body || typeof body !== 'object') return {};
+  return API_KEY_CODES.includes(body.code) ? { code: body.code, provider: body.provider } : {};
 }
 
 export async function getAccessToken(): Promise<string> {
@@ -66,7 +82,8 @@ export async function parseApiResponse<T>(res: Response): Promise<T> {
       ? 'This AI service is not available. Run the app with `netlify dev` so serverless functions are served.'
       : `Request failed (${res.status})`;
     if (res.status === 401) msg = 'Your session has expired. Please sign in again.';
-    throw new ApiCallError(typeof msg === 'string' ? msg : JSON.stringify(msg), res.status);
+    const f = apiKeyErrorFields(res.status, data);
+    throw new ApiCallError(typeof msg === 'string' ? msg : JSON.stringify(msg), res.status, f.code, f.provider);
   }
   if (data === null) {
     throw new ApiCallError(
@@ -121,6 +138,9 @@ export async function invokeEdge<T = any>(name: string, body: Record<string, unk
     if (ctx && typeof ctx.json === 'function') {
       const parsed = await ctx.json().catch(() => null);
       msg = parsed?.error || parsed?.message || msg;
+      const status = (ctx as any)?.status ?? 500;
+      const f = apiKeyErrorFields(status, parsed);
+      throw new ApiCallError(msg || `${name} failed`, status, f.code, f.provider);
     }
     throw new ApiCallError(msg || `${name} failed`, (ctx as any)?.status ?? 500);
   }
