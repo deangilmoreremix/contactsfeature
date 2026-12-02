@@ -1,3 +1,4 @@
+import { requireCurrentUserId } from '../utils/authedFetch';
 import React, { useState } from "react";
 import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
@@ -250,14 +251,13 @@ export const VoiceAgentPanel: React.FC = () => {
           agentName="Voice Agent"
           currentConfig={userPreferences || {}}
           onSave={async (config) => {
-            // In a real app, you'd get the userId from auth context
-            const userId = 'demo-user';
+            const userId = await requireCurrentUserId();
             await SDRPreferencesService.saveUserPreferences(userId, config);
             setUserPreferences(config);
           }}
           onClose={() => setShowSettings(false)}
           onReset={async () => {
-            const userId = 'demo-user';
+            const userId = await requireCurrentUserId();
             const defaultConfig = SDRPreferencesService.getDefaultPreferences(userId, 'voice-agent');
             setUserPreferences(defaultConfig);
           }}

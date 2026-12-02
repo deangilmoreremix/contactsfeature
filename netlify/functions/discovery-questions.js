@@ -42,9 +42,6 @@ exports.handler = withAuthQuota(async (event, user) => {
       case 'openai':
         result = await generateWithOpenAI(contact, meetingContext, questionType);
         break;
-      case 'gemini':
-        result = await generateWithGemini(contact, meetingContext, questionType);
-        break;
       default:
         result = await generateWithOpenAI(contact, meetingContext, questionType);
     }
@@ -57,7 +54,7 @@ exports.handler = withAuthQuota(async (event, user) => {
         question_type: questionType,
         questions: result.questions,
         meeting_context: meetingContext,
-        ai_provider: aiProvider,
+        ai_provider: 'openai',
         created_at: new Date().toISOString()
       });
 
@@ -71,7 +68,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       body: JSON.stringify({
         success: true,
         data: result,
-        provider: aiProvider,
+        provider: 'openai',
         timestamp: new Date().toISOString()
       })
     };
@@ -151,72 +148,6 @@ Return as JSON with "questions" array containing objects with category, question
     };
   } catch (error) {
     console.error('OpenAI discovery questions generation failed:', error);
-    throw error;
-  }
-}
-
-async function generateWithGemini(contact, meetingContext, questionType) {
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Gemini API key not configured');
-    }
-
-    const prompt = `Generate ${questionType} discovery questions for this contact:
-
-Contact: ${contact.name} at ${contact.company}
-Meeting Context: ${JSON.stringify(meetingContext)}
-
-Return JSON with questions array organized by category with question, rationale, and priority.`;
-
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: prompt
-          }]
-        }],
-        generationConfig: {
-          temperature: 0.3,
-          topK: 32,
-          topP: 0.8,
-          maxOutputTokens: 1000
-        }
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gemini API error: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    const responseContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!responseContent) {
-      throw new Error('Invalid response from Gemini');
-    }
-
-    // Extract JSON from the response text
-    const jsonMatch = responseContent.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error('No JSON found in response');
-    }
-
-    const questionsData = JSON.parse(jsonMatch[0]);
-
-    return {
-      questions: questionsData.questions || [],
-      questionType,
-      meetingContext,
-      generated: new Date().toISOString()
-    };
-  } catch (error) {
-    console.error('Gemini discovery questions generation failed:', error);
     throw error;
   }
 }

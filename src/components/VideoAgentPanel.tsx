@@ -1,3 +1,4 @@
+import { requireCurrentUserId } from '../utils/authedFetch';
 import React, { useState } from "react";
 import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
@@ -318,13 +319,13 @@ export const VideoAgentPanel: React.FC = () => {
           agentName="Video Agent"
           currentConfig={userPreferences || {}}
           onSave={async (config) => {
-            const userId = 'demo-user';
+            const userId = await requireCurrentUserId();
             await SDRPreferencesService.saveUserPreferences(userId, config);
             setUserPreferences(config);
           }}
           onClose={() => setShowSettings(false)}
           onReset={async () => {
-            const userId = 'demo-user';
+            const userId = await requireCurrentUserId();
             const defaultConfig = SDRPreferencesService.getDefaultPreferences(userId, 'video-agent');
             setUserPreferences(defaultConfig);
           }}

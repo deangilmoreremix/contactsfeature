@@ -8,6 +8,7 @@ const log = createLogger('process-email-queue');
 
 const BATCH_SIZE = 10;
 const MAX_RETRIES = 3;
+const STUCK_SENDING_MINUTES = 15;
 
 function stripLineBreaks(value) {
   return String(value || '').replace(/[\r\n]+/g, ' ').trim();
@@ -106,6 +107,29 @@ exports.handler = withAuth(async (event, user) => {
     }
 
     const now = new Date().toISOString();
+
+    // Reclaim emails left in 'sending' by a crashed run (the claim is atomic, so a row only gets
+    // here if its worker died). Only the caller's own mail. Give up after MAX_RETRIES attempts.
+    try {
+      const cutoff = new Date(Date.now() - STUCK_SENDING_MINUTES * 60 * 1000).toISOString();
+      const { data: stuck } = await supabase
+        .from('emails')
+        .select('id, send_attempts, contacts!emails_contact_id_fkey!inner(user_id)')
+        .eq('contacts.user_id', user.id)
+        .eq('status', 'sending')
+        .lt('updated_at', cutoff)
+        .limit(50);
+      for (const row of stuck || []) {
+        const exhausted = (row.send_attempts || 0) >= MAX_RETRIES;
+        await supabase.from('emails').update({
+          status: exhausted ? 'failed' : 'queued',
+          error_message: exhausted ? 'Send interrupted and retries exhausted' : 'Send interrupted; re-queued',
+          updated_at: new Date().toISOString(),
+        }).eq('id', row.id).eq('status', 'sending');
+      }
+    } catch (reclaimError) {
+      log.warn('Could not reclaim stuck emails', { error: reclaimError.message });
+    }
 
     // Only the caller's own emails (ownership via the contact), never other users' queues.
     const { data: queuedEmails, error: queueError } = await supabase

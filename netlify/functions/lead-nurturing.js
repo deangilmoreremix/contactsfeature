@@ -43,9 +43,6 @@ exports.handler = withAuthQuota(async (event, user) => {
       case 'openai':
         result = await generateWithOpenAI(contact, nurtureStrategy, timeframe, businessGoals);
         break;
-      case 'gemini':
-        result = await generateWithGemini(contact, nurtureStrategy, timeframe, businessGoals);
-        break;
       default:
         result = await generateWithOpenAI(contact, nurtureStrategy, timeframe, businessGoals);
     }
@@ -60,7 +57,7 @@ exports.handler = withAuthQuota(async (event, user) => {
         content_calendar: result.contentCalendar,
         engagement_triggers: result.engagementTriggers,
         success_metrics: result.successMetrics,
-        ai_provider: aiProvider,
+        ai_provider: 'openai',
         created_at: new Date().toISOString()
       });
 
@@ -74,7 +71,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       body: JSON.stringify({
         success: true,
         data: result,
-        provider: aiProvider,
+        provider: 'openai',
         timestamp: new Date().toISOString()
       })
     };
@@ -159,76 +156,6 @@ Generate nurturing strategy with:
     };
   } catch (error) {
     console.error('OpenAI lead nurturing generation failed:', error);
-    throw error;
-  }
-}
-
-async function generateWithGemini(contact, nurtureStrategy, timeframe, businessGoals) {
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Gemini API key not configured');
-    }
-
-    const prompt = `Create a ${nurtureStrategy} lead nurturing strategy for this contact:
-
-Contact: ${contact.name} at ${contact.company}
-Business Goals: ${businessGoals.join(', ')}
-
-Return JSON with nurtureSequence, contentCalendar, engagementTriggers, successMetrics, and personalizationStrategy.`;
-
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: prompt
-          }]
-        }],
-        generationConfig: {
-          temperature: 0.3,
-          topK: 32,
-          topP: 0.8,
-          maxOutputTokens: 1000
-        }
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gemini API error: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    const responseContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!responseContent) {
-      throw new Error('Invalid response from Gemini');
-    }
-
-    // Extract JSON from the response text
-    const jsonMatch = responseContent.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error('No JSON found in response');
-    }
-
-    const nurturingData = JSON.parse(jsonMatch[0]);
-
-    return {
-      nurtureSequence: nurturingData.nurtureSequence || [],
-      contentCalendar: nurturingData.contentCalendar || [],
-      engagementTriggers: nurturingData.engagementTriggers || [],
-      successMetrics: nurturingData.successMetrics || [],
-      personalizationStrategy: nurturingData.personalizationStrategy || '',
-      nurtureStrategy,
-      timeframe,
-      generated: new Date().toISOString()
-    };
-  } catch (error) {
-    console.error('Gemini lead nurturing generation failed:', error);
     throw error;
   }
 }

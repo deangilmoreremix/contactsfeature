@@ -21,6 +21,14 @@ export async function getAccessToken(): Promise<string> {
   return session.access_token;
 }
 
+/** The signed-in user's id. Throws when nobody is signed in (never falls back to a fake id). */
+export async function requireCurrentUserId(): Promise<string> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const id = session?.user?.id;
+  if (!id) throw new ApiCallError('Please sign in to continue.', 401);
+  return id;
+}
+
 export async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
   const token = await getAccessToken();
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...extra };

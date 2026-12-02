@@ -1,3 +1,4 @@
+import { requireCurrentUserId } from '../utils/authedFetch';
 import React, { useState, useEffect } from 'react';
 import { agentFramework, type AgentExecutionRequest } from '../services/agentFramework';
 import { agentService } from '../services/agentService';
@@ -81,7 +82,7 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
         agentId: selectedAgent.id,
         ...(contactId && { contactId }),
         ...(dealId && { dealId }),
-        userId: 'current-user', // This should come from auth context
+        userId: await requireCurrentUserId(),
         ...(customInstructions && { instructions: customInstructions })
       };
 

@@ -28,3 +28,11 @@ dist-ssr
 .netlify
 30-second-walkthrough-demos.zip
 public_dist/
+
+# Generated build output: Netlify builds these from source. Do not commit them: a stale
+# committed copy was published to production and hid the dark-mode fixes.
+public_dist
+dist_publish
+test-results
+playwright-report
+.netlify

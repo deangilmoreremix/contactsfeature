@@ -45,9 +45,6 @@ exports.handler = withAuthQuota(async (event, user) => {
       case 'openai':
         result = await forecastWithOpenAI(contact, interactionHistory, timeframe, predictionType, businessContext);
         break;
-      case 'gemini':
-        result = await forecastWithGemini(contact, interactionHistory, timeframe, predictionType, businessContext);
-        break;
       default:
         result = await forecastWithOpenAI(contact, interactionHistory, timeframe, predictionType, businessContext);
     }
@@ -63,7 +60,7 @@ exports.handler = withAuthQuota(async (event, user) => {
         expected_value: result.expectedValue,
         optimal_actions: result.optimalActions,
         risk_factors: result.riskFactors,
-        ai_provider: aiProvider,
+        ai_provider: 'openai',
         created_at: new Date().toISOString()
       });
 
@@ -77,7 +74,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       body: JSON.stringify({
         success: true,
         data: result,
-        provider: aiProvider,
+        provider: 'openai',
         timestamp: new Date().toISOString()
       })
     };
@@ -158,80 +155,6 @@ Generate comprehensive forecast with:
     };
   } catch (error) {
     console.error('OpenAI sales forecasting failed:', error);
-    throw error;
-  }
-}
-
-async function forecastWithGemini(contact, interactionHistory, timeframe, predictionType, businessContext) {
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Gemini API key not configured');
-    }
-
-    const prompt = `Generate sales forecast for this contact:
-
-Contact: ${contact.name} at ${contact.company}
-Interactions: ${JSON.stringify(interactionHistory)}
-Timeframe: ${timeframe}
-Prediction Type: ${predictionType}
-
-Return JSON with conversionProbability, expectedValue, timeline, optimalActions, riskFactors, confidence, and recommendations.`;
-
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: prompt
-          }]
-        }],
-        generationConfig: {
-          temperature: 0.2,
-          topK: 32,
-          topP: 0.8,
-          maxOutputTokens: 1000
-        }
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gemini API error: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    const responseContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!responseContent) {
-      throw new Error('Invalid response from Gemini');
-    }
-
-    // Extract JSON from the response text
-    const jsonMatch = responseContent.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error('No JSON found in response');
-    }
-
-    const forecast = JSON.parse(jsonMatch[0]);
-
-    return {
-      conversionProbability: forecast.conversionProbability || 0,
-      expectedValue: forecast.expectedValue || { amount: 0, currency: 'USD', confidence: 50 },
-      timeline: forecast.timeline || { estimatedClose: '', milestones: [] },
-      optimalActions: forecast.optimalActions || [],
-      riskFactors: forecast.riskFactors || [],
-      confidence: forecast.confidence || 75,
-      recommendations: forecast.recommendations || [],
-      predictionType,
-      timeframe,
-      forecasted: new Date().toISOString()
-    };
-  } catch (error) {
-    console.error('Gemini sales forecasting failed:', error);
     throw error;
   }
 }
