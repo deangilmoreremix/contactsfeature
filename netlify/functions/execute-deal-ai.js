@@ -10,7 +10,7 @@ const MAX_RECORD_CHARS = 30000;
 // Same visible budget as supabase/functions/execute-deal-ai (2000) plus reasoning headroom.
 const MAX_OUTPUT_TOKENS = 10000;
 
-// Keep wording identical to supabase/functions/execute-deal-ai/index.ts so both backends behave the same.
+// Same base wording as supabase/functions/execute-deal-ai/index.ts (this adds the untrusted-data sentence).
 const INSTRUCTIONS =
   'You are an expert AI sales assistant executing a named deal task for a CRM user. ' +
   'Complete the task using only the supplied deal, contact and option data. ' +

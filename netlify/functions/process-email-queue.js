@@ -73,25 +73,30 @@ async function sendEmailViaProvider(email) {
     return { provider: 'sendgrid', messageId };
   }
 
-  await supabase.from('emails').update({
-    status: 'sent',
-    sent_at: new Date().toISOString(),
-    message_id: `local-${Date.now()}`,
-    updated_at: new Date().toISOString(),
-  }).eq('id', email.id);
-
-  return { provider: 'local', messageId: `local-${email.id}` };
+  // Never mark an email as sent when nothing actually sent it.
+  throw new Error('No email provider configured (set RESEND_API_KEY or SENDGRID_API_KEY)');
 }
 
 exports.handler = withAuth(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   try {
+    if (!process.env.RESEND_API_KEY && !process.env.SENDGRID_API_KEY) {
+      // Leave emails queued rather than burning retries or faking delivery.
+      return {
+        statusCode: 503,
+        headers: CORS_HEADERS,
+        body: JSON.stringify({ error: 'No email provider configured. Set RESEND_API_KEY or SENDGRID_API_KEY. Queued emails were not sent.', processed: 0 }),
+      };
+    }
+
     const now = new Date().toISOString();
 
+    // Only the caller's own emails (ownership via the contact), never other users' queues.
     const { data: queuedEmails, error: queueError } = await supabase
       .from('emails')
-      .select('*, contacts!emails_contact_id_fkey(firstname, name, email, company)')
+      .select('*, contacts!emails_contact_id_fkey!inner(firstname, name, email, company, user_id)')
+      .eq('contacts.user_id', user.id)
       .eq('status', 'queued')
       .or(`scheduled_for.is.null,scheduled_for.lte.${now}`)
       .lt('send_attempts', MAX_RETRIES)

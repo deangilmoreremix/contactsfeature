@@ -238,7 +238,7 @@ export const ObjectionHandlerSDRAgent: React.FC<ObjectionHandlerSDRAgentProps> =
           </div>
 
           <div style={{ marginBottom: 8 }}>
-            <strong>Status:</strong> {result.sent ? "✅ Response Sent" : "❌ Failed"}
+            <strong>Status:</strong> {result.sent ? "✅ Response Sent" : "✍️ Draft generated (not sent)"}
           </div>
 
           <div>

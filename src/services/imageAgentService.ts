@@ -46,6 +46,7 @@ export interface AgentImageContext {
 }
 
 class ImageAgentService {
+  // Historical name: the function generates images with the OpenAI Responses image_generation tool, not Gemini.
   private readonly GEMINI_FUNCTION_URL = '/.netlify/functions/gemini-image-generator';
 
   /**

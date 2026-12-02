@@ -101,7 +101,8 @@ Return JSON with "subject" and "body" fields.`;
         contactId,
         subject: parsed.subject,
         body: parsed.body,
-        sent: true,
+        sent: false, // generated only; nothing is sent from here
+        generated: true,
         daysSinceLastContact,
         gtmPromptUsed: !!gtmPrompt,
       }),

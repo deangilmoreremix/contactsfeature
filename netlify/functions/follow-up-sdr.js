@@ -250,7 +250,8 @@ Return ONLY valid JSON with "subject" and "body" fields. Example: {"subject": "R
         contactId,
         subject: parsed.subject,
         body: parsed.body,
-        sent: true,
+        sent: false, // generated only; nothing is sent from here
+        generated: true,
         followUpNumber: followUpNum,
         gtmPromptUsed: !!gtmPrompt,
         model: sdrModel,

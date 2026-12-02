@@ -111,15 +111,20 @@ function getPersonaContext(personaId) {
  * Parse JSON from AI response safely
  */
 function parseJsonResponse(content, fallback = {}) {
+  // Callers may opt in to a fallback only when it is legitimate: `null` (caller handles absence) or
+  // a text-only object like { content } (free text is acceptable). Any other fallback would be
+  // placeholder content presented as AI output, so unparseable output is an error instead.
+  const textOnlyFallback = fallback && typeof fallback === 'object' && Object.keys(fallback).length === 1 && 'content' in fallback;
+  const allowFallback = fallback === null || textOnlyFallback;
   try {
+    if (typeof content !== 'string' || !content.trim()) throw new Error('empty');
     const jsonMatch = content.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      return JSON.parse(jsonMatch[0]);
-    }
-    // Try direct parse
-    return JSON.parse(content);
+    return JSON.parse(jsonMatch ? jsonMatch[0] : content);
   } catch {
-    return fallback;
+    if (allowFallback) return fallback;
+    const err = new Error('The AI response could not be parsed as JSON. Please try again.');
+    err.statusCode = 502;
+    throw err;
   }
 }
 

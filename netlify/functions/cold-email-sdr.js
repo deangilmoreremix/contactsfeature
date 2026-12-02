@@ -197,7 +197,8 @@ Return ONLY valid JSON with "subject" and "body" fields. Example: {"subject": "Q
         contactId,
         subject: parsed.subject,
         body: parsed.body,
-        sent: true,
+        sent: false, // generated only; nothing is sent from here
+        generated: true,
         gtmPromptUsed: !!gtmPrompt,
         model: sdrModel,
       }),

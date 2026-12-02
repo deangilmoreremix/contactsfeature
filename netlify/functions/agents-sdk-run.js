@@ -299,17 +299,20 @@ const AGENT_KEYS = [...Object.keys(SDR_SPECIALISTS), 'ae'];
 /* ------------------------------------------------------------------ SDK loading */
 
 let sdkPromise = null;
+
+/** Composes the SDK namespace and points it at the server key / Responses API with trace export disabled. */
+function buildSdk(agents, zodMod) {
+  const sdk = { ...agents, zod: zodMod || agents.zod };
+  if (typeof agents.setDefaultOpenAIKey === 'function') agents.setDefaultOpenAIKey(process.env.OPENAI_API_KEY);
+  if (typeof agents.setOpenAIAPI === 'function') agents.setOpenAIAPI('responses');
+  if (typeof agents.setTracingDisabled === 'function') agents.setTracingDisabled(true);
+  return sdk;
+}
+
 async function loadSdk() {
   if (!sdkPromise) {
-    sdkPromise = (async () => {
-      const agents = await import('@openai/agents');
-      const zodMod = await import('zod');
-      const sdk = { ...agents, zod: zodMod };
-      if (typeof agents.setDefaultOpenAIKey === 'function') agents.setDefaultOpenAIKey(process.env.OPENAI_API_KEY);
-      if (typeof agents.setOpenAIAPI === 'function') agents.setOpenAIAPI('responses');
-      if (typeof agents.setTracingDisabled === 'function') agents.setTracingDisabled(true);
-      return sdk;
-    })().catch((err) => { sdkPromise = null; throw err; });
+    sdkPromise = (async () => buildSdk(await import('@openai/agents'), await import('zod')))()
+      .catch((err) => { sdkPromise = null; throw err; });
   }
   return sdkPromise;
 }
@@ -430,5 +433,5 @@ exports.__test = {
   proposeMeetingTimes,
   clampMaxTurns,
   SDR_SPECIALISTS,
-  setSdk(sdk) { sdkPromise = sdk ? Promise.resolve(sdk) : null; },
+  setSdk(agents, zodMod) { sdkPromise = agents ? Promise.resolve(buildSdk(agents, zodMod)) : null; },
 };

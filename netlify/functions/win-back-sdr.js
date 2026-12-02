@@ -231,7 +231,8 @@ Email requirements:
         contactId,
         subject: parsed.subject,
         body: parsed.body,
-        sent: true,
+        sent: false, // generated only; nothing is sent from here
+        generated: true,
         churnReason: parsed.churnReason || 'Unable to determine specific churn reason',
         winBackOffer: parsed.winBackOffer || 'Special returning customer offer',
         gtmPromptUsed: !!gtmPrompt,

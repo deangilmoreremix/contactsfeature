@@ -98,7 +98,8 @@ Return JSON with:
         contactId,
         objection,
         response: parsed.response,
-        sent: true,
+        sent: false, // generated only; nothing is sent from here
+        generated: true,
         confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.8,
         gtmPromptUsed: !!gtmPrompt,
       }),
