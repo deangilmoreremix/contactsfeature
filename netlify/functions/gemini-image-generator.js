@@ -14,7 +14,7 @@ const { isDemoRequest } = require('./_demo');
  * fake images to the UI. Per the project rule that all AI goes through the OpenAI Responses API, images are generated
  * with the Responses `image_generation` tool, stored in the `generated-images` bucket and recorded in `generated_images`.
  *
- * POST {prompt, variants?: 1-4, aspect_ratio?, contact_id?, deal_id?, agent_id?, feature?, format?, demo?}
+ * POST {prompt, variants?: 1-4, seeds?: up to 3 image data URLs, aspect_ratio?, contact_id?, deal_id?, agent_id?, feature?, format?, demo?}
  *   -> {success, images:[{id, filename, url, thumbnail_url, metadata}], metadata:{total_generated, model}}
  */
 const BUCKET = 'generated-images';
@@ -45,10 +45,29 @@ function ok(payload) {
   return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(payload) };
 }
 
-async function generateOne(prompt, size) {
+const MAX_SEEDS = 3;
+const MAX_SEED_CHARS = 2_000_000; // ~1.5 MB of image per reference
+
+/** Validate optional reference images: image data URLs only, bounded count and size. */
+function parseSeeds(seeds) {
+  if (seeds === undefined || seeds === null) return [];
+  if (!Array.isArray(seeds)) throw Object.assign(new Error('seeds must be an array of image data URLs'), { statusCode: 400 });
+  if (seeds.length > MAX_SEEDS) throw Object.assign(new Error(`At most ${MAX_SEEDS} reference images are allowed`), { statusCode: 400 });
+  for (const seed of seeds) {
+    if (typeof seed !== 'string' || !/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(seed) || seed.length > MAX_SEED_CHARS) {
+      throw Object.assign(new Error('Each reference image must be a PNG, JPEG or WebP data URL under about 1.5 MB'), { statusCode: 400 });
+    }
+  }
+  return seeds;
+}
+
+async function generateOne(prompt, size, seeds = []) {
+  const input = seeds.length
+    ? [{ role: 'user', content: [{ type: 'input_text', text: prompt }, ...seeds.map((url) => ({ type: 'input_image', image_url: url }))] }]
+    : prompt;
   const response = await createRawResponse({
     tier: 'fast',
-    input: prompt,
+    input,
     tools: [{ type: 'image_generation', size, output_format: 'png' }],
     toolChoice: { type: 'image_generation' },
   });
@@ -67,6 +86,8 @@ exports.handler = withAuthQuota(async (event, user) => {
   const requested = body.variants === undefined ? 1 : Number(body.variants);
   if (!Number.isInteger(requested) || requested < 1 || requested > HARD_MAX_VARIANTS) return errorResponse(400, `variants must be between 1 and ${HARD_MAX_VARIANTS}`);
   const variants = Math.min(requested, maxVariants());
+  let seeds;
+  try { seeds = parseSeeds(body.seeds); } catch (e) { return errorResponse(e.statusCode || 400, e.message); }
   const aspect = body.aspect_ratio || '1:1';
   const size = SIZES[aspect];
   if (!size) return errorResponse(400, `aspect_ratio must be one of ${Object.keys(SIZES).join(', ')}`);
@@ -94,7 +115,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       if (!data) return errorResponse(404, 'Deal not found');
     }
 
-    const generated = await Promise.all(Array.from({ length: variants }, () => generateOne(body.prompt.trim(), size)));
+    const generated = await Promise.all(Array.from({ length: variants }, () => generateOne(body.prompt.trim(), size, seeds)));
 
     const images = [];
     const stamp = Date.now();

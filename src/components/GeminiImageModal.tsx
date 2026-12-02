@@ -19,6 +19,7 @@ import {
   type HistoryEntry,
 } from "../lib/history";
 import { imageStorageService, type SavedImage } from "../services/imageStorage.service";
+import { callNetlify } from "../utils/authedFetch";
 import { SavedImagesGallery } from "./SavedImagesGallery";
 import {
   X,
@@ -135,26 +136,6 @@ export default function GeminiImageModal({ open, onClose, contactData }: Props) 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamingControllerRef = useRef<AbortController | null>(null);
 
-  // Cached AI client for image generation - lazily initialized
-let aiClient: any = null;
-const getAIClient = async () => {
-  if (aiClient) return aiClient;
-  try {
-    const key = import.meta.env['VITE_GEMINI_API_KEY'];
-    if (!key) {
-      console.warn('VITE_GEMINI_API_KEY not configured - image generation disabled');
-      return null;
-    }
-    const { GoogleGenerativeAI } = await import("@google/generative-ai");
-    aiClient = new GoogleGenerativeAI(key);
-    return aiClient;
-  } catch (e) {
-    console.warn('Google Generative AI not available - image generation disabled', e);
-    return null;
-  }
-};
-
-const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
 
   // init / reset
   useEffect(() => {
@@ -238,15 +219,6 @@ const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
 
   // Enhanced streaming generation with collaborative features
   async function generate(runFromHistoryId?: string, onProgress?: (update: StreamingUpdate) => void) {
-    // Lazily get AI client
-    const ai = await getAIClient();
-    if (!ai) {
-      setError('Google Generative AI is not available. Please configure VITE_GEMINI_API_KEY.');
-      setLoading(false);
-      onProgress?.({ type: 'error', error: 'Google Generative AI not configured' });
-      return;
-    }
-
     setLoading(true);
     setError(null);
     setImages([]);
@@ -281,70 +253,49 @@ const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
     }
 
     try {
-      const contents: any[] = [{ text: promptText }];
-      if (seeds.length) {
-        const inlines = await Promise.all(seeds.map(dataUrlToInlineData));
-        contents.push(...inlines);
+      // Images are generated server-side (OpenAI image generation) and returned as signed URLs.
+      // The server also stores each image in the user's private library.
+      const outs: string[] = [];
+      const count = Math.max(1, Math.min(4, variants));
+      const streamId = `generation-${Date.now()}`;
+      let lastError: unknown = null;
+      if (isStreamingMode) setActiveStreams(prev => new Set([...prev, streamId]));
+
+      for (let i = 0; i < count; i++) {
+        if (streamingControllerRef.current?.signal.aborted) break;
+        const progress = ((i + 1) / count) * 100;
+        setStreamingProgress(progress);
+        onProgress?.({ type: 'progress', progress });
+
+        try {
+          const result = await callNetlify<{ images?: Array<{ url?: string }> }>('gemini-image-generator', {
+            prompt: promptText,
+            variants: 1,
+            aspect_ratio: aspect,
+            ...(seeds.length ? { seeds: seeds.slice(0, 3) } : {}),
+            feature: String(feature).replace(/[^a-z0-9_-]/gi, '-').slice(0, 60),
+            format: String(format).replace(/[^a-z0-9_-]/gi, '-').slice(0, 60),
+            agent_id: 'image-modal',
+          });
+          for (const img of result.images ?? []) {
+            if (!img.url) continue;
+            outs.push(img.url);
+            onProgress?.({ type: 'image', imageData: img.url, variantIndex: i });
+          }
+        } catch (variantError) {
+          console.warn(`Variant ${i + 1} failed:`, variantError);
+          lastError = variantError;
+        }
       }
 
-      const outs: string[] = [];
-      const model = ai.getGenerativeModel({ model: MODEL });
-
       if (isStreamingMode) {
-        // Streaming generation with progress updates
-        const streamId = `generation-${Date.now()}`;
-        setActiveStreams(prev => new Set([...prev, streamId]));
-
-        for (let i = 0; i < Math.max(1, Math.min(6, variants)); i++) {
-          if (streamingControllerRef.current?.signal.aborted) break;
-
-          const progress = ((i + 1) / variants) * 100;
-          setStreamingProgress(progress);
-          onProgress?.({ type: 'progress', progress });
-
-          try {
-            const res = await model.generateContent(contents);
-            const parts = res?.response?.candidates?.[0]?.content?.parts || [];
-
-            for (const p of parts) {
-              if (p?.inlineData?.data) {
-                const mime = p.inlineData.mimeType || "image/png";
-                const imageData = `data:${mime};base64,${p.inlineData.data}`;
-                outs.push(imageData);
-
-                // Stream individual image completion
-                onProgress?.({
-                  type: 'image',
-                  imageData,
-                  variantIndex: i
-                });
-              }
-            }
-          } catch (variantError) {
-            console.warn(`Variant ${i + 1} failed:`, variantError);
-            // Continue with other variants
-          }
-        }
-
         setActiveStreams(prev => {
           const newSet = new Set(prev);
           newSet.delete(streamId);
           return newSet;
         });
-
-      } else {
-        // Regular batch generation
-        for (let i = 0; i < Math.max(1, Math.min(6, variants)); i++) {
-          const res = await model.generateContent(contents);
-          const parts = res?.response?.candidates?.[0]?.content?.parts || [];
-          for (const p of parts) {
-            if (p?.inlineData?.data) {
-              const mime = p.inlineData.mimeType || "image/png";
-              outs.push(`data:${mime};base64,${p.inlineData.data}`);
-            }
-          }
-        }
       }
+      if (!outs.length && lastError) throw lastError;
 
       if (!outs.length) throw new Error("No image returned. Try adjusting the prompt or seeds.");
 
@@ -392,6 +343,11 @@ const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
 
   // Save image to Supabase storage
   async function saveImageToApp(imageDataUrl: string, variantIndex: number) {
+    // Images generated on the server are already saved to the user's private library.
+    if (/^https?:\/\//i.test(imageDataUrl)) {
+      alert('This image is already saved in your library.');
+      return;
+    }
     setSavingImage(imageDataUrl);
 
     try {
@@ -404,7 +360,7 @@ const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
         aspect_ratio: aspect,
         seeds_used: seeds.length,
         variants_generated: variants,
-        gemini_model: MODEL,
+        gemini_model: String(MODEL),
         tags: [`${feature}`, `${format}`, 'generated']
       };
 

@@ -336,6 +336,25 @@ describe('gemini-image-generator', () => {
     expect(db.queries.find((q) => q.op === 'insert')!.payload.user_id).toBe(USER.id);
   });
 
+  it('sends validated reference images as input_image items', async () => {
+    const db = makeDb((q) => (q.op === 'insert' ? { data: { id: 'img1', ...q.payload } } : { data: null }));
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ status: 'completed', model: 'm', output: [{ type: 'image_generation_call', result: Buffer.from('png').toString('base64') }] }) });
+    const seed = 'data:image/png;base64,iVBORw0KGgo=';
+    const out = parse(await loadFunction('gemini-image-generator.js', db).call({ prompt: 'restyle this', seeds: [seed] }));
+    expect(out.success).toBe(true);
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(sent.input[0].content[0]).toEqual({ type: 'input_text', text: 'restyle this' });
+    expect(sent.input[0].content[1]).toEqual({ type: 'input_image', image_url: seed });
+  });
+
+  it('rejects bad reference images before any OpenAI call', async () => {
+    const f = loadFunction('gemini-image-generator.js', makeDb(() => ({ data: null })));
+    for (const seeds of ['nope', ['https://evil.example/x.png'], ['data:text/html;base64,AAAA'], Array(4).fill('data:image/png;base64,AAAA')]) {
+      expect((await f.call({ prompt: 'x', seeds })).statusCode).toBe(400);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('errors honestly when the model returns no image', async () => {
     const db = makeDb(() => ({ data: null }));
     fetchMock.mockResolvedValueOnce(openAiMessage('I cannot do that'));
