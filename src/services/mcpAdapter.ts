@@ -44,7 +44,7 @@ export class MCPAdapter {
   private toolCacheExpiry: number = 5 * 60 * 1000; // 5 minutes
 
   private constructor() {
-    this.rubeServerUrl = (import.meta.env as any).VITE_RUBE_MCP_SERVER_URL || 'http://localhost:3001';
+    this.rubeServerUrl = import.meta.env['VITE_RUBE_MCP_SERVER_URL'] || 'http://localhost:3001';
   }
 
   static getInstance(): MCPAdapter {

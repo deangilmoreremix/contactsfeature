@@ -8,6 +8,23 @@ console.log("=== BUILD END ===\n");
 
 export default defineConfig({
   base: '/',
+  // SECURITY: Vite inlines every env var matching envPrefix into the PUBLIC bundle (with this
+  // toolchain, any import.meta.env access embeds the whole set). Only list public configuration
+  // here. Never add API keys/secrets (OpenAI, Gemini, ElevenLabs, Unipile, service-role...):
+  // those belong in server-side env vars and are used only by Netlify/Supabase functions.
+  envPrefix: [
+    'VITE_SUPABASE_URL',
+    'VITE_SUPABASE_ANON_KEY', // public anon key (protected by RLS)
+    'VITE_ENV',
+    'VITE_USE_REAL_AI',
+    'VITE_MOCK_DATA',
+    'VITE_LOG_LEVEL',
+    'VITE_LOGGING_ENDPOINT',
+    'VITE_AUTH_API_URL',
+    'VITE_AI_',
+    'VITE_RUBE_MCP_SERVER_URL',
+    'VITE_UNIPILE_BASE_URL',
+  ],
   plugins: [react()],
   optimizeDeps: {
     include: ["react", "react-dom", "@supabase/supabase-js"],
