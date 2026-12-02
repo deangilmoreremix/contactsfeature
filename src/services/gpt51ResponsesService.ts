@@ -1,10 +1,10 @@
 /**
-import { getModelForTask, SMARTCRM_DEFAULT_MODEL } from '../config/ai';
  * GPT-5.1 Responses API Service
  * Advanced AI service using OpenAI's latest Responses API with GPT-5.1
  * Supports reasoning controls, verbosity, custom tools, and new tool types
  */
 
+import { getModelForTask, SMARTCRM_DEFAULT_MODEL } from '../config/ai';
 import { logger } from './logger.service';
 import { aiCache } from '../utils/cache';
 
