@@ -9,8 +9,10 @@ import { APIConfigurationPanel } from '../ui/APIConfigurationPanel';
 import { ContactSidebar } from '../contacts/ContactSidebar';
 import { ContactHeader } from '../contacts/ContactHeader';
 import { Contact } from '../../types/contact';
+import { contactService } from '../../services/contactService';
 import { ContactEnrichmentData } from '../../services/aiEnrichmentService';
 import { useContactTabs } from '../../hooks/useContactTabs';
+import { useContactEditing } from '../../hooks/useContactEditing';
 
 // Lazy load tab components for better performance
 const ContactOverviewTab = lazy(() => import('../contacts/ContactOverviewTab').then(module => ({ default: module.ContactOverviewTab })));
@@ -38,11 +40,14 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
   onClose,
   onUpdate
 }) => {
-  // Provide a default onUpdate function to handle cases where it's not provided
-  const handleUpdate: (id: string, updates: Partial<Contact>) => Promise<Contact> = onUpdate || ((id: string, updates: Partial<Contact>) => Promise.resolve(contact));
+  // Saving requires a real update handler; without one, saves fail loudly instead of silently succeeding.
+  const handleUpdate: (id: string, updates: Partial<Contact>) => Promise<Contact> =
+    onUpdate ||
+    (() => Promise.reject(new Error('No update handler provided to ContactDetailView')));
   // State management
   const { activeTab, changeTab } = useContactTabs('overview');
   const researchStatus = useResearchStatus();
+  const editing = useContactEditing({ contact, onUpdate: handleUpdate });
 
   // Modal states
   const [showEmailComposer, setShowEmailComposer] = useState(false);
@@ -56,14 +61,20 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
   const [isEnriching, setIsEnriching] = useState(false);
 
   // Communication handlers
+  const logActivity = async (type: string, description: string, metadata: Record<string, unknown>) => {
+    try {
+      await contactService.addContactActivity(contact.id, type, description, metadata);
+    } catch (error) {
+      console.warn('Could not log contact activity:', error);
+    }
+  };
+
   const handleEmailSent = async (emailData: any) => {
-    console.log('Email sent:', emailData);
-    // Could add activity logging here
+    await logActivity('email_sent', `Email sent: ${emailData?.subject ?? ''}`.trim(), { emailId: emailData?.id });
   };
 
   const handleCallComplete = async (callData: any) => {
-    console.log('Call completed:', callData);
-    // Could add activity logging here
+    await logActivity('call_completed', 'Call completed', { outcome: callData?.outcome, duration: callData?.duration });
   };
 
   if (!isOpen) return null;
@@ -96,6 +107,12 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
             setLastEnrichment={setLastEnrichment}
             isEnriching={isEnriching}
             setIsEnriching={setIsEnriching}
+            editing={editing}
+            researchStatus={researchStatus}
+            onSendEmail={() => setShowEmailComposer(true)}
+            onMakeCall={() => setShowCallHandler(true)}
+            onSendSMS={() => setShowSMSComposer(true)}
+            onOpenTab={changeTab}
           />
 
           {/* Main Content Area */}
@@ -104,13 +121,13 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
             <ContactHeader
               activeTab={activeTab}
               onTabChange={changeTab}
-              contact={contact}
-              isEditing={false}
-              isSaving={false}
-              onEdit={() => {}}
-              onSave={() => {}}
-              onCancel={() => {}}
-              onToggleFavorite={() => {}}
+              contact={editing.editedContact}
+              isEditing={editing.isEditing}
+              isSaving={editing.isSaving}
+              onEdit={() => editing.setIsEditing(true)}
+              onSave={editing.handleSave}
+              onCancel={editing.handleCancel}
+              onToggleFavorite={editing.handleToggleFavorite}
               onClose={onClose}
             />
 
@@ -120,13 +137,15 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
                 <Suspense fallback={<div className="p-6 text-center">Loading...</div>}>
                   {activeTab === 'overview' && (
                     <ContactOverviewTab
-                      contact={contact}
-                      isEditing={false}
-                      editingField={null}
-                      onEditField={() => {}}
-                      onStartEditingField={() => {}}
-                      onSaveField={() => {}}
-                      onUpdate={handleUpdate}
+                      contact={editing.editedContact}
+                      isEditing={editing.isEditing}
+                      editingField={editing.editingField}
+                      onEditField={editing.handleEditField}
+                      onStartEditingField={editing.handleStartEditingField}
+                      onSaveField={editing.handleSaveField}
+                      onToggleEditing={() => (editing.isEditing ? editing.handleCancel() : editing.setIsEditing(true))}
+                      onAddCustomField={editing.handleAddCustomField}
+                      onRemoveCustomField={editing.handleRemoveCustomField}
                       lastEnrichment={lastEnrichment}
                     />
                   )}

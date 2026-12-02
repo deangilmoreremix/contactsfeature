@@ -1,82 +1,82 @@
 /**
- * Central AI Configuration for SmartCRM
- * Manages model versions and routing for GPT-5.2 upgrade
+ * Central AI configuration for SmartCRM.
+ *
+ * All AI runs through the OpenAI Responses API on the server (Netlify functions).
+ * A "tier" is a model id plus a reasoning effort. The authoritative tier -> model mapping
+ * lives in netlify/functions/_responses.js; this file mirrors it for UI display and typing.
+ * Override with SMARTCRM_MODEL / SMARTCRM_THINKING_MODEL / SMARTCRM_FAST_MODEL (server env).
  */
 
-// Environment-based model configuration
-export const SMARTCRM_DEFAULT_MODEL = import.meta.env['SMARTCRM_MODEL'] || "gpt-5.2";
-export const SMARTCRM_THINKING_MODEL = import.meta.env['SMARTCRM_THINKING_MODEL'] || "gpt-5.2-thinking";
-export const SMARTCRM_FAST_MODEL = import.meta.env['SMARTCRM_FAST_MODEL'] || "gpt-5.2-instant";
+export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ModelTier = 'default' | 'thinking' | 'fast' | 'pro';
 
-// Legacy model support (for backward compatibility)
-export const LEGACY_MODELS = {
-  DEFAULT: "gpt-5.1",
-  THINKING: "gpt-5.1-thinking",
-  FAST: "gpt-5.1-instant"
+export interface TierConfig {
+  model: string;
+  effort: ReasoningEffort;
+  mode?: 'standard' | 'pro';
+}
+
+export const MODEL_TIERS: Record<ModelTier, TierConfig> = {
+  default: { model: 'gpt-6.2-astra', effort: 'medium' },
+  thinking: { model: 'gpt-6.2-astra', effort: 'high' },
+  fast: { model: 'gpt-6-luna', effort: 'low' },
+  pro: { model: 'gpt-6.2-astra', effort: 'high', mode: 'pro' },
 };
 
-// Task-based model routing
-export type SmartCRMTask = "sdr" | "ae" | "autopilot" | "summary" | "ui-helper" | "research" | "communication" | "analysis";
+export const SMARTCRM_DEFAULT_MODEL = MODEL_TIERS.default.model;
+export const SMARTCRM_THINKING_MODEL = MODEL_TIERS.thinking.model;
+export const SMARTCRM_FAST_MODEL = MODEL_TIERS.fast.model;
 
-export function getModelForTask(task: SmartCRMTask): string {
+export type SmartCRMTask =
+  | 'sdr' | 'ae' | 'autopilot' | 'summary' | 'ui-helper'
+  | 'research' | 'communication' | 'analysis';
+
+export function getTierForTask(task: SmartCRMTask): ModelTier {
   switch (task) {
-    case "sdr":
-    case "ae":
-    case "autopilot":
-    case "research":
-    case "analysis":
-      return SMARTCRM_THINKING_MODEL; // Deep reasoning for complex tasks
-
-    case "communication":
-      return SMARTCRM_DEFAULT_MODEL; // Balanced for communication tasks
-
-    case "summary":
-    case "ui-helper":
+    case 'sdr':
+    case 'ae':
+    case 'autopilot':
+    case 'research':
+    case 'analysis':
+      return 'thinking';
+    case 'communication':
+      return 'default';
+    case 'summary':
+    case 'ui-helper':
     default:
-      return SMARTCRM_FAST_MODEL; // Fast and cheap for simple tasks
+      return 'fast';
   }
 }
 
-// User/workspace-specific model resolution
+export function getModelForTask(task: SmartCRMTask): string {
+  return MODEL_TIERS[getTierForTask(task)].model;
+}
+
 export interface SmartCRMModels {
   core: string;
   fast: string;
   thinking: string;
 }
 
-export async function resolveSmartcrmModelsForUser(userId?: string): Promise<SmartCRMModels> {
-  // TODO: Implement database lookup for user-specific model preferences
-  // For now, return environment defaults
+export async function resolveSmartcrmModelsForUser(_userId?: string): Promise<SmartCRMModels> {
   return {
     core: SMARTCRM_DEFAULT_MODEL,
     fast: SMARTCRM_FAST_MODEL,
-    thinking: SMARTCRM_THINKING_MODEL
+    thinking: SMARTCRM_THINKING_MODEL,
   };
 }
 
-// Model capabilities and limits
-export const MODEL_LIMITS = {
-  "gpt-5.2": {
-    maxTokens: 128000,
-    contextWindow: 128000,
-    supportsTools: true,
-    supportsVision: true
-  },
-  "gpt-5.2-thinking": {
-    maxTokens: 128000,
-    contextWindow: 128000,
-    supportsTools: true,
-    supportsVision: true
-  },
-  "gpt-5.2-instant": {
-    maxTokens: 32000,
-    contextWindow: 32000,
-    supportsTools: true,
-    supportsVision: false
-  }
+// Legacy names that may still be stored in user settings or old rows.
+export const LEGACY_MODELS = {
+  DEFAULT: 'gpt-5.2',
+  THINKING: 'gpt-5.2-thinking',
+  FAST: 'gpt-5.2-instant',
+  PRO: 'gpt-5.2-pro',
+  DEFAULT_51: 'gpt-5.1',
+  THINKING_51: 'gpt-5.1-thinking',
+  FAST_51: 'gpt-5.1-instant',
 };
 
-// Migration utilities
 export function isLegacyModel(model: string): boolean {
   return Object.values(LEGACY_MODELS).includes(model);
 }
@@ -84,24 +84,28 @@ export function isLegacyModel(model: string): boolean {
 export function migrateModelToCurrent(model: string): string {
   switch (model) {
     case LEGACY_MODELS.DEFAULT:
+    case LEGACY_MODELS.DEFAULT_51:
       return SMARTCRM_DEFAULT_MODEL;
     case LEGACY_MODELS.THINKING:
+    case LEGACY_MODELS.THINKING_51:
       return SMARTCRM_THINKING_MODEL;
     case LEGACY_MODELS.FAST:
+    case LEGACY_MODELS.FAST_51:
       return SMARTCRM_FAST_MODEL;
+    case LEGACY_MODELS.PRO:
+      return MODEL_TIERS.pro.model;
     default:
-      return model; // Already current
+      return model;
   }
 }
 
-// SDR Autopilot specific models
-export const SMARTCRM_SDR_MODEL = "gpt-5.2-thinking";  // Main SDR/autopilot brain
-export const SMARTCRM_SDR_FAST  = "gpt-5.2-instant";   // Quick subject/reply helpers
-export const SMARTCRM_SDR_PRO   = "gpt-5.2-pro";       // Heavy analytics (optional)
+// SDR-specific helpers
+export const SMARTCRM_SDR_MODEL = MODEL_TIERS.thinking.model;
+export const SMARTCRM_SDR_FAST = MODEL_TIERS.fast.model;
+export const SMARTCRM_SDR_PRO = MODEL_TIERS.pro.model;
 
-// Model selection helper for SDR tasks
-export function pickModelForSdrTask(task: "autopilot" | "inline" | "analytics") {
-  if (task === "autopilot") return SMARTCRM_SDR_MODEL;
-  if (task === "analytics") return SMARTCRM_SDR_PRO;
+export function pickModelForSdrTask(task: 'autopilot' | 'inline' | 'analytics') {
+  if (task === 'autopilot') return SMARTCRM_SDR_MODEL;
+  if (task === 'analytics') return SMARTCRM_SDR_PRO;
   return SMARTCRM_SDR_FAST;
 }

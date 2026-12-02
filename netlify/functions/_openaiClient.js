@@ -1,175 +1,138 @@
 /**
- * OpenAI Responses API + Agents API Client
- * Handles streaming responses and agent tool execution
+ * OpenAI Responses API client used by the SDR / email / insight functions.
+ * Thin wrapper over ./_responses.js so every function shares one correct implementation.
+ *
+ * Callers may still pass `temperature` / `maxTokens` / legacy model names
+ * (e.g. "gpt-5.2-thinking"); they are translated to valid Responses API params:
+ *   - temperature is dropped (not supported on reasoning models)
+ *   - maxTokens -> max_output_tokens (with headroom for reasoning tokens)
+ *   - legacy tier-style names -> the configured tier model + reasoning effort
  */
 
-const OpenAI = require('openai');
+const { TIERS, resolveTier, createRawResponse, extractText } = require('./_responses');
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
-
-// Model configuration - use GPT-5.2 by default
 const MODEL_CONFIG = {
-  default: process.env.SMARTCRM_MODEL || 'gpt-5.2',
-  thinking: process.env.SMARTCRM_THINKING_MODEL || 'gpt-5.2-thinking',
-  fast: process.env.SMARTCRM_FAST_MODEL || 'gpt-5.2-instant',
-  pro: process.env.SMARTCRM_SDR_PRO || 'gpt-5.2-pro',
+  default: TIERS.default.model,
+  thinking: TIERS.thinking.model,
+  fast: TIERS.fast.model,
+  pro: TIERS.pro.model,
 };
 
+const LEGACY_TIER_NAMES = {
+  'gpt-5.2': 'default',
+  'gpt-5.1': 'default',
+  'gpt-5.2-thinking': 'thinking',
+  'gpt-5.1-thinking': 'thinking',
+  'gpt-5.2-instant': 'fast',
+  'gpt-5.1-instant': 'fast',
+  'gpt-5.2-pro': 'pro',
+};
+
+// Reasoning tokens count against max_output_tokens, so leave room for them.
+const REASONING_HEADROOM = 8000;
+
+function buildOptions({ instructions, input, model, tier, maxTokens, tools, jsonSchema }) {
+  const legacyTier = model && LEGACY_TIER_NAMES[model];
+  const opts = { instructions, input, tools, jsonSchema };
+  if (legacyTier) opts.tier = legacyTier;
+  else if (model) opts.model = model;
+  else opts.tier = tier || 'default';
+  if (maxTokens) opts.maxOutputTokens = maxTokens + REASONING_HEADROOM;
+  return opts;
+}
+
 /**
- * Create a streaming response using the Responses API
- * Returns an async generator for streaming tokens
+ * Streaming generator over the Responses API SSE stream.
+ * Yields { type: 'token', token } | { type: 'complete', content } | { type: 'error', error }
  */
-async function* createStreamingResponse({ instructions, input, model = 'gpt-5.2', temperature = 0.7, maxTokens = 2000 }) {
-  const stream = await openai.responses.create({
-    model,
-    instructions,
-    input,
-    temperature,
-    max_tokens: maxTokens,
+async function* createStreamingResponse(params) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    yield { type: 'error', error: { message: 'OPENAI_API_KEY is not configured on the server' } };
+    return;
+  }
+
+  const opts = buildOptions(params);
+  const tierCfg = resolveTier(opts.tier || 'default');
+  const body = {
+    model: opts.model || tierCfg.model,
+    input: opts.input,
+    reasoning: { effort: tierCfg.effort },
+    store: false,
     stream: true,
+  };
+  if (tierCfg.mode && !opts.model) body.reasoning.mode = tierCfg.mode;
+  if (opts.instructions) body.instructions = opts.instructions;
+  if (opts.maxOutputTokens) body.max_output_tokens = opts.maxOutputTokens;
+  if (opts.tools && opts.tools.length) body.tools = opts.tools;
+
+  const res = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify(body),
   });
 
-  for await (const event of stream) {
-    if (event.type === 'response.output_text.delta') {
-      yield {
-        type: 'token',
-        token: event.delta,
-      };
-    } else if (event.type === 'response.completed') {
-      const output = event.response.output[0];
-      if (output && output.type === 'message') {
-        const content = output.content[0];
-        if (content.type === 'output_text') {
-          yield {
-            type: 'complete',
-            content: content.text,
-          };
-        }
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    yield { type: 'error', error: { message: (data.error && data.error.message) || `OpenAI error ${res.status}` } };
+    return;
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let full = '';
+  let completed = false;
+
+  for await (const chunk of res.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf('\n\n')) !== -1) {
+      const frame = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      const dataLine = frame.split('\n').find((l) => l.startsWith('data:'));
+      if (!dataLine) continue;
+      const payload = dataLine.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      let event;
+      try { event = JSON.parse(payload); } catch { continue; }
+
+      if (event.type === 'response.output_text.delta') {
+        full += event.delta;
+        yield { type: 'token', token: event.delta };
+      } else if (event.type === 'response.completed') {
+        completed = true;
+        yield { type: 'complete', content: extractText(event.response) || full };
+      } else if (event.type === 'response.incomplete') {
+        yield { type: 'error', error: { message: 'Response incomplete (token limit). Increase maxTokens.' } };
+        return;
+      } else if (event.type === 'response.failed' || event.type === 'error') {
+        const e = event.error || (event.response && event.response.error) || { message: 'OpenAI request failed' };
+        yield { type: 'error', error: e };
+        return;
       }
-    } else if (event.type === 'error') {
-      yield {
-        type: 'error',
-        error: event.error,
-      };
     }
   }
+
+  if (!completed) yield { type: 'complete', content: full };
 }
 
-/**
- * Create a non-streaming response using the Responses API
- */
-async function createResponse({ instructions, input, model = 'gpt-5.2', temperature = 0.7, maxTokens = 2000 }) {
-  const response = await openai.responses.create({
-    model,
-    instructions,
-    input,
-    temperature,
-    max_tokens: maxTokens,
-    stream: false,
-  });
-
-  const output = response.output[0];
-  if (output && output.type === 'message') {
-    const content = output.content[0];
-    if (content.type === 'output_text') {
-      return content.text;
-    }
+/** Non-streaming; returns the response text. */
+async function createResponse(params) {
+  const response = await createRawResponse(buildOptions(params));
+  if (response.status === 'incomplete') {
+    throw new Error('Response incomplete (token limit). Increase maxTokens.');
   }
-  return '';
+  return extractText(response);
 }
 
-/**
- * Create an agent with tools using the Agents API
- */
-async function createAgent({ name, instructions, tools = [], model = 'gpt-5.2-thinking' }) {
-  const agent = await openai.beta.agents.create({
-    name,
-    instructions,
-    model,
-    tools,
-  });
-  return agent;
-}
-
-/**
- * Create a run with streaming for an agent
- */
-async function* createAgentStream({ agentId, threadId, additionalInstructions, stream = true }) {
-  const run = openai.beta.threads.runs.createAndStream(threadId, {
-    agent_id: agentId,
-    additional_instructions: additionalInstructions,
-    stream: true,
-  });
-
-  for await (const event of run) {
-    if (event.type === 'thread.message.delta') {
-      yield {
-        type: 'token',
-        token: event.data.delta.content?.[0]?.text?.value || '',
-      };
-    } else if (event.type === 'thread.run.completed') {
-      yield { type: 'complete' };
-    } else if (event.type === 'thread.run.failed') {
-      yield {
-        type: 'error',
-        error: event.data.last_error,
-      };
-    }
-  }
-}
-
-/**
- * Create a thread for agent conversations
- */
-async function createThread() {
-  const thread = await openai.beta.threads.create();
-  return thread;
-}
-
-/**
- * Add a message to a thread
- */
-async function addMessageToThread({ threadId, content, role = 'user' }) {
-  const message = await openai.beta.threads.messages.create(threadId, {
-    role,
-    content,
-  });
-  return message;
-}
-
-/**
- * Get the model name based on task type
- */
+/** Task name -> model id (kept for existing callers). */
 function getModelForTask(taskType) {
-  switch (taskType) {
-    case 'sdr':
-    case 'autopilot':
-    case 'analysis':
-    case 'deep_reasoning':
-      return MODEL_CONFIG.thinking;
-    case 'analytics':
-    case 'heavy_analytics':
-      return MODEL_CONFIG.pro;
-    case 'fast':
-    case 'email':
-    case 'summary':
-    case 'quick':
-      return MODEL_CONFIG.fast;
-    default:
-      return MODEL_CONFIG.default;
-  }
+  return resolveTier(taskType).model;
 }
 
 module.exports = {
-  openai,
   MODEL_CONFIG,
   createStreamingResponse,
   createResponse,
-  createAgent,
-  createAgentStream,
-  createThread,
-  addMessageToThread,
   getModelForTask,
 };

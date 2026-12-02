@@ -974,7 +974,7 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
                 <SmartTooltip featureId="contact_detail_view" position="top">
                   <div>
                     <ContactDetailView
-                      contact={selectedContact}
+                      contact={contacts.find(c => c.id === selectedContact.id) ?? selectedContact}
                       isOpen={!!selectedContact}
                       onClose={handleContactDetailClose}
                       onUpdate={updateContact}

@@ -2,10 +2,8 @@ import React from 'react';
 import { AvatarUpload } from '../ui/AvatarUpload';
 import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types/contact';
-import { contactService } from '../../services/contactService';
 import { useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { aiEnrichmentService, ContactEnrichmentData } from '../../services/aiEnrichmentService';
-import { webSearchService } from '../../services/webSearchService';
 import { useContactEditing } from '../../hooks/useContactEditing';
 import {
   X, Edit, Mail, Phone, Plus, MessageSquare, FileText, Calendar,
@@ -29,6 +27,12 @@ interface ContactSidebarProps {
   setLastEnrichment: (enrichment: ContactEnrichmentData | null) => void;
   isEnriching: boolean;
   setIsEnriching: (enriching: boolean) => void;
+  editing: ReturnType<typeof useContactEditing>;
+  researchStatus: ReturnType<typeof useResearchStatus>;
+  onSendEmail: () => void;
+  onMakeCall: () => void;
+  onSendSMS: () => void;
+  onOpenTab: (tabId: string) => void;
 }
 
 export const ContactSidebar: React.FC<ContactSidebarProps> = ({
@@ -38,7 +42,13 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
   lastEnrichment,
   setLastEnrichment,
   isEnriching,
-  setIsEnriching
+  setIsEnriching,
+  editing,
+  researchStatus,
+  onSendEmail,
+  onMakeCall,
+  onSendSMS,
+  onOpenTab
 }) => {
   const {
     isEditing,
@@ -74,9 +84,7 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
     editInterestLevel,
     setEditInterestLevel,
     editingField
-  } = useContactEditing({ contact, onUpdate });
-
-  const researchStatus = useResearchStatus();
+  } = editing;
 
   const handleAIEnrichment = async (enrichmentData: ContactEnrichmentData) => {
     setLastEnrichment(enrichmentData);
@@ -91,6 +99,9 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       }
       if (enrichmentData.industry && !editedContact.industry) {
         updates.industry = enrichmentData.industry;
+      }
+      if (enrichmentData.title && !editedContact.title) {
+        updates.title = enrichmentData.title;
       }
       if (enrichmentData.avatar && enrichmentData.avatar !== editedContact.avatarSrc) {
         updates.avatarSrc = enrichmentData.avatar;
@@ -114,11 +125,6 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
         }
       }
 
-      // Update AI score if provided
-      if (enrichmentData.confidence) {
-        updates.aiScore = Math.round(enrichmentData.confidence);
-      }
-
       const updatedContact = { ...editedContact, ...updates };
       setEditedContact(updatedContact);
 
@@ -128,8 +134,35 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
 
     } catch (error) {
       console.error('Failed to apply enrichment:', error);
+      throw error;
     } finally {
       setIsEnriching(false);
+    }
+  };
+
+  // Live research via the Responses API (web search). Shows progress and reports real failures.
+  const runEnrichment = async () => {
+    if (researchStatus.status.isActive) return;
+    researchStatus.startResearch('🔍 Researching contact on the web...');
+    try {
+      const enrichmentData = await aiEnrichmentService.enrichContact({
+        email: editedContact.email,
+        firstName: editedContact.firstName,
+        lastName: editedContact.lastName,
+        company: editedContact.company,
+        title: editedContact.title,
+        ...(editedContact.socialProfiles ? { socialProfiles: editedContact.socialProfiles } : {}),
+      });
+      researchStatus.updateStatus({ stage: 'synthesizing', message: '📊 Applying findings to the contact...' });
+      await handleAIEnrichment(enrichmentData);
+      researchStatus.complete(
+        `✅ Research complete (${enrichmentData.confidence ?? 0}% match confidence, ${enrichmentData.sources?.length ?? 0} sources).`
+      );
+    } catch (error) {
+      console.error('Contact research failed:', error);
+      researchStatus.setError(
+        error instanceof Error ? error.message : 'Research failed. Please try again.'
+      );
     }
   };
 
@@ -147,8 +180,7 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       return;
     }
 
-    // Open enhanced email composer
-    // This will be handled by parent component
+    onSendEmail();
   };
 
   const handleMakeCall = () => {
@@ -157,8 +189,7 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       return;
     }
 
-    // Open enhanced call handler
-    // This will be handled by parent component
+    onMakeCall();
   };
 
   const handleSendSMS = () => {
@@ -167,8 +198,7 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       return;
     }
 
-    // Open SMS composer
-    // This will be handled by parent component
+    onSendSMS();
   };
 
   return (
@@ -182,66 +212,7 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
         <div className="flex space-x-2">
           {/* AI Research Button */}
           <button
-            onClick={async () => {
-              console.log('🧠 AI Web Research button clicked for contact:', editedContact.name);
-              const isMockData = editedContact.isMockData || editedContact.dataSource === 'mock' || editedContact.createdBy === 'demo';
-researchStatus.startResearch('🔍 Researching contact background...');
-
-try {
-  if (isMockData) {
-    // Mock research implementation
-    researchStatus.updateStatus({
-      stage: 'analyzing',
-      message: '🔍 Researching background information...'
-    });
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    researchStatus.updateStatus({
-      stage: 'synthesizing',
-      message: '📊 Synthesizing analysis results...'
-    });
-
-    const mockEnrichmentData: ContactEnrichmentData = {
-      firstName: editedContact.firstName,
-      lastName: editedContact.lastName,
-      email: editedContact.email,
-      company: editedContact.company,
-      notes: `AI Web Research: Found comprehensive contact information including social media profiles and professional details.`,
-      confidence: 91
-    };
-
-    await handleAIEnrichment(mockEnrichmentData);
-    researchStatus.complete('✅ Research complete! Enhanced with web intelligence.');
-  } else {
-    // Real research implementation
-    const searchQuery = `${editedContact.company} ${editedContact.firstName} ${editedContact.lastName} executive leadership news`;
-    const systemPrompt = `You are a business intelligence researcher...`;
-    const userPrompt = `Research this contact: ${editedContact.firstName} ${editedContact.lastName} at ${editedContact.company}.`;
-
-    const searchResults = await webSearchService.searchWithAI(
-      searchQuery,
-      systemPrompt,
-      userPrompt,
-      { includeSources: true, searchContextSize: 'high' }
-    );
-
-    const enrichmentData: ContactEnrichmentData = {
-      firstName: editedContact.firstName,
-      lastName: editedContact.lastName,
-      email: editedContact.email,
-      company: editedContact.company,
-      notes: `AI Research: ${searchResults.content.substring(0, 500)}...`,
-      confidence: 85
-    };
-
-    await handleAIEnrichment(enrichmentData);
-    researchStatus.complete('✅ Research complete! Enhanced with web intelligence.');
-  }
-
-} catch (error) {
-  console.error('Web research failed:', error);
-  researchStatus.setError('Research failed. Using cached data instead.');
-}
-            }}
+            onClick={runEnrichment}
             disabled={researchStatus.status.isActive}
             className="p-2 bg-purple-100 text-purple-700 hover:bg-purple-200 rounded-lg transition-colors disabled:opacity-50"
             title="AI Web Research"
@@ -350,22 +321,8 @@ try {
             </button>
 
             <button
-              onClick={() => {
-                const searchQuery = {
-                  email: editedContact.email,
-                  firstName: editedContact.firstName,
-                  lastName: editedContact.lastName,
-                  company: editedContact.company
-                };
-                handleAIEnrichment({
-                  email: searchQuery.email,
-                  firstName: searchQuery.firstName,
-                  lastName: searchQuery.lastName,
-                  company: searchQuery.company,
-                  confidence: 75
-                });
-              }}
-              className="p-3 flex flex-col items-center justify-center rounded-lg font-medium transition-all duration-200 border shadow-sm hover:shadow-md hover:scale-105 min-h-[3.5rem] bg-gradient-to-r from-gray-100 to-gray-200 text-gray-800 hover:from-gray-200 hover:to-gray-300 dark:from-gray-700 dark:to-gray-600 dark:text-gray-200 border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-gray-500"
+              onClick={runEnrichment}
+            className="p-3 flex flex-col items-center justify-center rounded-lg font-medium transition-all duration-200 border shadow-sm hover:shadow-md hover:scale-105 min-h-[3.5rem] bg-gradient-to-r from-gray-100 to-gray-200 text-gray-800 hover:from-gray-200 hover:to-gray-300 dark:from-gray-700 dark:to-gray-600 dark:text-gray-200 border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-gray-500"
             >
               <Search className="w-4 h-4 mb-1" />
               <span className="text-xs leading-tight text-center">Enrich</span>
@@ -374,43 +331,7 @@ try {
 
           {/* Enhanced AI Auto-Enrich Button */}
           <button
-            onClick={async () => {
-              const isMockData = editedContact.isMockData || editedContact.dataSource === 'mock' || editedContact.createdBy === 'demo';
-
-              researchStatus.startResearch('🔍 Starting intelligent enrichment...');
-
-              try {
-                if (isMockData) {
-                  researchStatus.updateStatus({
-                    stage: 'researching',
-                    message: '🌐 Searching for contact information...'
-                  });
-
-                  await new Promise(resolve => setTimeout(resolve, 1500));
-
-                  const mockEnrichmentData: ContactEnrichmentData = {
-                    firstName: editedContact.firstName,
-                    lastName: editedContact.lastName,
-                    email: editedContact.email,
-                    company: editedContact.company,
-                    phone: editedContact.phone || `+1 555 ${Math.floor(Math.random() * 9000) + 1000}`,
-                    industry: editedContact.industry || 'Technology',
-                    notes: `AI Web Research: Found comprehensive contact information including social media profiles and professional details.`,
-                    confidence: 92,
-                    socialProfiles: {
-                      linkedin: `https://linkedin.com/in/${editedContact.firstName.toLowerCase()}${editedContact.lastName.toLowerCase()}`,
-                      twitter: `https://twitter.com/${editedContact.firstName.toLowerCase()}${editedContact.lastName.toLowerCase()}`
-                    }
-                  };
-
-                  await handleAIEnrichment(mockEnrichmentData);
-                  researchStatus.complete('✅ Contact enriched with web intelligence!');
-                }
-              } catch (error) {
-                console.error('Enrichment failed:', error);
-                researchStatus.setError('Enrichment failed. Using cached data instead.');
-              }
-            }}
+            onClick={runEnrichment}
             disabled={researchStatus.status.isActive}
             className="w-full flex items-center justify-center py-2 px-3 bg-gradient-to-r from-purple-600 to-blue-600 text-white rounded-lg hover:from-purple-700 hover:to-blue-700 text-sm font-medium transition-all duration-200 border border-purple-300/50 shadow-sm hover:shadow-md hover:scale-105 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-purple-500"
           >
@@ -484,7 +405,7 @@ try {
               <span className="text-xs font-medium text-gray-900 dark:text-gray-200">Add Field</span>
             </button>
             <button
-              onClick={() => {/* Navigate to journey tab */}}
+              onClick={() => onOpenTab('journey')}
               className="p-3 flex flex-col items-center hover:bg-orange-50 rounded-lg transition-all text-center focus:outline-none focus:ring-2 focus:ring-orange-500"
             >
               <FileText className="w-4 h-4 mb-1 text-orange-600" />
@@ -492,6 +413,67 @@ try {
             </button>
           </div>
         </div>
+
+        {/* Add custom field */}
+        {showAddField && (
+          <div className="p-4 border-b border-gray-100 dark:border-gray-700 dark:bg-gray-800 space-y-2">
+            <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Add Custom Field</h4>
+            <input
+              value={newFieldName}
+              onChange={(e) => setNewFieldName(e.target.value)}
+              placeholder="Field name"
+              className="w-full text-sm border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md px-2 py-1"
+            />
+            <input
+              value={newFieldValue}
+              onChange={(e) => setNewFieldValue(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleAddCustomField()}
+              placeholder="Value"
+              className="w-full text-sm border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md px-2 py-1"
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => handleAddCustomField()}
+                disabled={!newFieldName.trim() || !newFieldValue.trim()}
+                className="flex-1 py-1.5 text-sm bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:opacity-50"
+              >
+                Add
+              </button>
+              <button
+                onClick={() => setShowAddField(false)}
+                className="flex-1 py-1.5 text-sm border border-gray-300 dark:border-gray-600 dark:text-gray-200 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {editedContact.customFields && Object.keys(editedContact.customFields).length > 0 && (
+          <div className="p-4 border-b border-gray-100 dark:border-gray-700 dark:bg-gray-800">
+            <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center">
+              <Database className="w-4 h-4 mr-2 text-purple-500" />
+              Custom Fields
+            </h4>
+            <div className="space-y-2">
+              {Object.entries(editedContact.customFields).map(([key, value]) => (
+                <div key={key} className="flex items-center justify-between text-sm">
+                  <div className="min-w-0">
+                    <p className="text-xs uppercase tracking-wide text-gray-500">{key}</p>
+                    <p className="text-gray-900 dark:text-white truncate">{String(value)}</p>
+                  </div>
+                  <button
+                    onClick={() => handleRemoveCustomField(key)}
+                    className="text-gray-400 hover:text-red-600 text-xs"
+                    title={`Remove ${key}`}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Contact Information */}
         <div className="p-4 border-b border-gray-100 dark:border-gray-700 dark:bg-gray-800">

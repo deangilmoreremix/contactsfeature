@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 
 export default function Contacts() {
-  const { contacts, isLoading, searchContacts, exportContacts } = useContactStore();
+  const { contacts, isLoading, searchContacts, exportContacts, updateContact } = useContactStore();
   const { currentView, filters, setFilters, isLoading: viewLoading } = useView();
 
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
@@ -330,9 +330,10 @@ export default function Contacts() {
 
       {selectedContact && (
         <ContactDetailView
-          contact={selectedContact}
+          contact={contacts.find(c => c.id === selectedContact.id) ?? selectedContact}
           isOpen={true}
           onClose={() => setSelectedContact(null)}
+          onUpdate={updateContact}
         />
       )}
 

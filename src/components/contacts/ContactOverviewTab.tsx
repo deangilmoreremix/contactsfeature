@@ -1,11 +1,11 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { AvatarUpload } from '../ui/AvatarUpload';
 import { Contact } from '../../types/contact';
 import { ContactEnrichmentData } from '../../services/aiEnrichmentService';
 import { socialPlatforms } from '../../constants/contactConstants';
 import {
   User, Building, Tag, Activity, Database, Globe,
-  Edit, Sparkles
+  Edit, Sparkles, Plus, Trash2, Check, X
 } from 'lucide-react';
 
 interface ContactOverviewTabProps {
@@ -15,6 +15,9 @@ interface ContactOverviewTabProps {
   onEditField: (field: string, value: any) => void;
   onStartEditingField: (field: string) => void;
   onSaveField: () => void;
+  onToggleEditing?: () => void;
+  onAddCustomField?: (name: string, value: string) => Promise<void> | void;
+  onRemoveCustomField?: (name: string) => Promise<void> | void;
   onUpdate?: (id: string, updates: Partial<Contact>) => Promise<Contact>;
   lastEnrichment: ContactEnrichmentData | null;
 }
@@ -26,9 +29,24 @@ export const ContactOverviewTab: React.FC<ContactOverviewTabProps> = memo(({
   onEditField,
   onStartEditingField,
   onSaveField,
-  onUpdate,
+  onToggleEditing,
+  onAddCustomField,
+  onRemoveCustomField,
   lastEnrichment
 }) => {
+  const [showAddCustom, setShowAddCustom] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customValue, setCustomValue] = useState('');
+
+  const submitCustomField = async () => {
+    const name = customName.trim();
+    if (!name || !customValue.trim() || !onAddCustomField) return;
+    await onAddCustomField(name, customValue.trim());
+    setCustomName('');
+    setCustomValue('');
+    setShowAddCustom(false);
+  };
+
   const personalInfoFields = [
     { label: 'First Name', value: contact.firstName || contact.name.split(' ')[0], icon: User, field: 'firstName' },
     { label: 'Last Name', value: contact.lastName || contact.name.split(' ').slice(1).join(' '), icon: User, field: 'lastName' },
@@ -67,7 +85,8 @@ export const ContactOverviewTab: React.FC<ContactOverviewTabProps> = memo(({
             Personal Information
           </h4>
           <button
-            onClick={() => {/* Toggle editing */}}
+            onClick={() => onToggleEditing?.()}
+            title={isEditing ? 'Stop editing' : 'Edit all fields'}
             className="text-gray-400 dark:text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
           >
             <Edit className="w-4 h-4" />
@@ -119,8 +138,9 @@ export const ContactOverviewTab: React.FC<ContactOverviewTabProps> = memo(({
             Social Profiles & AI Research
           </h4>
           <button
-            onClick={() => {/* Add social profile */}}
+            onClick={() => onToggleEditing?.()}
             className="text-gray-400 dark:text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+            title="Edit profiles"
           >
             <Edit className="w-4 h-4" />
           </button>
@@ -159,7 +179,7 @@ export const ContactOverviewTab: React.FC<ContactOverviewTabProps> = memo(({
                     </a>
                   ) : (
                     <button
-                      onClick={() => {/* Add social profile */}}
+                      onClick={() => onStartEditingField(`social_${platform.key}`)}
                       className="text-xs text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:text-blue-400"
                     >
                       Add {platform.name}
@@ -188,12 +208,37 @@ export const ContactOverviewTab: React.FC<ContactOverviewTabProps> = memo(({
             Custom Fields
           </h4>
           <button
-            onClick={() => {/* Add custom field */}}
+            onClick={() => setShowAddCustom(v => !v)}
             className="text-gray-400 dark:text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+            title="Add custom field"
           >
-            <Edit className="w-4 h-4" />
+            <Plus className="w-4 h-4" />
           </button>
         </div>
+
+        {showAddCustom && (
+          <div className="flex items-center gap-2 mb-4">
+            <input
+              value={customName}
+              onChange={(e) => setCustomName(e.target.value)}
+              placeholder="Field name"
+              className="flex-1 text-sm border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md px-2 py-1"
+            />
+            <input
+              value={customValue}
+              onChange={(e) => setCustomValue(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && submitCustomField()}
+              placeholder="Value"
+              className="flex-1 text-sm border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md px-2 py-1"
+            />
+            <button onClick={submitCustomField} className="text-green-600 hover:text-green-700" title="Save field">
+              <Check className="w-4 h-4" />
+            </button>
+            <button onClick={() => setShowAddCustom(false)} className="text-gray-400 hover:text-gray-600" title="Cancel">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {contact.customFields && Object.keys(contact.customFields).length > 0 ? (
           <div className="space-y-3">
@@ -228,10 +273,11 @@ export const ContactOverviewTab: React.FC<ContactOverviewTabProps> = memo(({
                     <Edit className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => {/* Remove custom field */}}
+                    onClick={() => onRemoveCustomField?.(key)}
                     className="text-gray-400 hover:text-red-600"
+                    title="Remove field"
                   >
-                    <Edit className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
