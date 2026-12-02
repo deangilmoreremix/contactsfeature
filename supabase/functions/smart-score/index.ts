@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createStructured } from '../_shared/responses.ts'
+import { isDemoRequest } from '../_shared/demo.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -17,7 +18,7 @@ serve(async (req) => {
     // Accept both caller shapes: { contactData, scoringCriteria } and { contactId, contact, urgency }
     const contactData = body.contactData ?? body.contact
     const scoringCriteria = body.scoringCriteria ?? {}
-    const demo = body.demo === true
+    const demo = isDemoRequest(body)
 
     if (!contactData || typeof contactData !== 'object') {
       return jsonResponse({ error: 'contactData (or contact) is required' }, 400)

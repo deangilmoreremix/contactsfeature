@@ -1,10 +1,9 @@
-import { callOpenAI } from "../core/callOpenAI";
 import { Skill } from "./types";
 
 export const followUpSkill: Skill = {
   id: "follow_up",
   description: "Generates a follow-up email or message to re-engage a prospect.",
-  run: async ({ contact, deal, lastMessage, extra }) => {
+  run: async ({ contact, deal, lastMessage, extra, ai }) => {
     const prompt = `
 You are writing a thoughtful follow-up to re-engage a prospect.
 
@@ -27,10 +26,6 @@ Task:
 Return your follow-up message only.
     `;
 
-    const res = await callOpenAI(prompt, {
-      tier: "default"
-    });
-
-    return res;
+    return ai.text(prompt, { tier: "default" });
   }
 };

@@ -9,8 +9,17 @@ interface VoiceAgentResponse {
   contactId?: string;
   script?: string;
   audioUrl?: string;
-  debug?: any;
+  jobId?: string | null;
+  /** 'ready' = audio generated and saved (not sent), 'demo' = sample output */
+  status?: string;
+  delivered?: boolean;
+  mood?: string;
+  message?: string;
+  demo?: boolean;
 }
+
+// Demo/sample contacts have no backend record; tell the backend explicitly so it answers with flagged demo output.
+const isDemoId = (id: string) => id.includes("demo") || id.includes("mock") || id.startsWith("sample-");
 
 export const VoiceAgentPanel: React.FC = () => {
   const [contactId, setContactId] = useState("");
@@ -36,7 +45,12 @@ export const VoiceAgentPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const json = await callNetlify<VoiceAgentResponse>("voice-agent", { contactId, script });
+      const id = contactId.trim();
+      const json = await callNetlify<VoiceAgentResponse>("voice-agent", {
+        contactId: id,
+        script,
+        ...(isDemoId(id) ? { demo: true } : {})
+      });
       setResult(json);
     } catch (e: any) {
       console.error("[VoiceAgentPanel] error:", e);
@@ -79,8 +93,8 @@ export const VoiceAgentPanel: React.FC = () => {
         </button>
       </div>
       <p style={{ marginTop: 0, marginBottom: 12, fontSize: 13, color: "#4a5568" }}>
-        Convert SDR / AE scripts into voice messages for prospects (e.g., voicemail drops,
-        audio follow-ups). Powered by your voice back-end / OpenAI real-time + AgentMail.
+        Turn talking points into a personalised voicemail script and audio for a prospect. The audio
+        is generated and saved as a draft; it is not sent to the contact from here.
       </p>
 
       {error && (
@@ -189,8 +203,25 @@ export const VoiceAgentPanel: React.FC = () => {
               marginBottom: 4
             }}
           >
-            Result
+            Result{result.demo ? " (demo data)" : ""}
           </div>
+
+          {result.message && (
+            <div
+              role="status"
+              style={{
+                marginBottom: 8,
+                padding: "6px 8px",
+                borderRadius: 6,
+                background: result.demo ? "#fffaf0" : "#ebf8ff",
+                color: result.demo ? "#975a16" : "#2c5282",
+                fontSize: 12
+              }}
+            >
+              {result.demo ? "Demo: " : ""}{result.message}
+              {result.status && !result.demo ? ` (status: ${result.status}${result.mood ? `, mood: ${result.mood}` : ""})` : ""}
+            </div>
+          )}
 
           {result.audioUrl ? (
             <div style={{ marginBottom: 8 }}>

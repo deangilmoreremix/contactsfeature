@@ -1,3 +1,5 @@
+import { callNetlify, isDemoContact } from "../../utils/authedFetch";
+
 export type DealAiTask =
   | "deal_analyze"
   | "deal_favorite_insights"
@@ -83,30 +85,26 @@ export async function executeDealAi({
   dealId,
   workspaceId,
   options = {},
-  contact // Optional contact object for contact-based SDR execution
+  contact, // Optional contact object for contact-based SDR execution
+  demo
 }: {
   task: DealAiTask;
   dealId: string;
   workspaceId: string;
   options?: DealAiOptions;
   contact?: any; // Contact object
+  /** Force demo output; defaults to true for demo/mock contacts. */
+  demo?: boolean;
 }): Promise<any> {
-  try {
-    const response = await fetch('/.netlify/functions/execute-deal-ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task, dealId, workspaceId, options, contact })
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Server error');
-    }
-
-    return data.result;
-  } catch (error) {
-    console.error('Error calling SDR service:', error);
-    throw error;
-  }
+  const isDemo = demo ?? isDemoContact(contact);
+  // Authenticated call; the backend grounds the task in the caller's own deal/contact rows.
+  const data = await callNetlify<{ result: any; demo?: boolean }>('execute-deal-ai', {
+    task,
+    dealId,
+    workspaceId,
+    options,
+    contact: contact ? { id: contact.id, ...(isDemo && { isMockData: contact.isMockData, dataSource: contact.dataSource, createdBy: contact.createdBy }) } : undefined,
+    ...(isDemo && { demo: true })
+  });
+  return data.result;
 }

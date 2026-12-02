@@ -1,4 +1,5 @@
 import { upsertMemory } from "./upsertMemory";
+import type { DbClient } from "./db";
 
 export async function updateShortTerm(
   contactId: string,
@@ -7,7 +8,8 @@ export async function updateShortTerm(
     last_agent?: string;
     last_channel?: string;
     extra?: any;
-  } | string
+  } | string,
+  db?: DbClient
 ) {
   const data =
     typeof payload === "string"
@@ -20,5 +22,5 @@ export async function updateShortTerm(
           timestamp: new Date().toISOString()
         };
 
-  await upsertMemory(contactId, "short", data);
+  return upsertMemory(contactId, "short", data, db);
 }

@@ -1,4 +1,5 @@
 const { withAuth } = require('./_auth');
+const { isDemoRequest, parseEventBody, demoResponse } = require('./_demo');
 const { createClient } = require('@supabase/supabase-js');
 const { createResponse } = require('./_responses');
 
@@ -14,6 +15,10 @@ exports.handler = withAuth(async (event, user) => {
       body: JSON.stringify({ error: 'Method not allowed' })
     };
   }
+
+  // Demo requests: flagged demo output, no OpenAI call, no database writes.
+  const demoBody = parseEventBody(event);
+  if (isDemoRequest(demoBody)) return demoResponse('email-analyzer', demoBody);
 
   try {
     const {
@@ -120,14 +125,14 @@ Provide analysis in JSON format with:
     });
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error('The model did not return JSON');
-    const content = JSON.parse(jsonMatch[0]);
+    const analysis = JSON.parse(jsonMatch[0]);
 
     return {
-      sentiment: content.sentiment || { score: 0, label: 'neutral', confidence: 50 },
-      engagement: content.engagement || { score: 50, potential: 'medium', factors: [] },
-      improvements: content.improvements || [],
-      recommendations: content.recommendations || [],
-      response_strategy: content.response_strategy || { approach: 'professional', timing: '24h', tone: 'friendly' },
+      sentiment: analysis.sentiment || { score: 0, label: 'neutral', confidence: 50 },
+      engagement: analysis.engagement || { score: 50, potential: 'medium', factors: [] },
+      improvements: analysis.improvements || [],
+      recommendations: analysis.recommendations || [],
+      response_strategy: analysis.response_strategy || { approach: 'professional', timing: '24h', tone: 'friendly' },
       analysisType,
       analyzed: new Date().toISOString()
     };

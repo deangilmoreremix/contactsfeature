@@ -1,11 +1,10 @@
-import { callGemini } from "../core/callGemini";
 import { Skill } from "./types";
 
 export const competitorIntelSkill: Skill = {
   id: "competitor_intel",
   description:
     "Provides competitive positioning insight against typical CRM / sales tools.",
-  run: async ({ contact, extra }) => {
+  run: async ({ contact, extra, ai }) => {
     const market = extra?.market || contact?.company || "B2B SMB sales";
 
     const prompt = `
@@ -22,10 +21,6 @@ Task:
 Return a concise summary with bullet points.
     `;
 
-    const res = await callGemini(prompt, {
-      model: "gemini-1.5-pro"
-    });
-
-    return res;
+    return ai.text(prompt, { tier: "thinking", webSearch: true });
   }
 };

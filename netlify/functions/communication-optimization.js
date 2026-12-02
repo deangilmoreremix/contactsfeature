@@ -1,4 +1,5 @@
 const { withAuth } = require('./_auth');
+const { isDemoRequest, parseEventBody, demoResponse } = require('./_demo');
 const { createClient } = require('@supabase/supabase-js');
 const { createResponse } = require('./_responses');
 
@@ -14,6 +15,10 @@ exports.handler = withAuth(async (event, user) => {
       body: JSON.stringify({ error: 'Method not allowed' })
     };
   }
+
+  // Demo requests: flagged demo output, no OpenAI call, no database writes.
+  const demoBody = parseEventBody(event);
+  if (isDemoRequest(demoBody)) return demoResponse('communication-optimization', demoBody);
 
   try {
     const {

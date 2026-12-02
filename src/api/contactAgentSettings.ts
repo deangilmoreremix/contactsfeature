@@ -1,13 +1,14 @@
 import type { OutboundPersonaId } from '../agents/personas';
 import type { FollowupMode, ContactAgentSettings } from '../server/contactAgentSettings';
+import { callNetlify } from '../utils/authedFetch';
 
-// adjust base URL as needed
-const BASE = '/.netlify/functions/contact-agent-settings';
+// Netlify functions behind withAuth only accept POST, so get/save are selected with `action` in the body.
+const FUNCTION_NAME = 'contact-agent-settings';
 
+/** Returns the contact's settings, or null when none were saved yet. Throws the backend's real error otherwise. */
 export async function fetchContactAgentSettings(contactId: string): Promise<ContactAgentSettings | null> {
-  const res = await fetch(`${BASE}?contactId=${contactId}`);
-  if (!res.ok) return null;
-  return (await res.json()) as ContactAgentSettings;
+  const res = await callNetlify<{ settings: ContactAgentSettings | null }>(FUNCTION_NAME, { action: 'get', contactId });
+  return res.settings ?? null;
 }
 
 export async function saveContactAgentSettings(input: {
@@ -15,14 +16,8 @@ export async function saveContactAgentSettings(input: {
   personaId: OutboundPersonaId;
   followupMode: FollowupMode;
   isEnabled: boolean;
-}) {
-  const res = await fetch(BASE, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
-
-  if (!res.ok) {
-    throw new Error('Failed to save agent settings');
-  }
+  notes?: string;
+}): Promise<ContactAgentSettings> {
+  const res = await callNetlify<{ settings: ContactAgentSettings }>(FUNCTION_NAME, { action: 'save', ...input });
+  return res.settings;
 }

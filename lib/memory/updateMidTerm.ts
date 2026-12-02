@@ -1,4 +1,5 @@
 import { upsertMemory } from "./upsertMemory";
+import type { DbClient } from "./db";
 
 export async function updateMidTerm(
   contactId: string,
@@ -7,12 +8,13 @@ export async function updateMidTerm(
     engagement_patterns?: string[];
     tone_preferences?: string[];
     extra?: any;
-  }
+  },
+  db?: DbClient
 ) {
   const data = {
     ...payload,
     timestamp: new Date().toISOString()
   };
 
-  await upsertMemory(contactId, "mid", data);
+  return upsertMemory(contactId, "mid", data, db);
 }

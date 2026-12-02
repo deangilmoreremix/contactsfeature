@@ -1,14 +1,18 @@
 import { supabase } from "../core/supabaseClient";
 import { logger } from "../core/logger";
-import { createVoiceMessage } from "./createVoiceMessage";
+import { getEnv } from "../core/env";
+import { synthesizeSpeech } from "./createVoiceMessage";
 import { sendVoiceMessage } from "./sendVoiceMessage";
 import { VoiceJobRecord } from "./types";
+import type { DbClient } from "../memory/db";
 
 /**
- * Fetches N pending jobs and processes them.
+ * Fetches N pending jobs, synthesizes audio and (when a delivery provider is configured) sends it.
+ * Needs a service-role client to see every user's jobs; run it from a trusted scheduler only.
+ * Without MCP_BASE_URL no message is sent: the job ends as 'needs_provider' with the audio stored.
  */
-export async function processPendingVoiceJobs(limit = 10) {
-  const { data: jobs, error } = await supabase
+export async function processPendingVoiceJobs(limit = 10, db: DbClient = supabase) {
+  const { data: jobs, error } = await db
     .from("voice_jobs")
     .select("*")
     .eq("status", "pending")
@@ -26,62 +30,58 @@ export async function processPendingVoiceJobs(limit = 10) {
   }
 
   const processed: VoiceJobRecord[] = [];
+  const fail = (id: string, message: string) =>
+    db.from("voice_jobs").update({ status: "failed", error: message }).eq("id", id);
 
   for (const job of jobs as VoiceJobRecord[]) {
     try {
       logger.info("Processing voice job", { jobId: job.id });
 
-      // Mark as processing
-      await supabase
+      // Claim the job so concurrent workers do not both process it.
+      const { data: claimed } = await db
         .from("voice_jobs")
         .update({ status: "processing" })
-        .eq("id", job.id);
+        .eq("id", job.id)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle();
+      if (!claimed) continue;
 
-      // Lookup contact email
-      const { data: contact, error: cErr } = await supabase
+      const { data: contact, error: cErr } = await db
         .from("contacts")
-        .select("*")
+        .select("id, email")
         .eq("id", job.contact_id)
-        .single();
+        .maybeSingle();
 
       if (cErr || !contact?.email) {
-        logger.error("Voice job contact not found or missing email", {
-          jobId: job.id,
-          cErr
-        });
-        await supabase
-          .from("voice_jobs")
-          .update({ status: "failed" })
-          .eq("id", job.id);
+        logger.error("Voice job contact not found or missing email", { jobId: job.id, cErr });
+        await fail(job.id, "Contact not found or has no email address");
         continue;
       }
 
-      // Create audio
-      const audioBase64 = await createVoiceMessage(job.script || "");
+      const audio = await synthesizeSpeech(job.script || "");
 
-      // Send via MCP
-      await sendVoiceMessage(contact.email, audioBase64);
+      if (!getEnv("MCP_BASE_URL")) {
+        await db
+          .from("voice_jobs")
+          .update({ status: "needs_provider", audio_base64: audio.base64, audio_mime: audio.mimeType,
+            error: "No voice delivery provider configured (MCP_BASE_URL). Audio was generated but not sent." })
+          .eq("id", job.id);
+        processed.push({ ...job, status: "needs_provider", audio_base64: audio.base64 });
+        continue;
+      }
 
-      // Update job
-      await supabase
+      await sendVoiceMessage(contact.email, audio.base64);
+
+      await db
         .from("voice_jobs")
-        .update({
-          status: "sent",
-          audio_base64: audioBase64
-        })
+        .update({ status: "sent", audio_base64: audio.base64, audio_mime: audio.mimeType, error: null })
         .eq("id", job.id);
 
-      processed.push({
-        ...job,
-        status: "sent",
-        audio_base64: audioBase64
-      });
-    } catch (e) {
+      processed.push({ ...job, status: "sent", audio_base64: audio.base64 });
+    } catch (e: any) {
       logger.error("Error processing voice job", { jobId: job.id, e });
-      await supabase
-        .from("voice_jobs")
-        .update({ status: "failed" })
-        .eq("id", job.id);
+      await fail(job.id, e?.message || "Voice job failed");
     }
   }
 

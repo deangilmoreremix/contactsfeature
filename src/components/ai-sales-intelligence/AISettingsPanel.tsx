@@ -46,6 +46,7 @@ export const AISettingsPanel: React.FC<AISettingsPanelProps> = ({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [loadMessage, setLoadMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -55,10 +56,14 @@ export const AISettingsPanel: React.FC<AISettingsPanelProps> = ({
 
   const loadSettings = async () => {
     setLoading(true);
+    setLoadMessage(null);
     try {
-      setSettings(await loadPanelSettings('ai_settings', defaultSettings));
+      const loaded = await loadPanelSettings('ai_settings', defaultSettings);
+      setSettings(loaded.value);
+      setLoadMessage(loaded.warning ?? null);
     } catch (error) {
       console.error('Failed to load AI settings:', error);
+      setLoadMessage(errorMessage(error, 'Failed to load AI settings.'));
     } finally {
       setLoading(false);
     }
@@ -308,6 +313,9 @@ export const AISettingsPanel: React.FC<AISettingsPanelProps> = ({
               </div>
             </div>
 
+            {loadMessage && (
+              <div role="alert" className="mt-4 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">{loadMessage}</div>
+            )}
             {saveError && (
               <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{saveError}</div>
             )}

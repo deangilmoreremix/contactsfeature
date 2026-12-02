@@ -6,10 +6,25 @@
 import { AnalysisResults, GeneratedContent, AnalysisInput, AnalysisProgress, AnalysisError } from '../types/productIntelligence';
 import { gpt51ResponsesService } from './gpt51ResponsesService';
 import { logger } from './logger.service';
+import { callNetlify } from '../utils/authedFetch';
+
+/** Decoded-size cap enforced by netlify/functions/product-intelligence.js (Netlify request limit is ~6 MB). */
+export const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
+
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
 
 export class ProductIntelligenceService {
   private static instance: ProductIntelligenceService;
   private readonly API_BASE_URL = '/api/product-intelligence';
+  private readonly DOCUMENT_FUNCTION = 'product-intelligence';
 
   static getInstance(): ProductIntelligenceService {
     if (!ProductIntelligenceService.instance) {
@@ -65,27 +80,25 @@ export class ProductIntelligenceService {
    * Analyze uploaded documents
    */
   async analyzeDocument(file: File, context?: string): Promise<AnalysisResults> {
+    if (!this.validateFileType(file)) {
+      throw new Error(`Unsupported file type. Supported: ${this.getSupportedFileTypes()}. Export Word/Excel files to PDF or CSV first.`);
+    }
+    if (file.size > MAX_DOCUMENT_BYTES) {
+      throw new Error('This file is larger than 4 MB. Upload a smaller file.');
+    }
     try {
-      const formData = new FormData();
-      formData.append('document', file);
-      if (context) {
-        formData.append('context', context);
-      }
-
-      const response = await fetch(`${this.API_BASE_URL}/analyze-document`, {
-        method: 'POST',
-        body: formData
+      const data = await callNetlify<any>(this.DOCUMENT_FUNCTION, {
+        action: 'analyze-document',
+        fileName: file.name,
+        mimeType: file.type,
+        data: await fileToBase64(file),
+        ...(context ? { context } : {})
       });
-
-      if (!response.ok) {
-        throw new Error(`Document analysis failed: ${response.statusText}`);
-      }
-
-      const data = await response.json();
       return this.processAnalysisResult(data);
     } catch (error) {
-      console.error('Document analysis failed:', error);
-      throw new Error('Failed to analyze document. Please try again.');
+      logger.error('Document analysis failed:', error instanceof Error ? error : new Error(String(error)));
+      // Surface the real backend message (unsupported type, size, not deployed, OpenAI error...)
+      throw error instanceof Error ? error : new Error('Failed to analyze document. Please try again.');
     }
   }
 
@@ -148,7 +161,7 @@ export class ProductIntelligenceService {
         threats: []
       },
       financial: data.financial || {},
-      sources: data.sources || [],
+      sources: (data.sources || []).map((src: any) => ({ ...src, timestamp: new Date(src.timestamp || Date.now()) })),
       confidence: data.confidence || 0,
       analysisId: data.analysisId || `analysis_${Date.now()}`,
       timestamp: new Date(data.timestamp || Date.now())
@@ -201,17 +214,19 @@ export class ProductIntelligenceService {
    * Validate file type for document analysis
    */
   validateFileType(file: File): boolean {
+    // Must match what netlify/functions/product-intelligence.js can read (no Word/Excel).
     const allowedTypes = [
       'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'image/gif',
       'text/plain',
       'text/csv',
-      'application/vnd.ms-excel',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      'text/markdown'
     ];
 
-    return allowedTypes.includes(file.type) || file.name.match(/\.(pdf|doc|docx|txt|csv|xls|xlsx)$/i) !== null;
+    return allowedTypes.includes(file.type) || file.name.match(/\.(pdf|png|jpe?g|webp|gif|txt|csv|md)$/i) !== null;
   }
 
   /**
@@ -230,7 +245,7 @@ export class ProductIntelligenceService {
    * Get supported file types for display
    */
   getSupportedFileTypes(): string {
-    return 'PDF, DOC, DOCX, TXT, CSV, XLS, XLSX';
+    return 'PDF, PNG, JPG, WEBP, GIF, TXT, CSV, MD (max 4 MB)';
   }
 }
 

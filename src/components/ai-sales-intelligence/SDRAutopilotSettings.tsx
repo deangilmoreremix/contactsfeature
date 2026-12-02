@@ -47,6 +47,7 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [loadMessage, setLoadMessage] = useState<string | null>(null);
 
   useEffect(() => {
     loadSDRAutopilotSettings();
@@ -54,10 +55,14 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
 
   const loadSDRAutopilotSettings = async () => {
     setLoading(true);
+    setLoadMessage(null);
     try {
-      setSettings(await loadPanelSettings('sdr_autopilot_settings', defaultSDRAutopilotSettings));
+      const loaded = await loadPanelSettings('sdr_autopilot_settings', defaultSDRAutopilotSettings);
+      setSettings(loaded.value);
+      setLoadMessage(loaded.warning ?? null);
     } catch (error) {
       console.error('Failed to load SDR Autopilot settings:', error);
+      setLoadMessage(errorMessage(error, 'Failed to load SDR Autopilot settings.'));
     } finally {
       setLoading(false);
     }
@@ -298,6 +303,9 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
             </div>
           </div>
 
+          {loadMessage && (
+            <div role="alert" className="rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">{loadMessage}</div>
+          )}
           {saveError && (
             <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{saveError}</div>
           )}

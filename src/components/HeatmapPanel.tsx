@@ -9,8 +9,15 @@ interface HeatmapResponse {
   dealId?: string;
   risk_score?: number;
   reason?: string;
+  next_action?: string;
   factors?: any;
+  persisted?: boolean;
+  persist_error?: string;
+  demo?: boolean;
 }
+
+// Demo/sample deals have no backend record; tell the backend explicitly so it answers with flagged demo output.
+const isDemoId = (id: string) => id.includes("demo") || id.includes("mock") || id.startsWith("sample-");
 
 export const HeatmapPanel: React.FC = () => {
   const [dealId, setDealId] = useState("");
@@ -31,7 +38,11 @@ export const HeatmapPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const json = await callNetlify<HeatmapResponse>("deal-heatmap", { dealId });
+      const id = dealId.trim();
+      const json = await callNetlify<HeatmapResponse>("deal-heatmap", {
+        dealId: id,
+        ...(isDemoId(id) ? { demo: true } : {})
+      });
       setResult(json);
     } catch (e: any) {
       console.error("[HeatmapPanel] error:", e);
@@ -190,6 +201,9 @@ export const HeatmapPanel: React.FC = () => {
                 {result.risk_score ?? "—"}/100
               </span>
             </div>
+            {result.demo && (
+              <p style={{ marginTop: 8, marginBottom: 0, fontSize: 12, color: "#975a16" }}>Demo data</p>
+            )}
             {result.reason && (
               <p
                 style={{
@@ -200,6 +214,16 @@ export const HeatmapPanel: React.FC = () => {
                 }}
               >
                 {result.reason}
+              </p>
+            )}
+            {result.next_action && (
+              <p style={{ marginTop: 8, marginBottom: 0, fontSize: 12, color: "#2d3748" }}>
+                <strong>Next action:</strong> {result.next_action}
+              </p>
+            )}
+            {result.persisted === false && !result.demo && (
+              <p style={{ marginTop: 8, marginBottom: 0, fontSize: 12, color: "#c53030" }}>
+                Not saved to the deal{result.persist_error ? `: ${result.persist_error}` : "."}
               </p>
             )}
           </div>

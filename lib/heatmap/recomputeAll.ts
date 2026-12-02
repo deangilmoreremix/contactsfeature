@@ -1,15 +1,18 @@
 import { supabase } from "../core/supabaseClient";
 import { logger } from "../core/logger";
 import { updateDealRisk } from "./updateDealRisk";
+import type { HeatmapOptions } from "./types";
 
-export async function recomputeAllDealRisks(limit = 50) {
-  const { data, error } = await supabase
+export async function recomputeAllDealRisks(limit = 50, opts: HeatmapOptions = {}) {
+  const db = opts.db ?? supabase;
+  let query = db
     .from("deals")
-    .select("id, stage")
+    .select("id, stage, contacts:contact_id!inner(user_id)")
     .neq("stage", "closed_won")
-    .neq("stage", "closed_lost")
-    .order("updated_at", { ascending: false })
-    .limit(limit);
+    .neq("stage", "closed_lost");
+  if (opts.userId) query = query.eq("contacts.user_id", opts.userId);
+
+  const { data, error } = await query.order("updated_at", { ascending: false }).limit(limit);
 
   if (error) {
     logger.error("Heatmap: failed to fetch deals for recompute", { error });
@@ -21,8 +24,7 @@ export async function recomputeAllDealRisks(limit = 50) {
 
   for (const id of ids) {
     try {
-      const res = await updateDealRisk(id);
-      results.push(res);
+      results.push(await updateDealRisk(id, opts));
     } catch (e) {
       logger.error("Heatmap: failed to recompute risk for deal", { id, e });
     }

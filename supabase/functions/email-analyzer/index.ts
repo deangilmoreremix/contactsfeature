@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createJson } from "../_shared/responses.ts";
+import { isDemoRequest } from "../_shared/demo.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,6 +29,40 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    const requestBody: EmailAnalysisRequest = await req.json();
+
+    // Demo requests: flagged heuristic analysis of the supplied text, no OpenAI call.
+    if (isDemoRequest(requestBody) && requestBody.emailSubject && requestBody.emailBody) {
+      const text = String(requestBody.emailBody);
+      const sentences = text.split(/[.!?]+/).map((x) => x.trim()).filter(Boolean);
+      const words = text.split(/\s+/).filter(Boolean);
+      const hasQuestion = text.includes("?");
+      return new Response(
+        JSON.stringify({
+          metrics: {
+            wordCount: words.length,
+            sentenceCount: sentences.length,
+            avgSentenceLength: sentences.length ? Math.round(words.length / sentences.length) : 0,
+            paragraphCount: text.split(/\n\s*\n/).filter((x) => x.trim()).length,
+            subjectLength: String(requestBody.emailSubject).length,
+          },
+          toneAnalysis: { formal: 25, friendly: 30, persuasive: 20, urgent: 5, informative: 20 },
+          dominantTone: "friendly",
+          qualityScore: 70,
+          responseLikelihood: hasQuestion ? 55 : 40,
+          improvements: [
+            { type: "suggestion", description: "Demo data: end with one specific, low-friction question." },
+            { type: "subject", description: "Demo data: keep the subject under 60 characters." },
+          ],
+          assessment: "Demo data: a heuristic assessment, not a live model analysis.",
+          confidence: 0,
+          model: "demo",
+          demo: true,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
     if (!openaiApiKey) {
       throw new Error("OpenAI API key not configured");
@@ -38,7 +73,7 @@ Deno.serve(async (req: Request) => {
       emailBody,
       context,
       recipient,
-    }: EmailAnalysisRequest = await req.json();
+    } = requestBody;
 
     if (!emailSubject || !emailBody) {
       return new Response(

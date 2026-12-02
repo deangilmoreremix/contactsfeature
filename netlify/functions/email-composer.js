@@ -1,6 +1,8 @@
 const { supabase } = require('./_supabaseClient');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
-const { createStreamingResponse, parseJsonResponse, MODEL_CONFIG } = require('./_streamingUtils');
+const { isDemoRequest, demoResponse } = require('./_demo');
+const { parseJsonResponse, MODEL_CONFIG } = require('./_streamingUtils');
+const { createStreamingResponse } = require('./_openaiClient');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
 const log = createLogger('email-composer');
@@ -63,6 +65,9 @@ exports.handler = withAuth(async (event, user) => {
       body = event.body;
     }
   }
+
+  // Demo requests: flagged demo output, no OpenAI call, no database access.
+  if (isDemoRequest(body)) return demoResponse('email-composer', body, { stream: isStreaming });
 
   const {
     contact,

@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createStructured } from "../_shared/responses.ts"
+import { isDemoRequest } from "../_shared/demo.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -40,9 +41,9 @@ serve(async (req) => {
     }
 
     // Demo contacts keep the original template output; everything else uses the Responses API.
-    if (body.demo === true) {
+    if (isDemoRequest(body)) {
       const personalizedMessage = await generatePersonalizedMessage(contactData, context)
-      return jsonResponse(personalizedMessage)
+      return jsonResponse({ ...personalizedMessage, model: 'demo', demo: true })
     }
 
     try {

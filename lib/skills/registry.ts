@@ -15,14 +15,22 @@ export const skillRegistry: Record<SkillId, Skill> = {
   risk_analysis: riskAnalysisSkill
 };
 
+export function isSkillId(skillId: unknown): skillId is SkillId {
+  return typeof skillId === "string" && Object.prototype.hasOwnProperty.call(skillRegistry, skillId);
+}
+
 export function getSkill(skillId: SkillId): Skill {
-  const skill = skillRegistry[skillId];
-  if (!skill) {
+  if (!isSkillId(skillId)) {
     throw new Error(`Unknown skill: ${skillId}`);
   }
-  return skill;
+  return skillRegistry[skillId];
 }
 
 export function listSkills(): Skill[] {
   return Object.values(skillRegistry);
+}
+
+/** Registry metadata safe to send to the browser (no functions). */
+export function listSkillMeta(): Array<{ id: SkillId; description: string }> {
+  return listSkills().map((s) => ({ id: s.id, description: s.description }));
 }

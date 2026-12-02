@@ -1,10 +1,9 @@
-import { callGemini } from "../core/callGemini";
 import { Skill } from "./types";
 
 export const researchSkill: Skill = {
   id: "research",
   description: "Performs quick prospect or market research.",
-  run: async ({ contact, extra }) => {
+  run: async ({ contact, extra, ai }) => {
     const subject = extra?.subject || contact?.company || contact?.email || "this prospect";
 
     const prompt = `
@@ -20,10 +19,6 @@ Task:
 Keep it short and skimmable in bullet points.
     `;
 
-    const res = await callGemini(prompt, {
-      model: "gemini-1.5-pro"
-    });
-
-    return res;
+    return ai.text(prompt, { tier: "thinking", webSearch: true });
   }
 };

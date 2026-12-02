@@ -1,10 +1,9 @@
-import { callOpenAI } from "../core/callOpenAI";
 import { Skill } from "./types";
 
 export const negotiationSkill: Skill = {
   id: "negotiation",
   description: "Handles negotiating price, value, and objections.",
-  run: async ({ contact, deal, extra }) => {
+  run: async ({ contact, deal, extra, ai }) => {
     const prompt = `
 You are a senior sales negotiator.
 
@@ -24,10 +23,6 @@ Task:
 Return your suggested reply in natural language.
     `;
 
-    const res = await callOpenAI(prompt, {
-      tier: "thinking"
-    });
-
-    return res;
+    return ai.text(prompt, { tier: "thinking" });
   }
 };

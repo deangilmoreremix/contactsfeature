@@ -5,6 +5,8 @@
 
 import { contactAPI } from './contact-api.service';
 import { logger } from './logger.service';
+import { callNetlify } from '../utils/authedFetch';
+import { isDemoContact } from '../demo/demoFixtures';
 import { Contact } from '../types';
 import { ContactAutomation, AutomationExecution } from '../types/automation';
 
@@ -133,20 +135,21 @@ export class AutomationService {
   }
 
   // Action implementations
+  /**
+   * Stores the email through send-contact-email. By default it is saved as a draft; set `config.queue: true`
+   * to hand it to the email queue. Nothing is sent from the browser and a queued email is not "sent" until the
+   * queue processor delivers it, so this only throws when the backend rejects the request.
+   */
   private async sendEmail(contact: Contact, config: any): Promise<void> {
-    const response = await fetch('/.netlify/functions/send-contact-email', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contact,
-        templateId: config.templateId,
-        automationId: config.automationId
-      })
+    await callNetlify('send-contact-email', {
+      contactId: contact.id,
+      ...(config.subject && { subject: config.subject }),
+      ...(config.body && { body: config.body }),
+      ...(config.templateId && { templateId: config.templateId }),
+      ...(config.automationId && { automationId: config.automationId }),
+      status: config.queue === true ? 'queued' : 'draft',
+      ...(isDemoContact(contact as any) && { demo: true })
     });
-
-    if (!response.ok) {
-      throw new Error(`Email sending failed: ${response.statusText}`);
-    }
   }
 
   private async sendNotification(contact: Contact, config: any): Promise<void> {

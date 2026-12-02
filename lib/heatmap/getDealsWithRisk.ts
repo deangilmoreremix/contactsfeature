@@ -1,12 +1,14 @@
 import { supabase } from "../core/supabaseClient";
 import { logger } from "../core/logger";
-import { HeatmapDeal } from "./types";
+import { HeatmapDeal, HeatmapOptions } from "./types";
 
 /**
  * Returns open deals (not closed won/lost) with risk info and contact data.
+ * With `userId` only deals whose contact belongs to that user are returned.
  */
-export async function getDealsWithRisk(): Promise<HeatmapDeal[]> {
-  const { data, error } = await supabase
+export async function getDealsWithRisk(opts: Pick<HeatmapOptions, "db" | "userId"> = {}): Promise<HeatmapDeal[]> {
+  const db = opts.db ?? supabase;
+  let query = db
     .from("deals")
     .select(
       `
@@ -19,17 +21,21 @@ export async function getDealsWithRisk(): Promise<HeatmapDeal[]> {
       objection_level,
       stage_stagnation,
       updated_at,
-      contacts:contact_id (
+      contacts:contact_id!inner (
         id,
         name,
         email,
-        status
+        status,
+        user_id
       )
     `
     )
     .neq("stage", "closed_won")
-    .neq("stage", "closed_lost")
-    .order("risk_score", { ascending: false });
+    .neq("stage", "closed_lost");
+
+  if (opts.userId) query = query.eq("contacts.user_id", opts.userId);
+
+  const { data, error } = await query.order("risk_score", { ascending: false });
 
   if (error) {
     logger.error("Heatmap: failed to fetch deals", { error });

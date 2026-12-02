@@ -13,6 +13,8 @@ interface Persona {
 
 interface LogEntry {
   message: string;
+  level?: string;
+  createdAt?: string;
 }
 
 interface Channels {
@@ -59,13 +61,34 @@ export const AgentControlPanel = () => {
   });
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+
   useEffect(() => {
     loadAgents();
     loadPersonas();
+    loadSavedSettings();
   }, []);
 
-  const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  /** Restores the user's saved defaults (user_ai_settings.settings.agent_control). Real errors are shown. */
+  const loadSavedSettings = async () => {
+    try {
+      const json = await callNetlify<{ settings?: any }>("save-agent-settings", { action: "load" });
+      const s = json.settings;
+      if (!s) return;
+      setAutopilotEnabled(s.autopilotEnabled === true);
+      setSelectedAgent(s.selectedAgent || "");
+      setSelectedPersona(s.selectedPersona || "");
+      if (s.sequenceLength) setSequenceLength(String(s.sequenceLength));
+      if (s.channels) setChannels((prev) => ({ ...prev, ...s.channels }));
+      if (s.skills) setSkills((prev) => ({ ...prev, ...s.skills }));
+      if (typeof s.inbox === "string") setInbox(s.inbox);
+      if (s.quietHours) setQuietHours((prev) => ({ ...prev, ...s.quietHours }));
+    } catch (e) {
+      console.error("Failed to load saved settings:", e);
+      setError(errorMessage(e, "Failed to load saved settings"));
+    }
+  };
 
   const loadAgents = async () => {
     try {
@@ -166,7 +189,7 @@ export const AgentControlPanel = () => {
           value={selectedAgent}
           onChange={(e) => setSelectedAgent(e.target.value)}
         >
-          <option>Select Agent</option>
+          <option value="">Select Agent</option>
           {agents.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name}
@@ -183,7 +206,7 @@ export const AgentControlPanel = () => {
           value={selectedPersona}
           onChange={(e) => setSelectedPersona(e.target.value)}
         >
-          <option>Select Persona</option>
+          <option value="">Select Persona</option>
           {personas.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -247,12 +270,12 @@ export const AgentControlPanel = () => {
 
       {/* Inbox */}
       <div>
-        <label className="font-semibold">AgentMail Inbox</label>
+        <label className="font-semibold">Sending Inbox (email address)</label>
         <input
           className="border p-2 rounded w-full"
           value={inbox}
           onChange={(e) => setInbox(e.target.value)}
-          placeholder="your-inbox@agentmail.to"
+          placeholder="you@yourdomain.com"
         />
       </div>
 
@@ -301,6 +324,10 @@ export const AgentControlPanel = () => {
         <div className="bg-gray-100 p-4 rounded space-y-2 max-h-80 overflow-auto">
           {logs.map((l, idx) => (
             <div key={idx} className="p-2 bg-white rounded shadow">
+              {l.createdAt && (
+                <span className="text-xs text-gray-500 mr-2">{new Date(l.createdAt).toLocaleString()}</span>
+              )}
+              {l.level === "error" && <span className="text-xs text-red-600 mr-2">[error]</span>}
               {l.message}
             </div>
           ))}

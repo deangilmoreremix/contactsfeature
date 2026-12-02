@@ -6,7 +6,7 @@ const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
 const { createLogger, generateCorrelationId } = require('./_logger');
 const { getGTMPrompt } = require('./_gtmPrompts');
 
-const { isDemoRequest, buildDemoResponse } = require('./_demo');
+const { isDemoRequest, demoResponse } = require('./_demo');
 const log = createLogger('reactivation-sdr');
 
 exports.handler = withAuth(async (event, user) => {
@@ -15,11 +15,8 @@ exports.handler = withAuth(async (event, user) => {
   const body = parseBody(event);
   if (!body) return errorResponse(400, 'Invalid JSON body');
 
-  if (isDemoRequest(body)) {
-
-    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(buildDemoResponse('reactivation-sdr', body)) };
-
-  }
+  // Demo requests: flagged demo output, no OpenAI call, no database access.
+  if (isDemoRequest(body)) return demoResponse('reactivation-sdr', body);
 
 
   const { contactId } = body;

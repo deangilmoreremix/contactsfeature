@@ -1,6 +1,8 @@
 const { supabase } = require('./_supabaseClient');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
-const { createStreamingResponse, parseJsonResponse, MODEL_CONFIG, getModelForTask } = require('./_streamingUtils');
+const { isDemoRequest, demoResponse } = require('./_demo');
+const { parseJsonResponse, MODEL_CONFIG, getModelForTask } = require('./_streamingUtils');
+const { createStreamingResponse } = require('./_openaiClient');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
 const log = createLogger('ai-insights');
@@ -52,6 +54,9 @@ exports.handler = withAuth(async (event, user) => {
       body = event.body;
     }
   }
+
+  // Demo requests: flagged demo output, no OpenAI call, no database access.
+  if (isDemoRequest(body)) return demoResponse('ai-insights', body, { stream: isStreaming });
 
   const {
     contact,

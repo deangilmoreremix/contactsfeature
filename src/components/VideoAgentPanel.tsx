@@ -7,11 +7,19 @@ import { SDRUserPreferences } from "../types/sdr-preferences";
 
 interface VideoAgentResponse {
   contactId?: string;
+  jobId?: string | null;
   storyboard?: any;
   script?: string;
-  videoUrl?: string;
-  debug?: any;
+  videoUrl?: string | null;
+  /** 'queued' | 'needs_provider' | 'demo' (videoUrl stays empty until a render provider produces it) */
+  status?: string;
+  message?: string;
+  mood?: string;
+  demo?: boolean;
 }
+
+// Demo/sample contacts have no backend record; tell the backend explicitly so it answers with flagged demo output.
+const isDemoId = (id: string) => id.includes("demo") || id.includes("mock") || id.startsWith("sample-");
 
 export const VideoAgentPanel: React.FC = () => {
   const [contactId, setContactId] = useState("");
@@ -38,7 +46,13 @@ export const VideoAgentPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const json = await callNetlify<VideoAgentResponse>("video-agent", { contactId, productUrl, goal });
+      const id = contactId.trim();
+      const json = await callNetlify<VideoAgentResponse>("video-agent", {
+        contactId: id,
+        productUrl: productUrl.trim(),
+        goal,
+        ...(isDemoId(id) ? { demo: true } : {})
+      });
       setResult(json);
     } catch (e: any) {
       console.error("[VideoAgentPanel] error:", e);
@@ -81,8 +95,8 @@ export const VideoAgentPanel: React.FC = () => {
         </button>
       </div>
       <p style={{ marginTop: 0, marginBottom: 12, fontSize: 13, color: "#4a5568" }}>
-        Auto-generate Loom-style explainer videos and follow-up videos using your product page
-        + AI script + Remotion back-end.
+        Generate a personalised script and storyboard from your product page. Video rendering needs
+        a configured render provider; without one the plan is saved and no video is produced.
       </p>
 
       {error && (
@@ -218,8 +232,25 @@ export const VideoAgentPanel: React.FC = () => {
               marginBottom: 4
             }}
           >
-            Result
+            Result{result.demo ? " (demo data)" : ""}
           </div>
+
+          {result.message && (
+            <div
+              role="status"
+              style={{
+                marginBottom: 8,
+                padding: "6px 8px",
+                borderRadius: 6,
+                background: result.status === "needs_provider" || result.demo ? "#fffaf0" : "#ebf8ff",
+                color: result.status === "needs_provider" || result.demo ? "#975a16" : "#2c5282",
+                fontSize: 12
+              }}
+            >
+              {result.message}
+              {result.status && !result.demo ? ` (status: ${result.status})` : ""}
+            </div>
+          )}
 
           {result.videoUrl && (
             <div style={{ marginBottom: 8 }}>

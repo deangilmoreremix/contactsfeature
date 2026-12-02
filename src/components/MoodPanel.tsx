@@ -6,9 +6,14 @@ import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 interface MoodResponse {
   contactId: string;
   mood: string;
+  reason?: string;
   contact: any;
   deal: any;
+  demo?: boolean;
 }
+
+// Demo/sample contacts have no backend record; tell the backend explicitly so it answers with flagged demo output.
+const isDemoId = (id: string) => id.includes("demo") || id.includes("mock") || id.startsWith("sample-");
 
 export const MoodPanel: React.FC = () => {
   const [contactId, setContactId] = useState("");
@@ -28,7 +33,11 @@ export const MoodPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const json = await callNetlify<MoodResponse>("mood-preview", { contactId });
+      const id = contactId.trim();
+      const json = await callNetlify<MoodResponse>("mood-preview", {
+        contactId: id,
+        ...(isDemoId(id) ? { demo: true } : {})
+      });
       setData(json);
     } catch (e: any) {
       console.error("Mood preview error:", e);
@@ -187,6 +196,12 @@ export const MoodPanel: React.FC = () => {
             <div style={{ fontSize: 16, fontWeight: 700 }}>
               {moodLabel(data.mood)}
             </div>
+            {data.demo && (
+              <div style={{ marginTop: 6, fontSize: 12, color: "#975a16" }}>Demo data</div>
+            )}
+            {data.reason && (
+              <div style={{ marginTop: 6, fontSize: 12, color: "#4a5568" }}>{data.reason}</div>
+            )}
           </div>
 
           <div
@@ -219,7 +234,9 @@ export const MoodPanel: React.FC = () => {
                 margin: 0
               }}
             >
-              {JSON.stringify({ contact: data.contact, deal: data.deal }, null, 2)}
+              {data.deal || data.contact
+                ? JSON.stringify({ contact: data.contact, deal: data.deal ?? "No deal for this contact" }, null, 2)
+                : "No context available."}
             </pre>
           </div>
         </div>

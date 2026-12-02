@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { isDemoRequest, demoResponse } = require('./_demo');
 const { validateContactId, parseBody } = require('./_validation');
 const { createLogger, generateCorrelationId } = require('./_logger');
 const { getGTMPrompt } = require('./_gtmPrompts');
@@ -11,6 +12,9 @@ exports.handler = withAuth(async (event, user) => {
 
   const body = parseBody(event);
   if (!body) return errorResponse(400, 'Invalid JSON body');
+
+  // Demo requests: flagged demo output, no OpenAI call, no database access.
+  if (isDemoRequest(body)) return demoResponse('ai-enrichment', body);
 
   const { contactId, operation } = body;
   const idErr = validateContactId(contactId);

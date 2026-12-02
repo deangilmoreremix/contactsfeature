@@ -6,6 +6,21 @@ import { ModernButton } from '../ui/ModernButton';
 import { AgentModal } from './AgentModal';
 import { Loader2, Sparkles, AlertCircle, CheckCircle } from 'lucide-react';
 
+type CatalogAgent = { id: string; name: string; description?: string };
+// Several buttons mount together (e.g. ContactAIToolbar); share one catalog request and retry after a failure.
+let catalogRequest: Promise<CatalogAgent[]> | null = null;
+function loadAgentCatalog(): Promise<CatalogAgent[]> {
+  if (!catalogRequest) {
+    catalogRequest = callNetlify<{ agents?: CatalogAgent[] }>('get-agents', {})
+      .then((res) => res.agents || [])
+      .catch((err) => {
+        catalogRequest = null;
+        throw err;
+      });
+  }
+  return catalogRequest;
+}
+
 interface AgentButtonProps {
   agentId: string;
   functionName?: string;
@@ -55,15 +70,12 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
 
   const loadAgentMetadata = async () => {
     try {
-      const { data, error } = await supabase
-        .from('agent_metadata')
-        .select('*')
-        .eq('id', agentId)
-        .maybeSingle();
-
-      if (error) throw error;
-      if (!data) throw new Error(`Agent "${agentId}" was not found`);
-      setAgent(data);
+      // Built-in agents (ai-sdr-agent, ...) are not rows in agent_metadata, so resolve through the catalog function,
+      // which merges the built-in list with agent_metadata rows (by id).
+      const agents = await loadAgentCatalog();
+      const found = (agents || []).find((a) => a.id === agentId);
+      if (!found) throw new Error(`Agent "${agentId}" was not found`);
+      setAgent({ id: found.id, name: found.name, description: found.description || '' } as AgentConfig);
     } catch (err) {
       console.error('Failed to load agent metadata:', err);
       setError(`Failed to load agent: ${errorMessage(err, 'unknown error')}`);
@@ -190,14 +202,29 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
       {/* Success/Error Feedback */}
       {executionResult && (
         <div className="fixed bottom-4 right-4 bg-green-50 border border-green-200 rounded-lg p-4 max-w-sm shadow-lg z-50">
-          <div className="flex items-center">
-            <CheckCircle className="w-5 h-5 text-green-600 mr-2" />
-            <div>
-              <div className="font-medium text-green-900">{agent.name} completed</div>
-              <div className="text-sm text-green-700">
-                Execution time: {executionResult.response?.usage?.total_tokens || 0} tokens
+          <div className="flex items-start">
+            <CheckCircle className="w-5 h-5 text-green-600 mr-2 mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-green-900">
+                {agent.name} completed{(executionResult as any).demo ? ' (demo data)' : ''}
+              </div>
+              {executionResult.response?.output_text && (
+                <div className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-sm text-green-800">
+                  {executionResult.response.output_text}
+                </div>
+              )}
+              <div className="mt-1 text-xs text-green-700">
+                {executionResult.run?.execution_time_ms != null ? `Took ${executionResult.run.execution_time_ms} ms` : ''}
               </div>
             </div>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              className="ml-2 text-green-700 hover:text-green-900"
+              onClick={() => setExecutionResult(null)}
+            >
+              ×
+            </button>
           </div>
         </div>
       )}

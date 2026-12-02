@@ -1,4 +1,5 @@
 import { upsertMemory } from "./upsertMemory";
+import type { DbClient } from "./db";
 
 export async function updateLongTerm(
   contactId: string,
@@ -7,12 +8,13 @@ export async function updateLongTerm(
     win_loss_patterns?: string;
     key_preferences?: string;
     extra?: any;
-  }
+  },
+  db?: DbClient
 ) {
   const data = {
     ...payload,
     timestamp: new Date().toISOString()
   };
 
-  await upsertMemory(contactId, "long", data);
+  return upsertMemory(contactId, "long", data, db);
 }

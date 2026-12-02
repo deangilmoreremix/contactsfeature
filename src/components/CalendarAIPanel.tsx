@@ -19,9 +19,28 @@ interface CalendarListResponse {
   events: CalendarEvent[];
 }
 
-interface ScheduleResponse {
-  event: CalendarEvent;
+interface Proposal {
+  start: string;
+  end: string;
+  reason?: string;
 }
+
+interface ScheduleResponse {
+  event: CalendarEvent | null;
+  proposals?: Proposal[];
+  source?: string;
+  notified?: boolean;
+  notification?: { notified: boolean; status: string; reason?: string };
+  demo?: boolean;
+}
+
+const browserTimezone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+};
 
 export const CalendarAIPanel: React.FC = () => {
   const [contactId, setContactId] = useState("");
@@ -31,6 +50,8 @@ export const CalendarAIPanel: React.FC = () => {
   const [scheduling, setScheduling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loadEvents = async () => {
     setLoadingList(true);
@@ -50,18 +71,44 @@ export const CalendarAIPanel: React.FC = () => {
     loadEvents();
   }, []);
 
-  const handleSchedule = async () => {
+  const handleSchedule = async (chosen?: string) => {
     setError(null);
+    setNotice(null);
 
-    if (!contactId || !datetime) {
-      setError("Please enter both contact ID and datetime.");
+    const when = chosen || datetime;
+    if (!contactId) {
+      setError("Please enter a contact ID.");
       return;
     }
 
     setScheduling(true);
     try {
-      const data = await callNetlify<ScheduleResponse>("calendar-schedule", { contactId, datetime });
-      setEvents((prev) => [data.event, ...prev]);
+      const isDemo = contactId.includes("demo") || contactId.includes("mock") || contactId.startsWith("sample-");
+      const data = await callNetlify<ScheduleResponse>("calendar-schedule", {
+        contactId,
+        timezone: browserTimezone(),
+        ...(when ? { datetime: when } : {}),
+        ...(isDemo ? { demo: true } : {}),
+      });
+      if (!data.event) {
+        // No time given: the backend returns free slots instead of booking anything.
+        setProposals(data.proposals || []);
+        setNotice(
+          (data.proposals || []).length === 0
+            ? "No free slots found in the next two weeks."
+            : "Pick a suggested time to book it."
+        );
+        return;
+      }
+      setEvents((prev) => [data.event as CalendarEvent, ...prev]);
+      setProposals([]);
+      setNotice(
+        data.demo
+          ? "Demo meeting shown only; nothing was saved or sent."
+          : data.notified
+            ? "Meeting booked. Confirmation email queued."
+            : `Meeting booked. No notification sent${data.notification?.reason ? `: ${data.notification.reason}` : ""}.`
+      );
       setContactId("");
       setDatetime("");
     } catch (e: any) {
@@ -147,7 +194,7 @@ export const CalendarAIPanel: React.FC = () => {
           <label
             style={{ display: "block", fontSize: 13, fontWeight: 500, marginBottom: 4 }}
           >
-            Datetime (ISO)
+            Datetime (ISO, optional - leave empty for suggestions)
           </label>
           <input
             value={datetime}
@@ -164,7 +211,7 @@ export const CalendarAIPanel: React.FC = () => {
           />
           <button
             type="button"
-            onClick={handleSchedule}
+            onClick={() => handleSchedule()}
             disabled={scheduling}
             style={{
               width: "100%",
@@ -178,8 +225,20 @@ export const CalendarAIPanel: React.FC = () => {
               cursor: scheduling ? "default" : "pointer"
             }}
           >
-            {scheduling ? "Scheduling..." : "Schedule Meeting"}
+            {scheduling ? "Scheduling..." : datetime ? "Schedule Meeting" : "Suggest Times"}
           </button>
+          {proposals.map((p) => (
+            <button
+              key={p.start}
+              type="button"
+              disabled={scheduling}
+              onClick={() => handleSchedule(p.start)}
+              title={p.reason}
+              style={{ display: "block", width: "100%", marginTop: 6, padding: "6px 10px", borderRadius: 8, border: "1px solid #cbd5e0", background: "#f7fafc", fontSize: 12, cursor: "pointer", textAlign: "left" }}
+            >
+              {new Date(p.start).toLocaleString()}
+            </button>
+          ))}
         </div>
 
         <div
@@ -237,6 +296,12 @@ export const CalendarAIPanel: React.FC = () => {
           )}
         </div>
       </div>
+
+      {notice && !error && (
+        <div style={{ marginTop: 4, padding: "8px 10px", borderRadius: 8, background: "#f0fff4", color: "#276749", fontSize: 13 }}>
+          {notice}
+        </div>
+      )}
 
       {error && (
         <div

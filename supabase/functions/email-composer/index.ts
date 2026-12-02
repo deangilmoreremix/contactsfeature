@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createJson } from "../_shared/responses.ts";
+import { isDemoRequest } from "../_shared/demo.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -37,6 +38,31 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    const requestBody: EmailCompositionRequest = await req.json();
+
+    // Demo requests: flagged canned output, no OpenAI call, nothing stored.
+    if (isDemoRequest(requestBody)) {
+      const demoContact = requestBody.contact || ({} as EmailCompositionRequest["contact"]);
+      const demoName = demoContact.firstName || (demoContact.name || "there").split(" ")[0];
+      const demoCompany = demoContact.company || "your company";
+      return new Response(
+        JSON.stringify({
+          subject: `Quick idea for ${demoCompany}`,
+          body: `Hi ${demoName},\n\n[Demo content] I noticed ${demoCompany} is growing. Teams like yours use SmartCRM to cut follow-up time in half. Worth a 15-minute chat this week?\n\nBest,\n[Your Name]`,
+          purpose: requestBody.purpose || "introduction",
+          tone: requestBody.tone || "professional",
+          confidence: 0,
+          model: "demo",
+          demo: true,
+          webResearchUsed: false,
+          sources: [],
+          images: [],
+          bannerImageUrl: null,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
     if (!openaiApiKey) {
       throw new Error("OpenAI API key not configured");
@@ -52,7 +78,7 @@ Deno.serve(async (req: Request) => {
       companyContext,
       generateImages = false,
       campaignId,
-    }: EmailCompositionRequest = await req.json();
+    } = requestBody;
 
     if (!contact || !purpose) {
       return new Response(

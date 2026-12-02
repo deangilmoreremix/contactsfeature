@@ -17,7 +17,11 @@ interface MemoryResponse {
     mid: MemoryLayer[];
     long: MemoryLayer[];
   };
+  demo?: boolean;
 }
+
+// Demo/sample contacts have no backend record; tell the backend explicitly so it answers with flagged demo output.
+const isDemoId = (id: string) => id.includes("demo") || id.includes("mock") || id.startsWith("sample-");
 
 export const MemoryPanel: React.FC = () => {
   const [contactId, setContactId] = useState("");
@@ -37,7 +41,11 @@ export const MemoryPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const data = await callNetlify<MemoryResponse>("memory-get", { contactId });
+      const id = contactId.trim();
+      const data = await callNetlify<MemoryResponse>("memory-get", {
+        contactId: id,
+        ...(isDemoId(id) ? { demo: true } : {})
+      });
       setMem(data);
     } catch (e: any) {
       console.error("Memory get error:", e);
@@ -200,17 +208,22 @@ export const MemoryPanel: React.FC = () => {
       )}
 
       {mem && (
-        <div
-          style={{
-            display: "flex",
-            gap: 16,
-            flexWrap: "wrap"
-          }}
-        >
-          {renderLayer("Short-Term", mem.memory.short)}
-          {renderLayer("Mid-Term", mem.memory.mid)}
-          {renderLayer("Long-Term", mem.memory.long)}
-        </div>
+        <>
+          {mem.demo && (
+            <div style={{ marginBottom: 8, fontSize: 12, color: "#975a16" }}>Demo data</div>
+          )}
+          <div
+            style={{
+              display: "flex",
+              gap: 16,
+              flexWrap: "wrap"
+            }}
+          >
+            {renderLayer("Short-Term", mem.memory?.short ?? [])}
+            {renderLayer("Mid-Term", mem.memory?.mid ?? [])}
+            {renderLayer("Long-Term", mem.memory?.long ?? [])}
+          </div>
+        </>
       )}
 
       {showSettings && (

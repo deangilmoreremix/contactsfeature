@@ -2,6 +2,9 @@ const { supabase } = require('./_supabaseClient');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { runToolLoop } = require('./_responses');
 
+// Shared with agents-sdk-run.js so both endpoints use the same AE system prompt.
+const AE_INSTRUCTIONS = 'You are an Account Executive (AE) agent. Focus on closing deals, building relationships, and moving opportunities forward. Use the tools to act, then give a clear action plan with next steps.';
+
 const AE_TOOLS = [
   {
     type: 'function',
@@ -121,7 +124,7 @@ exports.handler = withAuth(async (event, user) => {
 
     const result = await runToolLoop({
       tier: 'ae',
-      instructions: 'You are an Account Executive (AE) agent. Focus on closing deals, building relationships, and moving opportunities forward. Use the tools to act, then give a clear action plan with next steps.',
+      instructions: AE_INSTRUCTIONS,
       input: buildAEAgentPrompt(contact, deal, memory || []),
       tools: AE_TOOLS,
       handlers: buildHandlers({ contact, deal, user, autoSend: autoSend === true }),
@@ -223,3 +226,6 @@ Focus on being helpful, professional, and closing-oriented while maintaining rel
 
   return prompt;
 }
+
+exports.AE_INSTRUCTIONS = AE_INSTRUCTIONS;
+exports.buildAEAgentPrompt = buildAEAgentPrompt;

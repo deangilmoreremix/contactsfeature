@@ -15,7 +15,9 @@ interface SkillsListResponse {
 interface SkillRunResponse {
   skillId: string;
   contactId: string;
+  dealId?: string | null;
   result: any;
+  demo?: boolean;
 }
 
 export const SkillsPanel: React.FC = () => {
@@ -35,7 +37,7 @@ export const SkillsPanel: React.FC = () => {
       const data = await callNetlify<SkillsListResponse>("skills-api", { action: "list" });
       setSkills(data.skills || []);
       if (data.skills && data.skills.length > 0) {
-        setSelectedSkill(data.skills[0].id);
+        setSelectedSkill(data.skills[0]!.id);
       }
     } catch (e: any) {
       console.error("Skills list error:", e);
@@ -64,7 +66,13 @@ export const SkillsPanel: React.FC = () => {
 
     setRunning(true);
     try {
-      const data = await callNetlify<SkillRunResponse>("skills-api", { skillId: selectedSkill, contactId });
+      const isDemo = contactId.includes("demo") || contactId.includes("mock") || contactId.startsWith("sample-");
+      const data = await callNetlify<SkillRunResponse>("skills-api", {
+        action: "run",
+        skillId: selectedSkill,
+        contactId,
+        ...(isDemo ? { demo: true } : {}),
+      });
       setResult(data);
     } catch (e: any) {
       console.error("Skills run error:", e);
@@ -221,6 +229,7 @@ export const SkillsPanel: React.FC = () => {
           <div style={{ fontSize: 13, marginBottom: 6 }}>
             ✅ Skill <strong>{result.skillId}</strong> ran for contact{" "}
             <span style={{ fontFamily: "monospace" }}>{result.contactId}</span>
+            {result.demo && <span style={{ marginLeft: 8, color: "#975a16" }}>(demo data, no AI call)</span>}
           </div>
           <pre
             style={{
@@ -234,7 +243,7 @@ export const SkillsPanel: React.FC = () => {
               margin: 0
             }}
           >
-            {JSON.stringify(result.result, null, 2)}
+            {typeof result.result === "string" ? result.result : JSON.stringify(result.result, null, 2)}
           </pre>
         </div>
       )}

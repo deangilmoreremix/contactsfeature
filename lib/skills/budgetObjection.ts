@@ -1,10 +1,9 @@
-import { callOpenAI } from "../core/callOpenAI";
 import { Skill } from "./types";
 
 export const budgetObjectionSkill: Skill = {
   id: "budget_objection",
   description: "Responds when a prospect says they don't have budget.",
-  run: async ({ contact, deal, lastMessage }) => {
+  run: async ({ contact, deal, lastMessage, ai }) => {
     const prompt = `
 The prospect has raised a **budget objection**.
 
@@ -24,10 +23,6 @@ Task:
 Return your reply email/message only.
     `;
 
-    const res = await callOpenAI(prompt, {
-      tier: "default"
-    });
-
-    return res;
+    return ai.text(prompt, { tier: "default" });
   }
 };

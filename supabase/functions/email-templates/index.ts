@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createJson } from "../_shared/responses.ts";
+import { isDemoRequest } from "../_shared/demo.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -59,13 +60,37 @@ Deno.serve(async (req: Request) => {
 
     if (req.method === "POST") {
       const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
+      const requestBody = await req.json();
       const {
         action,
         templateData,
         aiGenerate,
         category,
         purpose,
-      } = await req.json();
+      } = requestBody;
+
+      // Demo requests: flagged canned template, no OpenAI call, nothing saved to the database.
+      if (isDemoRequest(requestBody) && (action === "generate" || action === "create")) {
+        const demoTemplate =
+          action === "create" && templateData
+            ? { ...templateData, id: "demo-template", is_default: false, is_ai_generated: false }
+            : {
+                id: "demo-template",
+                name: "Demo intro template",
+                description: "Demo data: a sample introduction template.",
+                category: category || "general",
+                subject: "Quick idea for {{company_name}}",
+                body: "Hi {{first_name}},\n\n[Demo content] I thought {{company_name}} might benefit from a faster follow-up process. Open to a short chat?\n\nBest,\n{{sender_name}}",
+                variables: ["first_name", "company_name", "sender_name"],
+                is_default: false,
+                is_ai_generated: true,
+                model: "demo",
+              };
+        return new Response(
+          JSON.stringify({ success: true, template: demoTemplate, aiGenerated: action === "generate", demo: true }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
 
       if (action === "generate" && aiGenerate && openaiApiKey) {
         const systemPrompt = `You are an expert email template designer for B2B sales. Create professional, reusable email templates with:

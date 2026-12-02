@@ -6,7 +6,7 @@ const { createLogger, generateCorrelationId } = require('./_logger');
 const { getGTMPrompt } = require('./_gtmPrompts');
 const { extractPreferences, buildPreferencesPromptBlock, resolveModel, resolveTemperature, resolveMaxTokens } = require('./_sdrPreferences');
 
-const { isDemoRequest, buildDemoResponse } = require('./_demo');
+const { isDemoRequest, demoResponse } = require('./_demo');
 const log = createLogger('follow-up-sdr');
 
 // Main handler - supports both streaming and non-streaming
@@ -31,11 +31,8 @@ exports.handler = withAuth(async (event, user) => {
     }
   }
 
-  if (isDemoRequest(body)) {
-
-    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(buildDemoResponse('follow-up-sdr', body)) };
-
-  }
+  // Demo requests: flagged demo output, no OpenAI call, no database access.
+  if (isDemoRequest(body)) return demoResponse('follow-up-sdr', body, { stream: isStreaming });
 
 
   const { contactId, followUpNumber: rawFollowUp, preferences = {} } = body;
