@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { executeDealAi } from '../../ai/deal/executeDealAi';
+import { gpt52EnrichmentService } from '../../services/gpt52EnrichmentService';
+import { isDemoContact } from '../../demo/demoFixtures';
 import { metorialService } from '../../services/metorialService';
 import { sanitizeHtml } from '../../utils/validation';
 
@@ -27,20 +29,15 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
   } | null>(null);
   const [results, setResults] = useState<SDRResult[]>([]);
   const [showModal, setShowModal] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [selectedResult, setSelectedResult] = useState<SDRResult | null>(null);
 
   const handleSDRTask = async (task: string, options: any = {}) => {
     setLoading(task);
+    setError(null);
 
-    // Check if this is a demo/mock contact (only for product demos)
-    const isDemoMode = import.meta.env.DEV ||
-                      window.location.hostname === 'localhost' ||
-                      window.location.hostname.includes('demo') ||
-                      window.location.hostname.includes('staging') ||
-                      window.location.hostname.includes('netlify');
-
-    const isMockContact = isDemoMode && (
-      contact?.isMockData ||
+    // Demo/sample contacts use pre-built campaigns; real contacts always call the backend.
+    const isMockContact = isDemoContact(contact as any) || !!(
       contact?.id?.includes('demo-contact') ||
       contact?.id?.includes('sample-contact') ||
       contact?.name?.includes('[Demo]') ||
@@ -97,8 +94,6 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
           currentStep: 'Initiating GPT-5.2 reasoning engine'
         });
 
-        await new Promise(resolve => setTimeout(resolve, 500));
-
         setCampaignProgress({
           task,
           step: 2,
@@ -131,8 +126,6 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
           totalSteps: 4,
           currentStep: 'Analyzing insights and generating recommendations'
         });
-
-        await new Promise(resolve => setTimeout(resolve, 500));
 
         setCampaignProgress({
           task,
@@ -228,6 +221,7 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
         if (onSequenceGenerated) onSequenceGenerated(transformedResult);
       } catch (error) {
         console.error('GPT-5.2 AI research failed:', error);
+        setError(error instanceof Error && error.message ? error.message : 'AI research failed.');
       } finally {
         setLoading(null);
         setCampaignProgress(null);
@@ -253,18 +247,12 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
     });
 
     try {
-      // Simulate campaign creation progress
-      for (let i = 0; i < campaignSteps.length; i++) {
-        setCampaignProgress({
-          task,
-          step: i + 1,
-          totalSteps: campaignSteps.length,
-          currentStep: campaignSteps[i] || 'Processing campaign data'
-        });
-
-        // Wait between steps (simulate processing time)
-        await new Promise(resolve => setTimeout(resolve, 800 + Math.random() * 400));
-      }
+      setCampaignProgress({
+        task,
+        step: 1,
+        totalSteps: 1,
+        currentStep: 'Generating personalized campaign with AI...'
+      });
 
       // Determine sequence length based on task type
       const getSequenceLength = (taskType: string) => {
@@ -302,7 +290,7 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
       if (onSequenceGenerated) onSequenceGenerated(result);
     } catch (error) {
       console.error('SDR generation failed:', error);
-      // Show error notification
+      setError(error instanceof Error && error.message ? error.message : 'SDR generation failed.');
     } finally {
       setLoading(null);
       setCampaignProgress(null);
@@ -381,6 +369,11 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
   return (
     <>
       <div className="sdr-buttons">
+        {error && (
+          <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
         <div className="mb-4 p-3 bg-blue-50 rounded-lg">
           <div className="flex items-center gap-2 mb-2">
             <span className="px-2 py-1 bg-blue-600 text-white text-xs rounded">GPT-5.2 THINKING</span>

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,13 +23,24 @@ serve(async (req) => {
       }
     )
 
-    const { data, predictionType, timeFrame } = await req.json()
+    const { data, predictionType, timeFrame, demo } = await req.json()
 
-    const predictions = await generatePredictions(data, predictionType, timeFrame)
+    if (!data || typeof data !== 'object') {
+      return jsonResponse({ error: 'Missing "data" object in request body' }, 400)
+    }
 
-    return new Response(JSON.stringify(predictions), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    // Demo contacts keep the original heuristic forecasts; everything else uses the Responses API.
+    if (demo === true) {
+      const predictions = await generatePredictions(data, predictionType, timeFrame)
+      return jsonResponse(predictions)
+    }
+
+    try {
+      const predictions = await generateAiPredictions(data, predictionType, typeof timeFrame === 'string' ? timeFrame : undefined)
+      return jsonResponse(predictions)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -828,5 +840,231 @@ function getTimeFramePeriods(timeFrame: string): number {
     case '1year': return 365
     case '2years': return 730
     default: return 30
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[predictive-analytics] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const PREDICTION_SCHEMA = {
+  type: 'object',
+  properties: {
+    forecasts: {
+      type: 'object',
+      properties: {
+        metrics: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'Metric name, e.g. "revenue", "openRate".' },
+              current: { type: ['number', 'null'] },
+              predicted: { type: ['number', 'null'] },
+              unit: { type: ['string', 'null'] },
+              trend: { type: 'string', enum: ['increasing', 'declining', 'stable', 'insufficient_data'] },
+              changePercent: { type: ['number', 'null'] },
+              rangeLow: { type: ['number', 'null'] },
+              rangeHigh: { type: ['number', 'null'] },
+              confidence: { type: 'integer', description: '0-100; low for short series.' },
+              basis: { type: 'string', description: 'What in the supplied data supports this forecast.' },
+            },
+            required: ['name', 'current', 'predicted', 'unit', 'trend', 'changePercent', 'rangeLow', 'rangeHigh', 'confidence', 'basis'],
+          },
+        },
+        atRiskContacts: {
+          type: 'array',
+          description: 'Only for churn predictions, only for customers present in the data.',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: ['string', 'null'] },
+              name: { type: ['string', 'null'] },
+              churnProbability: { type: 'number', description: '0 to 1.' },
+              riskFactors: { type: 'array', items: { type: 'string' } },
+              predictedChurnDate: { type: ['string', 'null'], description: 'YYYY-MM-DD or null.' },
+            },
+            required: ['id', 'name', 'churnProbability', 'riskFactors', 'predictedChurnDate'],
+          },
+        },
+        bottlenecks: {
+          type: 'array',
+          description: 'Only for conversion/funnel predictions, derived from the supplied funnel counts.',
+          items: {
+            type: 'object',
+            properties: {
+              from: { type: 'string' },
+              to: { type: 'string' },
+              dropOffRate: { type: 'integer', description: 'Percent.' },
+              severity: { type: 'string', enum: ['medium', 'high', 'critical'] },
+              suggestion: { type: 'string' },
+            },
+            required: ['from', 'to', 'dropOffRate', 'severity', 'suggestion'],
+          },
+        },
+        churnReasons: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { reason: { type: 'string' }, customers: { type: 'integer' } },
+            required: ['reason', 'customers'],
+          },
+          description: 'Only reasons supported by fields in the data.',
+        },
+        notes: { type: 'string', description: 'Caveats about the forecasts.' },
+      },
+      required: ['metrics', 'atRiskContacts', 'bottlenecks', 'churnReasons', 'notes'],
+    },
+    trends: {
+      type: 'object',
+      properties: {
+        overall: { type: 'string', enum: ['improving', 'stable', 'declining', 'unknown'] },
+        significantChanges: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              metric: { type: 'string' },
+              trend: { type: 'string' },
+              magnitude: { type: ['number', 'null'] },
+            },
+            required: ['metric', 'trend', 'magnitude'],
+          },
+        },
+        emergingPatterns: { type: 'array', items: { type: 'string' } },
+        seasonalTrends: { type: 'array', items: { type: 'string' }, description: 'Only if the series is long enough to show seasonality.' },
+      },
+      required: ['overall', 'significantChanges', 'emergingPatterns', 'seasonalTrends'],
+    },
+    recommendations: { type: 'array', items: { type: 'string' } },
+    dataGaps: { type: 'array', items: { type: 'string' } },
+    confidence: { type: 'integer', description: '0-100 overall; low when series are short or sparse.' },
+  },
+  required: ['forecasts', 'trends', 'recommendations', 'dataGaps', 'confidence'],
+}
+
+function numericValue(item: any): number | null {
+  const v = typeof item === 'number' ? item : item?.value
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+function describeSeries(values: number[]) {
+  const n = values.length
+  const mean = values.reduce((a, b) => a + b, 0) / n
+  const xMean = (n - 1) / 2
+  let num = 0
+  let den = 0
+  values.forEach((v, i) => {
+    num += (i - xMean) * (v - mean)
+    den += (i - xMean) ** 2
+  })
+  const slope = den === 0 ? 0 : num / den
+  return {
+    points: n,
+    first: values[0],
+    last: values[n - 1],
+    min: Math.min(...values),
+    max: Math.max(...values),
+    mean: Math.round(mean * 1000) / 1000,
+    slopePerStep: Math.round(slope * 1000) / 1000,
+    linearProjectionNextStep: Math.round((values[n - 1] + slope) * 1000) / 1000,
+  }
+}
+
+/** Deterministic statistics the model must use for numbers instead of guessing. */
+function computeSeriesStatistics(data: any) {
+  const stats: Record<string, any> = {}
+  for (const [key, value] of Object.entries(data)) {
+    if (!Array.isArray(value) || value.length < 2) continue
+    const direct = value.map(numericValue)
+    if (direct.every((v) => v !== null)) {
+      stats[key] = describeSeries(direct as number[])
+      continue
+    }
+    if (value.length < 3 || typeof value[0] !== 'object' || value[0] === null) continue
+    const fields = Object.keys(value[0]).filter((f) => typeof (value[0] as any)[f] === 'number' && !/id$/i.test(f))
+    for (const field of fields) {
+      const series = value.map((item: any) => (typeof item?.[field] === 'number' ? item[field] : null))
+      if (series.every((v) => v !== null)) stats[`${key}.${field}`] = describeSeries(series as number[])
+    }
+  }
+  return stats
+}
+
+async function generateAiPredictions(data: any, predictionType: string, timeFrame?: string) {
+  const type = predictionType || 'general'
+  const horizon = timeFrame || '30days'
+  const statistics = computeSeriesStatistics(data)
+
+  const { data: ai, model, citations } = await createStructured<any>({
+    tier: 'thinking',
+    instructions: [
+      'You are a forecasting analyst inside a CRM for a solopreneur.',
+      `Prediction type: ${type}. Horizon: ${horizon}.`,
+      'Base every number on the supplied data and the supplied computed statistics (linear slope and projection per data step). Do NOT invent history, benchmarks, industry rates or conversion assumptions that are not in the data.',
+      'If a series has fewer than 4 points, or there is no data for the requested prediction type, return trend "insufficient_data" with null predictions, a low confidence and list what is missing in dataGaps. An honest "not enough data" beats a confident guess.',
+      'Give ranges (rangeLow/rangeHigh) that widen as the series gets shorter or noisier. Seasonality claims need at least 12 data points.',
+      'atRiskContacts only for customers present in the data, with risk factors taken from their fields. bottlenecks only from supplied funnel counts.',
+      'Recommendations must follow from the findings and be concrete.',
+      `Today's date is ${todayIso()}.`,
+    ].join('\n'),
+    input: `Data (JSON):\n${compact(data, 24000)}\n\nComputed statistics (JSON):\n${compact(statistics, 8000)}`,
+    schema: PREDICTION_SCHEMA,
+    schemaName: 'crm_predictions',
+    maxOutputTokens: 3000,
+  })
+
+  const probabilities: Record<string, any> = {}
+  for (const m of ai.forecasts.metrics) {
+    probabilities[m.name] = {
+      confidence: m.confidence,
+      range: m.rangeLow !== null && m.rangeHigh !== null ? { lower: m.rangeLow, upper: m.rangeHigh } : null,
+    }
+  }
+
+  return {
+    inputData: data,
+    predictionType: type,
+    timeFrame: horizon,
+    forecasts: ai.forecasts,
+    probabilities,
+    trends: ai.trends,
+    recommendations: ai.recommendations,
+    confidence: ai.confidence,
+    dataGaps: ai.dataGaps,
+    computedStatistics: statistics,
+    model,
+    citations,
+    generatedAt: new Date().toISOString(),
   }
 }

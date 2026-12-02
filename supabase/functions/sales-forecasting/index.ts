@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Sales Forecasting Edge Function - ProductIntel Pro
@@ -19,6 +20,10 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface SalesForecastingRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
+  /** Alias accepted from older frontend callers; treated as pipelineData. */
+  pipeline?: any[];
   forecastType: 'pipeline' | 'revenue' | 'quota_attainment' | 'seasonal' | 'risk_analysis';
   timeRange: {
     startDate: string;
@@ -219,7 +224,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -234,6 +239,9 @@ serve(async (req) => {
     }
 
     const requestData: SalesForecastingRequest = await req.json()
+    if ((!requestData.pipelineData || requestData.pipelineData.length === 0) && Array.isArray(requestData.pipeline)) {
+      requestData.pipelineData = requestData.pipeline
+    }
 
     if (!requestData.pipelineData || requestData.pipelineData.length === 0) {
       return new Response(
@@ -245,8 +253,24 @@ serve(async (req) => {
       )
     }
 
-    // Generate comprehensive sales forecast
-    const forecast = await generateSalesForecast(requestData)
+    let forecast: any
+    let modelUsed = 'demo-heuristic'
+
+    if (requestData.demo === true) {
+      forecast = await generateSalesForecast(requestData)
+    } else {
+      try {
+        const generated = await generateSalesForecastWithModel(requestData)
+        forecast = generated.forecast
+        modelUsed = generated.model
+      } catch (aiError) {
+        console.error('Sales forecasting model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI sales forecast failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the forecast generation
     await supabaseClient
@@ -254,7 +278,7 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'sales-forecasting',
-        model_id: 'forecast-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(forecast).length,
         success: true
       })
@@ -1118,4 +1142,232 @@ function generateExecutiveSummary(
     majorRisks,
     recommendedActions
   }
+}
+
+const NUM_ARR_ITEM = (props: Record<string, unknown>) => ({
+  type: "array",
+  items: { type: "object", properties: props, required: Object.keys(props) },
+});
+const SF_STR_ARR = { type: "array", items: { type: "string" } };
+
+const SALES_FORECAST_SCHEMA = {
+  type: "object",
+  properties: {
+    forecastedRevenue: { type: "number", description: "Expected revenue for the time range, same currency units as deal values" },
+    confidenceLevel: { type: "number", description: "0-100" },
+    winProbability: { type: "number", description: "Blended pipeline win probability 0-100" },
+    historicalAccuracy: { type: "number", description: "0-100; 0 when no historical data was supplied" },
+    keyDrivers: SF_STR_ARR,
+    majorRisks: SF_STR_ARR,
+    recommendedActions: SF_STR_ARR,
+    baseCase: {
+      type: "object",
+      properties: {
+        totalRevenue: { type: "number" },
+        lower: { type: "number" },
+        upper: { type: "number" },
+        confidence: { type: "number", description: "0-100" },
+        periodBreakdown: NUM_ARR_ITEM({ period: { type: "string" }, value: { type: "number" } }),
+      },
+      required: ["totalRevenue", "lower", "upper", "confidence", "periodBreakdown"],
+    },
+    optimisticCase: {
+      type: "object",
+      properties: { totalRevenue: { type: "number" }, assumptions: SF_STR_ARR, probability: { type: "number", description: "0-100" } },
+      required: ["totalRevenue", "assumptions", "probability"],
+    },
+    pessimisticCase: {
+      type: "object",
+      properties: { totalRevenue: { type: "number" }, assumptions: SF_STR_ARR, probability: { type: "number", description: "0-100" } },
+      required: ["totalRevenue", "assumptions", "probability"],
+    },
+    bottleneckStages: SF_STR_ARR,
+    overallRiskScore: { type: "number", description: "0-100, higher is riskier" },
+    riskFactors: NUM_ARR_ITEM({
+      factor: { type: "string" },
+      impact: { type: "number", description: "0-100" },
+      probability: { type: "number", description: "0-100" },
+      mitigationStrategy: { type: "string" },
+      owner: { type: "string" },
+    }),
+    earlyWarningSignals: SF_STR_ARR,
+    contingencyPlans: NUM_ARR_ITEM({
+      scenario: { type: "string" },
+      trigger: { type: "string" },
+      action: { type: "string" },
+      responsibleParty: { type: "string" },
+    }),
+    highProbabilityDeals: NUM_ARR_ITEM({
+      id: { type: "string" },
+      name: { type: "string" },
+      value: { type: "number" },
+      probability: { type: "number" },
+      closingDate: { type: "string" },
+      keyFactors: SF_STR_ARR,
+    }),
+    accelerationOpportunities: NUM_ARR_ITEM({
+      id: { type: "string" },
+      name: { type: "string" },
+      currentStage: { type: "string" },
+      recommendedActions: SF_STR_ARR,
+      potentialImpact: { type: "number" },
+      timeToClose: { type: "number", description: "days" },
+    }),
+    improvementRecommendations: SF_STR_ARR,
+    immediateActions: NUM_ARR_ITEM({
+      action: { type: "string" },
+      priority: { type: "string", enum: ["high", "medium", "low"] },
+      expectedImpact: { type: "number" },
+      timeline: { type: "string" },
+      owner: { type: "string" },
+    }),
+    strategicRecommendations: NUM_ARR_ITEM({
+      recommendation: { type: "string" },
+      rationale: { type: "string" },
+      implementationSteps: SF_STR_ARR,
+      expectedOutcome: { type: "string" },
+      timeframe: { type: "string" },
+    }),
+    teamCoaching: NUM_ARR_ITEM({
+      focusArea: { type: "string" },
+      currentPerformance: { type: "number" },
+      targetPerformance: { type: "number" },
+      coachingTips: SF_STR_ARR,
+      trainingRecommendations: SF_STR_ARR,
+    }),
+    trends: NUM_ARR_ITEM({ period: { type: "string" }, value: { type: "number" }, change: { type: "number", description: "percent change vs previous period" } }),
+    predictions: NUM_ARR_ITEM({ month: { type: "string" }, projected: { type: "number" }, confidence: { type: "number", description: "0-100" } }),
+    insights: SF_STR_ARR,
+  },
+  required: [
+    "forecastedRevenue", "confidenceLevel", "winProbability", "historicalAccuracy", "keyDrivers", "majorRisks", "recommendedActions",
+    "baseCase", "optimisticCase", "pessimisticCase", "bottleneckStages", "overallRiskScore", "riskFactors", "earlyWarningSignals",
+    "contingencyPlans", "highProbabilityDeals", "accelerationOpportunities", "improvementRecommendations", "immediateActions",
+    "strategicRecommendations", "teamCoaching", "trends", "predictions", "insights",
+  ],
+};
+
+async function generateSalesForecastWithModel(request: SalesForecastingRequest): Promise<{ forecast: any; model: string }> {
+  const { forecastType, timeRange, pipelineData, historicalData, marketFactors, salesTeam } = request
+
+  // Factual aggregates are computed in code from the supplied pipeline (not by the model).
+  const num = (v: any) => (typeof v === 'number' && isFinite(v) ? v : 0)
+  const totalPipelineValue = pipelineData.reduce((sum, d) => sum + num(d.value), 0)
+  const byStage = new Map<string, any[]>()
+  for (const d of pipelineData) {
+    const key = d.stage || 'unknown'
+    byStage.set(key, [...(byStage.get(key) ?? []), d])
+  }
+  const stageAnalysis = Array.from(byStage.entries()).map(([stage, deals]) => {
+    const totalValue = deals.reduce((sum, d) => sum + num(d.value), 0)
+    const averageAge = deals.reduce((sum, d) => sum + num(d.age), 0) / deals.length
+    return {
+      stage,
+      dealCount: deals.length,
+      totalValue,
+      averageValue: totalValue / deals.length,
+      averageAge: Math.round(averageAge),
+      conversionRate: deals.reduce((sum, d) => sum + num(d.probability), 0) / deals.length,
+      riskLevel: determineStageRisk(stage, averageAge, deals),
+    }
+  })
+  const hist = historicalData ?? []
+  const won = hist.reduce((s, h) => s + num(h.wonDeals), 0)
+  const lost = hist.reduce((s, h) => s + num(h.lostDeals), 0)
+  const avgCycle = hist.length ? hist.reduce((s, h) => s + num(h.salesCycleLength), 0) / hist.length : 0
+  const quota = salesTeam ? num(salesTeam.totalReps) * num(salesTeam.averageQuota) : 0
+
+  const { data, model } = await createStructured<any>({
+    tier: "thinking",
+    instructions:
+      "You are a sales forecasting analyst. Produce a pipeline-based revenue forecast and recommendations for the supplied time range. " +
+      "Use ONLY the supplied pipeline, historical, market and team data. Do not invent deals, owners, competitors, market statistics or revenue history. " +
+      "Deal 'probability' values are as supplied by the CRM (check their scale before using). " +
+      "When historical data is missing or thin, widen the confidence interval, lower confidenceLevel, set historicalAccuracy to 0, and say so in majorRisks. " +
+      "Use 0 or an empty array for sections the data cannot support (for example teamCoaching without salesTeam). " +
+      "Revenue figures must be in the same currency units as the deal values; base and cases must be internally consistent (pessimistic <= base <= optimistic). " +
+      "Only reference deal ids and names that appear in the pipeline. Today's date is " + new Date().toISOString().slice(0, 10) + ".",
+    input: JSON.stringify({
+      forecastType, timeRange, totalPipelineValue, stageAnalysis, pipelineData, historicalData: hist, marketFactors: marketFactors ?? null, salesTeam: salesTeam ?? null,
+    }),
+    schema: SALES_FORECAST_SCHEMA,
+    schemaName: "sales_forecast",
+    maxOutputTokens: 6000,
+  })
+
+  const monthlyBreakdown: Record<string, number> = {}
+  for (const p of data.baseCase.periodBreakdown ?? []) monthlyBreakdown[p.period] = p.value
+
+  const forecast = {
+    forecastId: `forecast_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+    forecastType,
+    timeRange,
+    executiveSummary: {
+      totalPipelineValue,
+      forecastedRevenue: data.forecastedRevenue,
+      confidenceLevel: data.confidenceLevel,
+      keyDrivers: data.keyDrivers,
+      majorRisks: data.majorRisks,
+      recommendedActions: data.recommendedActions,
+    },
+    pipelineAnalysis: {
+      pipelineHealth: {
+        score: Math.max(0, Math.min(100, 100 - data.overallRiskScore)),
+        velocity: avgCycle,
+        conversionRates: Object.fromEntries(stageAnalysis.map((s) => [s.stage, s.conversionRate])),
+        bottleneckStages: data.bottleneckStages,
+        agingAnalysis: { averageAge: Math.round(pipelineData.reduce((s, d) => s + num(d.age), 0) / pipelineData.length) },
+      },
+      stageAnalysis,
+      velocityMetrics: {
+        dealsPerMonth: hist.length ? (won + lost) / hist.length : 0,
+        averageSalesCycle: avgCycle,
+        pipelineCoverage: quota > 0 ? totalPipelineValue / quota : 0,
+        winRate: won + lost > 0 ? won / (won + lost) : 0,
+      },
+    },
+    revenueForecast: {
+      baseCase: {
+        totalRevenue: data.baseCase.totalRevenue,
+        monthlyBreakdown,
+        quarterlyBreakdown: {},
+        confidenceInterval: { lower: data.baseCase.lower, upper: data.baseCase.upper, confidence: data.baseCase.confidence },
+      },
+      optimisticCase: data.optimisticCase,
+      pessimisticCase: data.pessimisticCase,
+      seasonalAdjustments: {},
+      marketAdjustments: {},
+    },
+    riskAssessment: {
+      overallRiskScore: data.overallRiskScore,
+      riskFactors: data.riskFactors,
+      earlyWarningSignals: data.earlyWarningSignals,
+      contingencyPlans: data.contingencyPlans,
+    },
+    opportunityAnalysis: {
+      highProbabilityDeals: data.highProbabilityDeals,
+      accelerationOpportunities: data.accelerationOpportunities,
+      expansionOpportunities: [],
+    },
+    forecastAccuracy: {
+      historicalAccuracy: data.historicalAccuracy,
+      forecastBias: 0,
+      improvementRecommendations: data.improvementRecommendations,
+      trackingMetrics: {},
+    },
+    actionableInsights: {
+      immediateActions: data.immediateActions,
+      strategicRecommendations: data.strategicRecommendations,
+      teamCoaching: data.teamCoaching,
+    },
+    // Flat fields consumed by SalesForecastingWidget (additive)
+    accuracy: data.historicalAccuracy,
+    pipelineValue: totalPipelineValue,
+    winProbability: data.winProbability,
+    trends: data.trends,
+    predictions: data.predictions,
+    insights: data.insights,
+  }
+
+  return { forecast, model }
 }

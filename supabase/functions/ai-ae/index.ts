@@ -1,4 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createStructured } from "../_shared/responses.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,6 +14,8 @@ interface AIAERequest {
   action: string;
   generate_images?: boolean;
   custom_prompt?: string;
+  /** When true, returns canned demo output without calling the API. */
+  demo?: boolean;
 }
 
 Deno.serve(async (req: Request) => {
@@ -23,17 +27,13 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
-    if (!openaiApiKey) {
-      throw new Error("OpenAI API key not configured");
-    }
-
     const {
       deal_id,
       contact_id,
       action,
       generate_images = false,
       custom_prompt,
+      demo,
     }: AIAERequest = await req.json();
 
     if (!action) {
@@ -46,84 +46,85 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Get deal and contact context if provided
-    let dealContext = null;
-    let contactContext = null;
+    let content: {
+      recommendations: string[];
+      next_steps: string[];
+      risks: string[];
+      confidence: string;
+      deal_health_score: number | null;
+    };
+    let modelUsed = "demo";
+    let contextUsed: string[] = [];
 
-    if (deal_id) {
-      // In a real implementation, fetch deal data from database
-      dealContext = { id: deal_id };
-    }
-
-    if (contact_id) {
-      // In a real implementation, fetch contact data from database
-      contactContext = { id: contact_id };
-    }
-
-    const systemPrompt = `You are an expert AI Account Executive assistant. You help sales professionals manage deals, create compelling presentations, and close more business.
-
-Your capabilities include:
-- Deal analysis and strategy recommendations
-- Objection handling
-- Presentation content creation
-- Demo preparation
-- Competitive intelligence
-- Customer success planning
-
-Always provide actionable, specific recommendations based on sales best practices. Be confident but realistic in your assessments. Focus on value creation for both the customer and the sales organization.
-
-Return responses in this JSON format:
-{
-  "recommendations": ["array of specific, actionable recommendations"],
-  "next_steps": ["immediate next steps to take"],
-  "risks": ["potential risks to be aware of"],
-  "confidence": "high|medium|low",
-  "deal_health_score": 1-100
-}`;
-
-    const userPrompt = `Action requested: ${action}
-
-${deal_id ? `Deal ID: ${deal_id}` : ''}
-${contact_id ? `Contact ID: ${contact_id}` : ''}
-${custom_prompt ? `Additional context: ${custom_prompt}` : ''}
-
-Please provide comprehensive recommendations for this sales scenario. Focus on:
-1. Immediate tactical recommendations
-2. Strategic positioning
-3. Risk mitigation
-4. Timeline and milestones
-5. Success metrics
-
-Be specific and actionable in your response.`;
-
-    const openaiResponse = await fetch(
-      "https://api.openai.com/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${openaiApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "gpt-4o",
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          temperature: 0.7,
-          max_tokens: 1000,
-          response_format: { type: "json_object" },
-        }),
+    if (demo === true) {
+      // DEMO path: canned output, no API call.
+      content = {
+        recommendations: [`[demo] Review the open deal and confirm the buying committee for "${action}".`],
+        next_steps: ["[demo] Schedule a follow-up call within 3 business days."],
+        risks: ["[demo] No live data was analyzed."],
+        confidence: "low",
+        deal_health_score: null,
+      };
+    } else {
+      // Ground the analysis in real CRM rows (RLS applies via the caller's token).
+      let dealContext: unknown = null;
+      let contactContext: unknown = null;
+      const authHeader = req.headers.get("Authorization");
+      if ((deal_id || contact_id) && authHeader) {
+        const supabase = createClient(
+          Deno.env.get("SUPABASE_URL") ?? "",
+          Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+          { global: { headers: { Authorization: authHeader } } }
+        );
+        if (deal_id) {
+          const { data } = await supabase.from("deals").select("*").eq("id", deal_id).maybeSingle();
+          if (data) { dealContext = data; contextUsed.push("deal"); }
+        }
+        if (contact_id) {
+          const { data } = await supabase.from("contacts").select("*").eq("id", contact_id).maybeSingle();
+          if (data) { contactContext = data; contextUsed.push("contact"); }
+        }
       }
-    );
 
-    if (!openaiResponse.ok) {
-      const errorData = await openaiResponse.text();
-      throw new Error(`OpenAI API error: ${errorData}`);
+      const instructions = `You are an expert AI Account Executive assistant. You help sales professionals manage deals, create compelling presentations, and close more business.
+
+Capabilities: deal analysis and strategy, objection handling, presentation content, demo preparation, competitive intelligence, customer success planning.
+
+Rules:
+- Base every statement on the supplied CRM data and the request. If the data is thin or missing, say so in the risks and lower your confidence; never invent facts, figures, names, or quotes.
+- Be specific and actionable, confident but realistic.
+- confidence must be exactly one of "high", "medium", "low" and reflect how much real data you had.
+- deal_health_score is an integer 1-100, or null when there is not enough deal data to judge.`;
+
+      const input = `Action requested: ${action}
+
+Deal record: ${dealContext ? JSON.stringify(dealContext) : (deal_id ? `id ${deal_id} (record not found)` : "none provided")}
+Contact record: ${contactContext ? JSON.stringify(contactContext) : (contact_id ? `id ${contact_id} (record not found)` : "none provided")}
+${custom_prompt ? `Additional context: ${custom_prompt}` : ""}
+
+Provide recommendations covering immediate tactics, strategic positioning, risk mitigation, timeline and milestones, and success metrics.`;
+
+      const { data, model } = await createStructured<typeof content>({
+        tier: "thinking",
+        instructions,
+        input,
+        schemaName: "ai_ae_recommendations",
+        maxOutputTokens: 1500,
+        schema: {
+          type: "object",
+          properties: {
+            recommendations: { type: "array", items: { type: "string" } },
+            next_steps: { type: "array", items: { type: "string" } },
+            risks: { type: "array", items: { type: "string" } },
+            confidence: { type: "string", enum: ["high", "medium", "low"] },
+            deal_health_score: { type: ["integer", "null"] },
+          },
+          required: ["recommendations", "next_steps", "risks", "confidence", "deal_health_score"],
+        },
+      });
+      content = data;
+      modelUsed = model;
     }
-
-    const openaiData = await openaiResponse.json();
-    const content = JSON.parse(openaiData.choices[0].message.content);
 
     let generatedImages: any[] = [];
 
@@ -165,7 +166,8 @@ Be specific and actionable in your response.`;
       images: generatedImages,
       demo_visual_url: generatedImages.length > 0 ? generatedImages[0].url : null,
       action_performed: action,
-      model: "gpt-4o",
+      model: modelUsed,
+      context_used: contextUsed,
       timestamp: new Date().toISOString(),
     };
 
@@ -183,9 +185,17 @@ Be specific and actionable in your response.`;
         details: error instanceof Error ? error.message : "Unknown error",
       }),
       {
-        status: 500,
+        status: errorStatus(error),
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       }
     );
   }
 });
+
+/** 502 for upstream (OpenAI) failures, 500 otherwise. */
+function errorStatus(error: unknown): number {
+  const msg = error instanceof Error ? error.message : "";
+  if (msg.includes("API key not configured")) return 500;
+  if (msg.includes("OpenAI") || error instanceof SyntaxError) return 502;
+  return 500;
+}

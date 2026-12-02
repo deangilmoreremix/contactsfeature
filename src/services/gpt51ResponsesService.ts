@@ -1,5 +1,4 @@
 /**
-import { getModelForTask, SMARTCRM_DEFAULT_MODEL } from '../config/ai';
  * GPT-5.1 Responses API Service
  * Advanced AI service using OpenAI's latest Responses API with GPT-5.1
  * Supports reasoning controls, verbosity, custom tools, and new tool types
@@ -7,9 +6,12 @@ import { getModelForTask, SMARTCRM_DEFAULT_MODEL } from '../config/ai';
 
 import { logger } from './logger.service';
 import { aiCache } from '../utils/cache';
+import { aiRespond, type AIFunctionTool } from './aiResponsesClient';
+import type { ModelTier } from '../config/ai';
 
 export interface GPT51Request {
-  model?: 'gpt-5.1' | 'gpt-5-mini' | 'gpt-5-nano';
+  /** @deprecated Ignored. Model tiers are chosen server-side from reasoning effort. */
+  model?: string;
   input: string;
   reasoning?: {
     effort: 'none' | 'low' | 'medium' | 'high';
@@ -22,10 +24,12 @@ export interface GPT51Request {
   tool_choice?: ToolChoice;
   previous_response_id?: string | undefined;
   instructions?: string;
+  /** Enable server-side web search for this request. */
+  webSearch?: boolean;
 }
 
 export interface Tool {
-  type: 'custom' | 'apply_patch' | 'shell' | 'function';
+  type: 'function';
   name?: string;
   description?: string;
   parameters?: any;
@@ -57,12 +61,16 @@ export interface ToolCall {
   preamble?: string;
 }
 
+function tierFor(effort?: string): ModelTier {
+  switch (effort) {
+    case 'high': return 'thinking';
+    case 'medium': return 'default';
+    default: return 'fast';
+  }
+}
+
 export class GPT51ResponsesService {
   private static instance: GPT51ResponsesService;
-  private readonly API_BASE_URL = 'https://api.openai.com/v1/responses';
-  private apiKey = import.meta.env['VITE_OPENAI_API_KEY'];
-  private maxRetries = 3;
-  private retryDelay = 1000;
 
   static getInstance(): GPT51ResponsesService {
     if (!GPT51ResponsesService.instance) {
@@ -71,97 +79,54 @@ export class GPT51ResponsesService {
     return GPT51ResponsesService.instance;
   }
 
-  constructor() {
-    logger.info('GPT-5.1 Responses Service initialized', {
-      hasApiKey: !!this.apiKey,
-      apiUrl: this.API_BASE_URL
-    });
-  }
-
   /**
-   * Create a response using GPT-5.1 Responses API
+   * Create a response through the authenticated server-side Responses API proxy.
+   * Errors (including AIRequestError) propagate to the caller.
    */
   async createResponse(request: GPT51Request): Promise<GPT51Response> {
-    if (!this.apiKey) {
-      throw new Error('OpenAI API key is not configured');
-    }
-
     const cacheKey = aiCache.getGPT51CacheKey(request);
     const cachedResponse = aiCache.get(cacheKey);
-
     if (cachedResponse) {
-      logger.info('Returning cached GPT-5.1 response');
+      logger.info('Returning cached AI response');
       return cachedResponse;
     }
 
-    for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
-      try {
-        logger.info(`GPT-5.1 API call attempt ${attempt}`, {
-          model: request.model || getModelForTask('sdr') || SMARTCRM_DEFAULT_MODEL,
-          reasoning: request.reasoning?.effort || 'none',
-          verbosity: request.text?.verbosity || 'medium',
-          hasTools: !!request.tools?.length
-        });
+    const functions: AIFunctionTool[] | undefined = request.tools
+      ?.filter(t => t.type === 'function' && t.name)
+      .map(t => ({
+        name: t.name as string,
+        description: t.description || '',
+        parameters: (t.parameters as Record<string, unknown>) || { type: 'object', properties: {}, additionalProperties: false },
+      }));
 
-        const response = await fetch(this.API_BASE_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${this.apiKey}`
-          },
-          body: JSON.stringify({
-            model: request.model || getModelForTask('sdr') || SMARTCRM_DEFAULT_MODEL,
-            input: request.input,
-            reasoning: request.reasoning || { effort: 'none' },
-            text: request.text || { verbosity: 'medium' },
-            max_output_tokens: request.max_output_tokens,
-            tools: request.tools,
-            tool_choice: request.tool_choice,
-            previous_response_id: request.previous_response_id,
-            instructions: request.instructions
-          })
-        });
+    const result = await aiRespond({
+      tier: tierFor(request.reasoning?.effort),
+      input: request.input,
+      ...(request.instructions ? { instructions: request.instructions } : {}),
+      ...(request.max_output_tokens ? { maxOutputTokens: request.max_output_tokens } : {}),
+      ...(request.previous_response_id ? { previousResponseId: request.previous_response_id } : {}),
+      ...(functions?.length ? { functions } : {}),
+      ...(request.webSearch ? { webSearch: true } : {}),
+    });
 
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          throw new Error(`GPT-5.1 API error: ${response.status} ${response.statusText}. ${errorData.error?.message || ''}`);
-        }
+    const response: GPT51Response = {
+      id: result.responseId,
+      output_text: result.text,
+      tool_calls: result.functionCalls.map(c => ({
+        id: c.callId,
+        type: 'function',
+        name: c.name,
+        arguments: c.arguments,
+      })),
+    };
 
-        const data = await response.json();
-        const result: GPT51Response = {
-          id: data.id,
-          output_text: data.output_text,
-          reasoning: data.reasoning,
-          tool_calls: data.tool_calls,
-          usage: data.usage
-        };
-
-        // Cache successful responses
-        aiCache.set(cacheKey, result);
-
-        logger.info('GPT-5.1 response created successfully', {
-          responseId: result.id,
-          outputLength: result.output_text?.length || 0,
-          toolCalls: result.tool_calls?.length || 0,
-          usage: result.usage
-        });
-
-        return result;
-
-      } catch (error) {
-        logger.warn(`GPT-5.1 API attempt ${attempt} failed:`, error as Error);
-
-        if (attempt === this.maxRetries) {
-          logger.error('All GPT-5.1 API attempts failed');
-          throw new Error(`GPT-5.1 API call failed after ${this.maxRetries} attempts: ${(error as Error).message}`);
-        }
-
-        // Exponential backoff
-        await new Promise(resolve => setTimeout(resolve, this.retryDelay * Math.pow(2, attempt - 1)));
-      }
-    }
-
-    throw new Error('Unexpected error in GPT-5.1 API call');
+    aiCache.set(cacheKey, response);
+    logger.info('AI response created', {
+      responseId: response.id,
+      outputLength: response.output_text?.length || 0,
+      toolCalls: response.tool_calls?.length || 0,
+    });
+    return response;
   }
 
   /**
@@ -196,28 +161,27 @@ Format your response as a structured JSON object.
     `;
 
     const response = await this.createResponse({
-      model: SMARTCRM_DEFAULT_MODEL,
       input,
       reasoning: { effort: 'high' },
       text: { verbosity: 'high' },
-      max_output_tokens: 4000
+      max_output_tokens: 4000,
+      webSearch: true
     });
 
+    const match = response.output_text.match(/\{[\s\S]*\}/);
+    let parsed: any;
     try {
-      // Parse the JSON response
-      const parsed = JSON.parse(response.output_text);
-      return {
-        company: parsed.company || {},
-        product: parsed.product || {},
-        market: parsed.market || {},
-        contacts: parsed.contacts || [],
-        recommendations: parsed.recommendations || []
-      };
-    } catch (error) {
-      logger.warn('Failed to parse GPT-5.1 analysis response, using fallback');
-      // Fallback parsing for non-JSON responses
-      return this.parseFallbackAnalysis(response.output_text);
+      parsed = JSON.parse(match ? match[0] : response.output_text);
+    } catch {
+      throw new Error('AI returned an unreadable analysis. Please try again.');
     }
+    return {
+      company: parsed.company || {},
+      product: parsed.product || {},
+      market: parsed.market || {},
+      contacts: parsed.contacts || [],
+      recommendations: parsed.recommendations || []
+    };
   }
 
   /**
@@ -238,7 +202,6 @@ Use high reasoning effort to create compelling, personalized content.
     `;
 
     const response = await this.createResponse({
-      model: SMARTCRM_DEFAULT_MODEL,
       input,
       reasoning: { effort: 'high' },
       text: { verbosity: 'high' },
@@ -249,146 +212,15 @@ Use high reasoning effort to create compelling, personalized content.
   }
 
   /**
-   * Use apply_patch tool for code generation/modification
-   */
-  async applyCodePatch(
-    task: string,
-    currentCode?: string,
-    previousResponseId?: string
-  ): Promise<{ patches: any[], explanation: string }> {
-    const tools: Tool[] = [
-      {
-        type: 'apply_patch',
-        name: 'apply_patch'
-      }
-    ];
-
-    const input = `
-${task}
-${currentCode ? `\nCurrent code:\n${currentCode}` : ''}
-
-Use the apply_patch tool to make the necessary code changes.
-Explain your reasoning before applying patches.
-    `;
-
-    const response = await this.createResponse({
-      model: SMARTCRM_DEFAULT_MODEL,
-      input,
-      reasoning: { effort: 'high' },
-      text: { verbosity: 'medium' },
-      tools,
-      previous_response_id: previousResponseId,
-      instructions: 'Before calling apply_patch, explain what changes you will make and why.'
-    });
-
-    return {
-      patches: response.tool_calls?.filter(call => call.type === 'apply_patch') || [],
-      explanation: response.output_text
-    };
-  }
-
-  /**
-   * Use shell tool for system interactions
-   */
-  async executeShellCommand(
-    command: string,
-    context?: string,
-    previousResponseId?: string
-  ): Promise<{ output: string, success: boolean }> {
-    const tools: Tool[] = [
-      {
-        type: 'shell',
-        name: 'shell'
-      }
-    ];
-
-    const input = `
-Execute this shell command: ${command}
-${context ? `Context: ${context}` : ''}
-
-Use the shell tool to run the command and analyze the results.
-    `;
-
-    const response = await this.createResponse({
-      model: SMARTCRM_DEFAULT_MODEL,
-      input,
-      reasoning: { effort: 'medium' },
-      text: { verbosity: 'low' },
-      tools,
-      previous_response_id: previousResponseId
-    });
-
-    // In a real implementation, you'd handle the shell tool execution
-    // For now, return the model's reasoning
-    return {
-      output: response.output_text,
-      success: !response.tool_calls?.some(call => call.type === 'error')
-    };
-  }
-
-  /**
-   * Use custom tools with freeform inputs
-   */
-  async useCustomTool(
-    toolName: string,
-    toolDescription: string,
-    task: string,
-    grammar?: string
-  ): Promise<{ result: string, toolCalls: ToolCall[] }> {
-    const tools: Tool[] = [
-      {
-        type: 'custom',
-        name: toolName,
-        description: toolDescription,
-        parameters: grammar ? { grammar } : undefined
-      }
-    ];
-
-    const response = await this.createResponse({
-      model: SMARTCRM_DEFAULT_MODEL,
-      input: task,
-      reasoning: { effort: 'medium' },
-      text: { verbosity: 'medium' },
-      tools,
-      tool_choice: {
-        type: 'allowed_tools',
-        mode: 'required',
-        tools: [{ type: 'custom', name: toolName }]
-      }
-    });
-
-    return {
-      result: response.output_text,
-      toolCalls: response.tool_calls || []
-    };
-  }
-
-  /**
-   * Fallback parser for non-JSON responses
-   */
-  private parseFallbackAnalysis(text: string): any {
-    // Simple fallback parsing - in production, you'd want more robust parsing
-    return {
-      company: { name: 'Unknown', description: text.substring(0, 200) },
-      product: { name: 'Unknown' },
-      market: { size: 'Unknown' },
-      contacts: [],
-      recommendations: ['Analysis completed - review full response for details']
-    };
-  }
-
-  /**
    * Get available models
    */
   getAvailableModels(): string[] {
-    return ['gpt-5.2', 'gpt-5.2-thinking', 'gpt-5.2-instant', 'gpt-5-mini', 'gpt-5-nano'];
+    return ['default', 'thinking', 'fast', 'pro'];
   }
 
-  /**
-   * Validate API configuration
-   */
+  /** The proxy only needs a signed-in user; there is no browser key to validate. */
   isConfigured(): boolean {
-    return !!this.apiKey;
+    return true;
   }
 }
 

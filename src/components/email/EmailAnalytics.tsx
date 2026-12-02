@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { supabase } from '../../lib/supabase';
+import { isDemoContact } from '../../demo/demoFixtures';
 import { Contact } from '../../types/contact';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
@@ -109,15 +111,67 @@ const mockEmailHistory: EmailRecord[] = [
   }
 ];
 
+/** Best send hour/day derived from emails that were opened (not guessed). */
+function bestSendSlot(history: EmailRecord[]): { bestSendTime: string; bestSendDay: string } {
+  const opened = history.filter(e => e.openedAt);
+  if (opened.length === 0) return { bestSendTime: 'Not enough data', bestSendDay: 'Not enough data' };
+  const hours: Record<number, number> = {};
+  const days: Record<number, number> = {};
+  opened.forEach(e => {
+    hours[e.sentAt.getHours()] = (hours[e.sentAt.getHours()] || 0) + 1;
+    days[e.sentAt.getDay()] = (days[e.sentAt.getDay()] || 0) + 1;
+  });
+  const top = (m: Record<number, number>) => Number(Object.entries(m).sort((a, b) => b[1] - a[1])[0]![0]);
+  const h = top(hours);
+  const d = top(days);
+  return {
+    bestSendTime: new Date(2000, 0, 1, h).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+    bestSendDay: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d]!,
+  };
+}
+
 export const EmailAnalytics: React.FC<EmailAnalyticsProps> = ({
   contact,
-  emailHistory = mockEmailHistory,
+  emailHistory: emailHistoryProp,
   timeRange = '30d',
   onExport,
   className = ''
 }) => {
   const [selectedTimeRange, setSelectedTimeRange] = useState(timeRange);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadedHistory, setLoadedHistory] = useState<EmailRecord[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const isDemo = isDemoContact(contact as any);
+
+  const loadHistory = useCallback(async () => {
+    if (emailHistoryProp || isDemo) return;
+    setLoadError(null);
+    const { data, error } = await supabase
+      .from('emails')
+      .select('id, subject, sent_at, opened_at, clicked_at, replied_at, status, mailbox_key')
+      .eq('contact_id', contact.id)
+      .eq('is_inbound', false)
+      .not('sent_at', 'is', null)
+      .order('sent_at', { ascending: false })
+      .limit(500);
+    if (error) throw new Error(`Could not load email history: ${error.message}`);
+    setLoadedHistory((data || []).map((r: any): EmailRecord => ({
+      id: r.id,
+      subject: r.subject || '(no subject)',
+      sentAt: new Date(r.sent_at),
+      ...(r.opened_at ? { openedAt: new Date(r.opened_at) } : {}),
+      ...(r.clicked_at ? { clickedAt: new Date(r.clicked_at) } : {}),
+      ...(r.replied_at ? { repliedAt: new Date(r.replied_at) } : {}),
+      status: r.replied_at ? 'replied' : r.clicked_at ? 'clicked' : r.opened_at ? 'opened' : 'sent',
+      ...(r.mailbox_key ? { templateUsed: r.mailbox_key } : {}),
+    })));
+  }, [emailHistoryProp, isDemo, contact.id]);
+
+  useEffect(() => {
+    loadHistory().catch(e => setLoadError(e instanceof Error ? e.message : 'Failed to load email history'));
+  }, [loadHistory]);
+
+  const emailHistory: EmailRecord[] = emailHistoryProp ?? (isDemo ? mockEmailHistory : loadedHistory);
 
   // Calculate metrics from email history
   const metrics: EmailMetrics = useMemo(() => {
@@ -134,9 +188,13 @@ export const EmailAnalytics: React.FC<EmailAnalyticsProps> = ({
       openRate: totalSent > 0 ? (totalOpened / totalSent) * 100 : 0,
       clickRate: totalSent > 0 ? (totalClicked / totalSent) * 100 : 0,
       replyRate: totalSent > 0 ? (totalReplied / totalSent) * 100 : 0,
-      averageResponseTime: 24, // Mock data - would calculate from actual response times
-      bestSendTime: '10:00 AM',
-      bestSendDay: 'Tuesday'
+      averageResponseTime: (() => {
+        const replied = emailHistory.filter(e => e.repliedAt);
+        if (replied.length === 0) return 0;
+        const hours = replied.map(e => (e.repliedAt!.getTime() - e.sentAt.getTime()) / 3600000);
+        return Math.round(hours.reduce((a, b) => a + b, 0) / hours.length);
+      })(),
+      ...bestSendSlot(emailHistory)
     };
   }, [emailHistory]);
 
@@ -171,9 +229,13 @@ export const EmailAnalytics: React.FC<EmailAnalyticsProps> = ({
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    setIsRefreshing(false);
+    try {
+      await loadHistory();
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Failed to load email history');
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   const handleExport = () => {
@@ -229,6 +291,9 @@ export const EmailAnalytics: React.FC<EmailAnalyticsProps> = ({
 
   return (
     <div className={`space-y-6 ${className}`}>
+      {loadError && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{loadError}</div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

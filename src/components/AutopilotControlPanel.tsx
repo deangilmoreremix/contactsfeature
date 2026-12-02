@@ -1,4 +1,7 @@
 import React, { useState } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
+
+const isDemoId = (id: string) => id.includes("demo") || id.includes("mock") || id.startsWith("sample-");
 
 interface AutopilotStatus {
   contact?: {
@@ -28,7 +31,7 @@ export const AutopilotControlPanel: React.FC = () => {
 
     try {
       // Check if this is a mock contact (for demo purposes)
-      const isMockContact = contactId.includes('demo') || contactId.includes('mock') || contactId.startsWith('sample-');
+      const isMockContact = isDemoId(contactId);
 
       if (isMockContact) {
         // Return excellent mock autopilot status
@@ -59,19 +62,11 @@ export const AutopilotControlPanel: React.FC = () => {
         setActionMessage('Mock autopilot status loaded successfully - showing excellent performance!');
       } else {
         // Real API call for actual contacts
-        const res = await fetch("/.netlify/functions/get-autopilot-status", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contactId }),
-        });
-        const json = await res.json();
-        if (!res.ok) {
-          throw new Error(json.error || "Failed to load status");
-        }
+        const json: any = await callNetlify("get-autopilot-status", { contactId });
         setStatus(json);
       }
     } catch (e: any) {
-      setError(e.message || "Unknown error");
+      setError(errorMessage(e, "Unknown error"));
     } finally {
       setLoading(false);
     }
@@ -84,15 +79,12 @@ export const AutopilotControlPanel: React.FC = () => {
     setActionMessage(null);
 
     try {
-      const res = await fetch("/.netlify/functions/update-autopilot-settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId, ...updates }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to update settings");
+      if (isDemoId(contactId)) {
+        setStatus((prev) => (prev ? { ...prev, settings: { ...prev.settings, ...updates } } : prev));
+        setActionMessage("Demo contact: settings updated locally (nothing was saved).");
+        return;
       }
+      const json: any = await callNetlify("update-autopilot-settings", { contactId, ...updates });
       setStatus((prev) =>
         prev
           ? {
@@ -103,7 +95,7 @@ export const AutopilotControlPanel: React.FC = () => {
       );
       setActionMessage("Settings updated.");
     } catch (e: any) {
-      setError(e.message || "Unknown error");
+      setError(errorMessage(e, "Unknown error"));
     } finally {
       setSaving(false);
     }
@@ -115,20 +107,16 @@ export const AutopilotControlPanel: React.FC = () => {
     setError(null);
 
     try {
-      const res = await fetch("/.netlify/functions/run-agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to run SDR agent");
+      if (isDemoId(contactId)) {
+        setActionMessage("Demo contact: SDR step simulated (no email was generated or sent).");
+        return;
       }
+      const json: any = await callNetlify("run-agent", { contactId });
       setActionMessage(`SDR step run: step ${json.step || ""} executed.`);
       // Refresh status to see updated step / log
       await loadStatus();
     } catch (e: any) {
-      setError(e.message || "Unknown error");
+      setError(errorMessage(e, "Unknown error"));
     }
   };
 
@@ -138,20 +126,16 @@ export const AutopilotControlPanel: React.FC = () => {
     setError(null);
 
     try {
-      // For manual AE run, we just send contactId; AE uses default context.
-      const res = await fetch("/.netlify/functions/run-ae-agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to run AE agent");
+      if (isDemoId(contactId)) {
+        setActionMessage("Demo contact: AE follow-up simulated (no email was generated or sent).");
+        return;
       }
+      // For manual AE run, we just send contactId; AE uses default context.
+      const json: any = await callNetlify("run-ae-agent", { contactId });
       setActionMessage("AE agent executed and reply sent (if tool call was successful).");
       await loadStatus();
     } catch (e: any) {
-      setError(e.message || "Unknown error");
+      setError(errorMessage(e, "Unknown error"));
     }
   };
 

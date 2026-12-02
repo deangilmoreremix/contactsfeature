@@ -3,7 +3,15 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 }
 
 serve(async (req) => {
@@ -17,25 +25,307 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_ANON_KEY') ?? '',
       {
         global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
+          headers: { Authorization: req.headers.get('Authorization') ?? '' },
         },
       }
     )
 
-    const { query, searchType, filters, options } = await req.json()
+    const { query, searchType, filters, options, demo } = await req.json()
 
-    const results = await performSemanticSearch(query, searchType, filters, options)
+    if (!query || typeof query !== 'string' || !query.trim()) {
+      return jsonResponse({ error: 'query is required' }, 400)
+    }
 
-    return new Response(JSON.stringify(results), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    // DEMO path: legacy keyword/Levenshtein scoring over the (empty) placeholder data sources.
+    const results = demo === true
+      ? { ...(await performSemanticSearch(query, searchType, filters, options)), demo: true }
+      : await performEmbeddingSearch(supabaseClient, query, searchType, filters ?? {}, options ?? {})
+
+    return jsonResponse(results, 200)
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    console.error('semantic-search failed:', error)
+    const msg = error instanceof Error ? error.message : 'Search failed'
+    const upstream = msg.includes('OpenAI') && !msg.includes('API key not configured')
+    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
   }
 })
+
+// ---------------------------------------------------------------------------
+// REAL path: OpenAI Embeddings + cosine similarity over the caller's own CRM rows (RLS applies).
+// ---------------------------------------------------------------------------
+
+const EMBEDDING_MODEL = Deno.env.get('SMARTCRM_EMBEDDING_MODEL') || 'text-embedding-3-small'
+const MAX_ITEMS_PER_TYPE = 300
+const MAX_TEXT_CHARS = 1500
+const EMBED_BATCH = 128
+
+// Simple per-isolate cache so repeat searches do not re-embed unchanged rows.
+const embeddingCache = new Map<string, number[]>()
+const EMBEDDING_CACHE_LIMIT = 5000
+
+async function embedTexts(texts: string[]): Promise<number[][]> {
+  const apiKey = Deno.env.get('OPENAI_API_KEY')
+  if (!apiKey) throw new Error('OpenAI API key not configured')
+
+  const keyOf = (t: string) => `${EMBEDDING_MODEL}:${t}`
+  const missing = Array.from(new Set(texts.filter((t) => !embeddingCache.has(keyOf(t)))))
+
+  for (let i = 0; i < missing.length; i += EMBED_BATCH) {
+    const batch = missing.slice(i, i + EMBED_BATCH)
+    const res = await fetch('https://api.openai.com/v1/embeddings', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: EMBEDDING_MODEL, input: batch }),
+    })
+    if (!res.ok) throw new Error(`OpenAI embeddings API error: ${await res.text()}`)
+    const json = await res.json()
+    const data: Array<{ index: number; embedding: number[] }> = json.data ?? []
+    if (data.length !== batch.length) throw new Error('OpenAI embeddings API returned an unexpected number of vectors')
+    for (const d of data) {
+      if (embeddingCache.size >= EMBEDDING_CACHE_LIMIT) {
+        const oldest = embeddingCache.keys().next().value
+        if (oldest !== undefined) embeddingCache.delete(oldest)
+      }
+      embeddingCache.set(keyOf(batch[d.index]), d.embedding)
+    }
+  }
+
+  return texts.map((t) => embeddingCache.get(keyOf(t)) as number[])
+}
+
+function cosine(a: number[], b: number[]): number {
+  let dot = 0, na = 0, nb = 0
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i]
+    na += a[i] * a[i]
+    nb += b[i] * b[i]
+  }
+  return na === 0 || nb === 0 ? 0 : dot / (Math.sqrt(na) * Math.sqrt(nb))
+}
+
+type Kind = 'contact' | 'company' | 'conversation' | 'document'
+
+interface Corpus {
+  kind: Kind
+  items: any[]
+}
+
+const contactName = (c: any) => c.name || [c.firstName, c.lastName].filter(Boolean).join(' ') || c.email || 'Unknown'
+
+function textOf(kind: Kind, item: any): string {
+  const parts: any[] = kind === 'contact'
+    ? [contactName(item), item.title, item.company, item.industry, item.email, item.status, item.tags, item.notes, item.last_message]
+    : kind === 'company'
+      ? [item.name, item.industry, item.description]
+      : kind === 'conversation'
+        ? [item.subject, item.channel, item.contactName, item.content]
+        : [item.title, item.type, item.excerpt, item.tags]
+  return parts
+    .filter((p) => p !== null && p !== undefined && p !== '')
+    .map((p) => (Array.isArray(p) ? p.join(', ') : String(p)))
+    .join('\n')
+    .slice(0, MAX_TEXT_CHARS)
+}
+
+async function loadCorpora(supabase: any, wanted: Kind[], filters: any, warnings: string[]): Promise<Corpus[]> {
+  const needContacts = wanted.some((k) => k === 'contact' || k === 'company' || k === 'conversation')
+  let contacts: any[] = []
+
+  if (needContacts) {
+    let q = supabase.from('contacts').select('*').limit(MAX_ITEMS_PER_TYPE)
+    if (filters.status) q = q.eq('status', filters.status)
+    if (filters.company) q = q.eq('company', filters.company)
+    const { data, error } = await q
+    if (error) warnings.push(`contacts unavailable: ${error.message}`)
+    else contacts = data ?? []
+  }
+  const contactById = new Map(contacts.map((c) => [c.id, c]))
+
+  const corpora: Corpus[] = []
+  for (const kind of wanted) {
+    if (kind === 'contact') {
+      corpora.push({ kind, items: contacts })
+    } else if (kind === 'company') {
+      // There is no companies table: derive companies from contacts.
+      const byCompany = new Map<string, any>()
+      for (const c of contacts) {
+        const name = typeof c.company === 'string' ? c.company.trim() : ''
+        if (!name) continue
+        const key = name.toLowerCase()
+        const entry = byCompany.get(key) ?? { id: `company:${key}`, name, industry: c.industry ?? null, contacts: [] as string[] }
+        entry.contacts.push(contactName(c))
+        if (!entry.industry && c.industry) entry.industry = c.industry
+        byCompany.set(key, entry)
+      }
+      corpora.push({
+        kind,
+        items: Array.from(byCompany.values()).map((e) => ({
+          ...e,
+          description: `Contacts: ${e.contacts.slice(0, 10).join(', ')}`,
+        })),
+      })
+    } else if (kind === 'conversation') {
+      const items: any[] = []
+      const { data: emails, error: emailErr } = await supabase
+        .from('emails')
+        .select('id, contact_id, subject, body_text, sent_at, is_inbound, from_email, to_email')
+        .order('sent_at', { ascending: false })
+        .limit(MAX_ITEMS_PER_TYPE)
+      if (emailErr) warnings.push(`emails unavailable: ${emailErr.message}`)
+      for (const e of emails ?? []) {
+        items.push({
+          id: e.id,
+          subject: e.subject,
+          contactId: e.contact_id,
+          contactName: contactName(contactById.get(e.contact_id) ?? { email: e.is_inbound ? e.from_email : e.to_email }),
+          date: e.sent_at,
+          channel: 'email',
+          content: e.body_text || '',
+          snippet: (e.body_text || '').slice(0, 200),
+          sentiment: undefined,
+        })
+      }
+      const { data: notes, error: noteErr } = await supabase
+        .from('notes')
+        .select('id, contact_id, content, note_type, created_at')
+        .order('created_at', { ascending: false })
+        .limit(MAX_ITEMS_PER_TYPE)
+      if (noteErr) warnings.push(`notes unavailable: ${noteErr.message}`)
+      for (const n of notes ?? []) {
+        items.push({
+          id: n.id,
+          subject: `Note (${n.note_type || 'general'})`,
+          contactId: n.contact_id,
+          contactName: contactName(contactById.get(n.contact_id) ?? {}),
+          date: n.created_at,
+          channel: 'note',
+          content: n.content || '',
+          snippet: (n.content || '').slice(0, 200),
+        })
+      }
+      corpora.push({ kind, items })
+    } else {
+      const { data, error } = await supabase
+        .from('contact_files')
+        .select('id, file_name, file_type, file_size, description, tags, created_at, public_url')
+        .order('created_at', { ascending: false })
+        .limit(MAX_ITEMS_PER_TYPE)
+      if (error) warnings.push(`contact_files unavailable: ${error.message}`)
+      corpora.push({
+        kind,
+        items: (data ?? []).map((d: any) => ({
+          id: d.id,
+          title: d.file_name,
+          type: d.file_type,
+          size: d.file_size,
+          createdAt: d.created_at,
+          excerpt: d.description || '',
+          content: d.description || '',
+          tags: d.tags,
+          author: undefined,
+          url: d.public_url,
+        })),
+      })
+    }
+  }
+  return corpora
+}
+
+function toResult(kind: Kind, item: any, score: number, query: string) {
+  const highlightSource = { ...item, name: item.name ?? item.title, title: item.title ?? item.subject, content: item.content ?? item.notes ?? '', description: item.description }
+  const highlights = findHighlights(query, highlightSource)
+  if (kind === 'contact') {
+    return {
+      id: item.id, type: 'contact', title: contactName(item),
+      subtitle: item.company || item.email, content: item.notes || '', score, highlights,
+      metadata: { email: item.email, phone: item.phone, company: item.company, lastContact: item.lastContactedAt ?? item.lastConnected ?? null },
+    }
+  }
+  if (kind === 'company') {
+    return {
+      id: item.id, type: 'company', title: item.name,
+      subtitle: `${item.industry || 'Unknown Industry'} • ${item.size || 'Unknown Size'}`,
+      content: item.description || '', score, highlights,
+      metadata: { website: item.website, location: item.location, industry: item.industry, size: item.size },
+    }
+  }
+  if (kind === 'conversation') {
+    return {
+      id: item.id, type: 'conversation', title: item.subject || 'Conversation',
+      subtitle: `with ${item.contactName} • ${formatDate(item.date)}`,
+      content: item.content || item.snippet || '', score, highlights,
+      metadata: { contactId: item.contactId, contactName: item.contactName, date: item.date, channel: item.channel, sentiment: item.sentiment },
+    }
+  }
+  return {
+    id: item.id, type: 'document', title: item.title,
+    subtitle: `${item.type} • ${formatDate(item.createdAt)}`,
+    content: item.content || item.excerpt || '', score, highlights,
+    metadata: { type: item.type, size: item.size, createdAt: item.createdAt, author: item.author, url: item.url },
+  }
+}
+
+async function performEmbeddingSearch(supabase: any, query: string, searchType: string | undefined, filters: any, options: any) {
+  const startTime = Date.now()
+  const kinds: Record<string, Kind[]> = {
+    contacts: ['contact'],
+    companies: ['company'],
+    conversations: ['conversation'],
+    documents: ['document'],
+  }
+  const wanted: Kind[] = kinds[searchType ?? ''] ?? ['contact', 'company', 'conversation', 'document']
+  const universal = wanted.length > 1
+  const warnings: string[] = []
+
+  const corpora = await loadCorpora(supabase, wanted, filters, warnings)
+
+  // Embed the query together with every row text in as few API calls as possible.
+  const rows: Array<{ kind: Kind; item: any; text: string }> = []
+  for (const c of corpora) for (const item of c.items) {
+    const text = textOf(c.kind, item)
+    if (text.trim()) rows.push({ kind: c.kind, item, text })
+  }
+
+  let scored: Array<{ kind: Kind; item: any; score: number }> = []
+  let embedded = false
+  if (rows.length > 0) {
+    const vectors = await embedTexts([query, ...rows.map((r) => r.text)])
+    embedded = true
+    const qv = vectors[0]
+    scored = rows.map((r, i) => ({ kind: r.kind, item: r.item, score: Math.max(0, Math.min(1, cosine(qv, vectors[i + 1]))) }))
+  }
+
+  const threshold = typeof options.threshold === 'number' ? options.threshold : 0.25
+  const limit = options.limit || 20
+  const perTypeCap = universal ? 5 : limit
+
+  const results: any[] = []
+  for (const kind of wanted) {
+    scored
+      .filter((s) => s.kind === kind && s.score > threshold)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, perTypeCap)
+      .forEach((s) => results.push(toResult(kind, s.item, Math.round(s.score * 1000) / 1000, query)))
+  }
+  results.sort((a, b) => b.score - a.score)
+  const top = results.slice(0, limit)
+
+  return {
+    query,
+    searchType,
+    totalResults: top.length,
+    results: top,
+    facets: generateFacets(top),
+    suggestions: generateSuggestions(query, top),
+    executionTime: Date.now() - startTime,
+    searchedAt: new Date().toISOString(),
+    searchMode: 'embeddings',
+    model: EMBEDDING_MODEL,
+    corpusSize: rows.length,
+    ...(embedded ? {} : { note: 'No searchable records were found for this account' }),
+    ...(warnings.length ? { warnings } : {}),
+  }
+}
 
 async function performSemanticSearch(query: string, searchType: string, filters: any = {}, options: any = {}) {
   const searchResults = {

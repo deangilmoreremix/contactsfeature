@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { supabase } from '../../lib/supabase';
+import { invokeEdge, errorMessage } from '../../utils/authedFetch';
 import { analyticsService } from '../../services/analyticsService';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { Send, TrendingUp, AlertTriangle, CheckCircle, Zap, MessageSquare, Sparkles, Brain, Settings } from 'lucide-react';
+import { AlertCircle, Send, TrendingUp, AlertTriangle, CheckCircle, Zap, MessageSquare, Sparkles, Brain, Settings } from 'lucide-react';
 import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { SDRAgentConfigurator } from '../sdr/SDRAgentConfigurator';
@@ -44,6 +44,8 @@ interface OptimizationResult {
 interface CommunicationOptimizerProps {
   content: string;
   context: CommunicationContext;
+  /** Demo contact: use the sample optimization instead of calling the backend. */
+  demo?: boolean;
   onOptimize?: (optimized: OptimizationResult) => void;
   onApplyOptimization?: () => void;
   onViewAnalytics?: () => void;
@@ -52,12 +54,14 @@ interface CommunicationOptimizerProps {
 export const CommunicationOptimizer: React.FC<CommunicationOptimizerProps> = ({
   content,
   context,
+  demo = false,
   onOptimize,
   onApplyOptimization,
   onViewAnalytics
 }) => {
   const [optimization, setOptimization] = useState<OptimizationResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [appliedOptimizations, setAppliedOptimizations] = useState<Set<string>>(new Set());
   const [showSettings, setShowSettings] = useState(false);
 
@@ -67,6 +71,7 @@ export const CommunicationOptimizer: React.FC<CommunicationOptimizerProps> = ({
 
   const optimizeCommunication = async () => {
     setLoading(true);
+    setError(null);
     researchThinking.startResearch('⚡ Optimizing communication with GPT-5...');
 
     // Start analytics tracking
@@ -76,7 +81,7 @@ export const CommunicationOptimizer: React.FC<CommunicationOptimizerProps> = ({
       researchThinking.moveToAnalyzing('🧠 Analyzing content and context for optimization...');
 
       // Check if this is mock data (similar to other components)
-      const isMockData = context.recipient.name.includes('Demo') || context.recipient.company === 'Demo Company' || context.recipient.name.startsWith('Mock');
+      const isMockData = demo || context.recipient.name.includes('Demo') || context.recipient.company === 'Demo Company' || context.recipient.name.startsWith('Mock');
 
       if (isMockData) {
         // For mock contacts, simulate optimization with mock data
@@ -154,93 +159,131 @@ Best regards,
         analyticsService.endTracking(sessionId, true, undefined, 'mock', 'mock');
       } else {
         // Real optimization for non-mock contacts
-        const response = await supabase.functions.invoke('communication-optimization', {
-          body: {
-            contact: {
-              id: 'temp-id', // Would need actual contact ID
-              name: context.recipient.name,
-              title: context.recipient.role,
-              company: context.recipient.company,
-              email: 'temp@example.com' // Would need actual email
-            },
-            interactionHistory: [], // Would need actual interaction history
-            timeframe: '30d',
-            optimizationType: 'comprehensive',
-            aiProvider: 'openai'
-          }
+        const purposeMap: Record<CommunicationContext['purpose'], string> = {
+          nurture: 'nurturing',
+          qualify: 'qualification',
+          close: 'negotiation',
+          follow_up: 'follow_up',
+          re_engage: 'follow_up',
+        };
+        const channelMap: Record<CommunicationContext['type'], string> = {
+          email: 'email',
+          call_script: 'phone',
+          social_message: 'linkedin',
+          proposal_followup: 'email',
+        };
+        const draft = content?.trim();
+        if (!draft) {
+          throw new Error('Enter the message you want to optimize first.');
+        }
+        const response = await invokeEdge<any>('communication-optimization', {
+          recipientProfile: {
+            name: context.recipient.name,
+            role: context.recipient.role || '',
+            company: context.recipient.company || '',
+            industry: '',
+            seniority: context.recipient.relationship === 'decision_maker' ? 'executive' : 'manager',
+            communicationStyle: 'formal',
+            preferredChannels: [channelMap[context.type]],
+            engagementHistory: [],
+          },
+          communicationContext: {
+            purpose: purposeMap[context.purpose],
+            stage: context.recipient.relationship,
+            previousInteractions: context.previousInteractions ?? 0,
+            urgency: context.purpose === 'close' ? 'high' : 'medium',
+            keyMessage: draft.slice(0, 500),
+            desiredOutcome: context.purpose.replace('_', ' '),
+          },
+          contentDraft: context.type === 'call_script'
+            ? { callScript: draft }
+            : context.type === 'social_message'
+              ? { linkedinMessage: draft }
+              : { body: draft },
+          optimizationPreferences: {
+            channels: [channelMap[context.type]],
+            maxLength: 2000,
+            tone: 'professional',
+            includePersonalization: true,
+            testVariations: false,
+          },
+          aiProvider: 'openai',
         });
 
         researchThinking.moveToSynthesizing('📊 Generating optimization recommendations...');
 
-        if (response.data?.data) {
-          // Transform the API response to match the expected optimization structure
-          const apiData = response.data.data;
-          const transformedOptimization: OptimizationResult = {
-            score: 78, // Default score, would be calculated from API data
-            suggestions: [
-              {
-                aspect: 'Subject Line',
-                score: 75,
-                feedback: 'Current subject could be more engaging',
-                suggestion: 'Make it more benefit-focused and personalized'
-              },
-              {
-                aspect: 'Opening',
-                score: 82,
-                feedback: 'Good personal connection',
-                suggestion: 'Start with a specific pain point or recent company news'
-              },
-              {
-                aspect: 'Value Proposition',
-                score: 88,
-                feedback: 'Clear value but could be more quantified',
-                suggestion: 'Add specific metrics and ROI examples'
-              },
-              {
-                aspect: 'Call to Action',
-                score: 70,
-                feedback: 'CTA is present but could be stronger',
-                suggestion: 'Make it more specific and time-bound'
-              }
-            ],
-            optimizedContent: {
-              subject: `Strategic opportunity for ${context.recipient.name}`,
-              body: `Hi ${context.recipient.name},
-
-I hope this message finds you well. I wanted to follow up on our previous conversation about opportunities at ${context.recipient.company}.
-
-Based on your role as ${context.recipient.role}, I believe our solution could help address some key challenges your team might be facing.
-
-Would you be open to a quick 15-minute call this week to discuss how we might help?
-
-Best regards,
-[Your Name]`
-            },
-            performance: {
-              openRate: apiData.engagementPatterns?.openRate || 0.28,
-              responseRate: apiData.engagementPatterns?.responseRate || 0.12,
-              conversionPotential: 0.35
-            },
-            insights: [
-              'Personalization increases open rates by 25%',
-              'Benefit-focused messaging performs 30% better',
-              'Clear next steps improve response rates'
-            ]
-          };
-
-          setOptimization(transformedOptimization);
-          onOptimize?.(transformedOptimization);
-          researchThinking.complete('✅ Communication optimized successfully!');
-
-          // End analytics tracking - success
-          analyticsService.endTracking(sessionId, true, undefined, response.data.provider, 'gpt-4o');
-        } else {
+        const apiData = response?.optimization;
+        if (!apiData?.optimizedCommunication) {
           throw new Error('No optimization data received');
         }
+        const oc = apiData.optimizedCommunication;
+        const pct = (v: unknown) => {
+          const n = Number(v);
+          if (!Number.isFinite(n)) return 0;
+          return Math.max(0, Math.min(100, Math.round(n <= 1 ? n * 100 : n)));
+        };
+        const suggestions: OptimizationResult['suggestions'] = [];
+        if (oc.subjectLine?.optimized) {
+          suggestions.push({
+            aspect: 'Subject Line',
+            score: pct(oc.subjectLine.confidence),
+            feedback: oc.subjectLine.original || 'Current subject line',
+            suggestion: oc.subjectLine.optimized,
+          });
+        }
+        if (oc.messageContent?.callToAction) {
+          suggestions.push({
+            aspect: 'Call to Action',
+            score: pct(apiData.personalizationStrategy?.relevanceScore),
+            feedback: 'Make the next step explicit',
+            suggestion: oc.messageContent.callToAction,
+          });
+        }
+        if (oc.optimalTiming?.reasoning) {
+          suggestions.push({
+            aspect: 'Timing',
+            score: pct(oc.performancePrediction?.confidence),
+            feedback: `Best days: ${(oc.optimalTiming.bestDays || []).join(', ') || 'n/a'}`,
+            suggestion: oc.optimalTiming.reasoning,
+          });
+        }
+        const recommendations: string[] = apiData.analyticsAndInsights?.improvementRecommendations || [];
+        recommendations.forEach((rec: string, i: number) => {
+          suggestions.push({
+            aspect: `Recommendation ${i + 1}`,
+            score: pct(oc.performancePrediction?.engagementScore),
+            feedback: 'Improvement opportunity',
+            suggestion: rec,
+          });
+        });
+        const transformedOptimization: OptimizationResult = {
+          score: pct(oc.performancePrediction?.engagementScore),
+          suggestions,
+          optimizedContent: {
+            subject: oc.subjectLine?.optimized,
+            body: context.type === 'call_script' ? undefined : oc.messageContent?.optimized,
+            callScript: context.type === 'call_script' ? oc.messageContent?.optimized : undefined,
+          },
+          performance: {
+            openRate: oc.performancePrediction?.openRate,
+            responseRate: oc.performancePrediction?.responseRate,
+            conversionPotential: Number(apiData.analyticsAndInsights?.historicalPerformance?.[0]?.conversionRate) || 0,
+          },
+          insights: [
+            ...(apiData.personalizationStrategy?.contextualElements || []),
+            ...(apiData.analyticsAndInsights?.competitorAnalysis?.successfulPatterns || []),
+          ].slice(0, 6),
+        };
+
+        setOptimization(transformedOptimization);
+        onOptimize?.(transformedOptimization);
+        researchThinking.complete('✅ Communication optimized successfully!');
+        analyticsService.endTracking(sessionId, true, undefined, response.provider, 'gpt-5.2');
       }
     } catch (error) {
       console.error('Failed to optimize communication:', error);
       researchThinking.complete('❌ Failed to optimize communication');
+      setError(errorMessage(error, 'Failed to optimize communication'));
 
       // End analytics tracking - failure
       analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
@@ -276,6 +319,28 @@ Best regards,
         return { engagementRate: 0.08, responseRate: 0.05 };
       default:
         return { engagementRate: 0.10 };
+    }
+  };
+
+  const [copiedOptimized, setCopiedOptimized] = useState(false);
+
+  // Apply all: notify the parent if it handles it, otherwise copy the optimized message.
+  const handleApplyAll = async () => {
+    if (onApplyOptimization) {
+      onApplyOptimization();
+      return;
+    }
+    const oc = optimization?.optimizedContent;
+    const text = [oc?.subject ? `Subject: ${oc.subject}` : '', oc?.body || oc?.callScript || '']
+      .filter(Boolean)
+      .join('\n\n');
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedOptimized(true);
+      setTimeout(() => setCopiedOptimized(false), 2000);
+    } catch {
+      setError('Could not copy to the clipboard.');
     }
   };
 
@@ -371,6 +436,13 @@ Best regards,
           </div>
         </div>
       </div>
+
+      {error && (
+        <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {optimization && (
         <>
@@ -510,18 +582,20 @@ Best regards,
           <div className="flex gap-3">
             <ModernButton
               variant="primary"
-              onClick={onApplyOptimization || (() => {})}
+              onClick={handleApplyAll}
               className="flex-1"
             >
-              ✨ Apply Optimizations
+              {copiedOptimized ? '✅ Copied optimized message' : '✨ Apply Optimizations'}
             </ModernButton>
-            <ModernButton
-              variant="outline"
-              onClick={onViewAnalytics || (() => {})}
-              className="flex-1"
-            >
-              📊 View Analytics
-            </ModernButton>
+            {onViewAnalytics && (
+              <ModernButton
+                variant="outline"
+                onClick={onViewAnalytics}
+                className="flex-1"
+              >
+                📊 View Analytics
+              </ModernButton>
+            )}
           </div>
         </>
       )}

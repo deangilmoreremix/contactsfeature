@@ -44,31 +44,45 @@ class AICache {
     }
   }
 
+  // FNV-1a hash of the full payload (unicode-safe; avoids collisions from truncated prefixes)
+  private hash(value: unknown): string {
+    const str = JSON.stringify(value) ?? '';
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 + c, 0x85ebca6b) >>> 0;
+    }
+    return `${h1.toString(36)}${h2.toString(36)}${str.length.toString(36)}`;
+  }
+
   // Generate cache key for email enhancement
   getEmailCacheKey(emailData: { to: string; subject: string; body: string }): string {
-    return `email_${btoa(emailData.to)}_${btoa(emailData.subject).slice(0, 10)}`;
+    return `email_${this.hash(emailData)}`;
   }
 
   // Generate cache key for SMS enhancement
   getSMSCacheKey(smsData: { to: string; message: string }): string {
-    return `sms_${btoa(smsData.to)}_${btoa(smsData.message).slice(0, 10)}`;
+    return `sms_${this.hash(smsData)}`;
   }
 
   // Generate cache key for call enhancement
   getCallCacheKey(callData: { to: string; notes?: string }): string {
-    return `call_${btoa(callData.to)}_${btoa(callData.notes || '').slice(0, 10)}`;
+    return `call_${this.hash(callData)}`;
   }
 
-  // Generate cache key for GPT-5.1 responses
+  // Generate cache key for AI Responses requests (full request, so different prompts never collide)
   getGPT51CacheKey(request: any): string {
-    const keyData = {
-      model: request.model || 'gpt-5.1',
-      input: request.input?.slice(0, 100) || '',
-      reasoning: request.reasoning?.effort || 'none',
-      verbosity: request.text?.verbosity || 'medium',
-      tools: request.tools?.length || 0
-    };
-    return `gpt51_${btoa(JSON.stringify(keyData)).slice(0, 50)}`;
+    return `gpt51_${this.hash({
+      input: request.input ?? '',
+      instructions: request.instructions ?? '',
+      effort: request.reasoning?.effort ?? 'none',
+      tools: request.tools ?? null,
+      maxTokens: request.max_output_tokens ?? null,
+      prev: request.previous_response_id ?? null,
+      web: !!request.webSearch
+    })}`;
   }
 }
 

@@ -81,7 +81,6 @@ class GPT52ProductIntelligenceService {
 
     try {
       const response = await gpt51ResponsesService.createResponse({
-        model: 'gpt-5.2',
         input: prompt,
         reasoning: { effort: reasoningEffort },
         text: { verbosity: 'high' },
@@ -104,7 +103,7 @@ Return your analysis as valid JSON with this exact structure:
       return this.parseMatchAnalysisResponse(response, product, contact);
     } catch (error) {
       logger.error('AI match analysis failed', error as Error);
-      return this.getFallbackMatchAnalysis(product, contact);
+      throw error;
     }
   }
 
@@ -119,6 +118,7 @@ Return your analysis as valid JSON with this exact structure:
     });
 
     const enrichments: EnrichmentResult[] = [];
+    let lastError: unknown;
     const searchQueries = this.buildEnrichmentQueries(contact, product);
 
     for (const query of searchQueries) {
@@ -144,9 +144,12 @@ Return your analysis as valid JSON with this exact structure:
           expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
         });
       } catch (error) {
+        lastError = error;
         logger.warn(`Enrichment query failed: ${query.type}`, error as Error);
       }
     }
+
+    if (enrichments.length === 0 && lastError) throw lastError;
 
     await this.saveEnrichments(contact.id, enrichments);
 
@@ -180,7 +183,6 @@ Provide suggestions to improve targeting and positioning. Return as JSON array:
 
     try {
       const response = await gpt51ResponsesService.createResponse({
-        model: 'gpt-5.2',
         input: prompt,
         reasoning: { effort: 'high' },
         text: { verbosity: 'high' },
@@ -195,7 +197,7 @@ Provide suggestions to improve targeting and positioning. Return as JSON array:
       return this.parseSuggestions(response.output_text);
     } catch (error) {
       logger.error('Failed to generate product suggestions', error as Error);
-      return [];
+      throw error;
     }
   }
 
@@ -250,7 +252,6 @@ Return as JSON:
 
     try {
       const response = await gpt51ResponsesService.createResponse({
-        model: 'gpt-5.2',
         input: prompt,
         reasoning: { effort: 'high' },
         text: { verbosity: 'high' },
@@ -260,7 +261,7 @@ Return as JSON:
       return this.parseContentGeneration(response.output_text, contentType);
     } catch (error) {
       logger.error('Content generation failed', error as Error);
-      return this.getFallbackContent(product, contact, contentType, tone);
+      throw error;
     }
   }
 
@@ -283,7 +284,6 @@ Apply the feedback and return improved content in the same JSON format as before
 
     try {
       const response = await gpt51ResponsesService.createResponse({
-        model: 'gpt-5.2',
         input: prompt,
         reasoning: { effort: 'medium' },
         text: { verbosity: 'medium' },
@@ -377,7 +377,6 @@ Provide helpful guidance. If making suggestions, return as JSON:
 
     try {
       const response = await gpt51ResponsesService.createResponse({
-        model: 'gpt-5.2',
         input: prompt,
         reasoning: { effort: 'medium' },
         text: { verbosity: 'medium' },
@@ -398,9 +397,7 @@ Provide helpful guidance. If making suggestions, return as JSON:
       }
     } catch (error) {
       logger.error('Conversational assistance failed', error as Error);
-      return {
-        response: 'I apologize, but I encountered an issue processing your request. Please try again.'
-      };
+      throw error;
     }
   }
 
@@ -487,46 +484,8 @@ Analyze semantic fit beyond keyword matching. Consider:
         personalizationInsights: parsed.personalizationInsights || []
       };
     } catch {
-      logger.warn('Failed to parse AI match analysis, using fallback');
-      return this.getFallbackMatchAnalysis(product, contact);
+      throw new Error('AI returned an unreadable match analysis. Please try again.');
     }
-  }
-
-  private getFallbackMatchAnalysis(product: UserProduct, contact: Contact): AIMatchAnalysis {
-    const hasIndustryMatch = product.target_industries?.some(
-      i => contact.industry?.toLowerCase().includes(i.toLowerCase())
-    );
-
-    const hasTitleMatch = product.target_titles?.some(
-      t => contact.title?.toLowerCase().includes(t.toLowerCase()) ||
-           contact.job_title?.toLowerCase().includes(t.toLowerCase())
-    );
-
-    const baseScore = 50 + (hasIndustryMatch ? 20 : 0) + (hasTitleMatch ? 15 : 0);
-
-    return {
-      aiConfidence: baseScore,
-      aiReasoning: 'Fallback analysis based on basic matching criteria',
-      semanticScore: baseScore,
-      talkingPoints: [
-        {
-          topic: 'Value Introduction',
-          content: `Introduce ${product.name} and its key benefits`,
-          relevance: 'high'
-        }
-      ],
-      anticipatedObjections: [
-        {
-          objection: 'Budget constraints',
-          response: 'Focus on ROI and cost savings',
-          likelihood: 'medium'
-        }
-      ],
-      predictedConversion: Math.max(10, baseScore - 30),
-      optimalOutreachTime: 'Tuesday-Thursday, 10am-2pm',
-      competitivePositioning: 'Highlight unique value propositions',
-      personalizationInsights: ['Use contact name', 'Reference company']
-    };
   }
 
   private parseSuggestions(output: string): ProductSuggestion[] {
@@ -556,47 +515,11 @@ Analyze semantic fit beyond keyword matching. Consider:
     } catch {
       return {
         body: output,
-        callToAction: 'Let me know if you would like to learn more.',
+        callToAction: '',
         personalizationTokens: {},
         reasoning: 'Direct AI output'
       };
     }
-  }
-
-  private getFallbackContent(
-    product: UserProduct,
-    contact: Contact,
-    contentType: string,
-    tone: string
-  ): AIContentGeneration {
-    const firstName = contact.name?.split(' ')[0] || 'there';
-    const companyRef = contact.company ? ` at ${contact.company}` : '';
-
-    const greetings: Record<string, string> = {
-      formal: `Dear ${contact.name || 'Professional'},`,
-      casual: `Hey ${firstName}!`,
-      urgent: `${firstName} - Quick note:`,
-      friendly: `Hi ${firstName}!`,
-      professional: `Hello ${firstName},`
-    };
-
-    return {
-      subject: contentType === 'email' ? `Quick question about ${contact.company || 'your team'}` : undefined,
-      body: `${greetings[tone] || greetings.professional}
-
-I wanted to reach out because I believe ${product.name} could be valuable for ${contact.company || 'your organization'}.
-
-${product.value_propositions?.[0] || 'We help companies like yours achieve better results.'}
-
-Would you be open to a brief conversation to explore if this might be a fit?`,
-      callToAction: 'Let me know a time that works for a quick call.',
-      personalizationTokens: {
-        first_name: firstName,
-        company: contact.company || 'your company',
-        product_name: product.name
-      },
-      reasoning: 'Fallback template-based generation'
-    };
   }
 
   private extractKeySummary(content: string): string {

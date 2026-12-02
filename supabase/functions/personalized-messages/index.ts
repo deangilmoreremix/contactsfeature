@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,13 +23,34 @@ serve(async (req) => {
       }
     )
 
-    const { contactData, context } = await req.json()
+    const body = await req.json()
 
-    const personalizedMessage = await generatePersonalizedMessage(contactData, context)
+    // Two request styles are in use:
+    //   { contactData, context: { channel, purpose, tone, senderName, senderCompany } }
+    //   { contact, platform, purpose, tone, length }   (useEmailAI hook)
+    const contactData = body.contactData ?? body.contact
+    const context = { ...(body.context ?? {}) }
+    for (const key of ['channel', 'platform', 'purpose', 'tone', 'length', 'senderName', 'senderCompany']) {
+      if (context[key] === undefined && body[key] !== undefined) context[key] = body[key]
+    }
+    if (!context.channel && context.platform) context.channel = context.platform
 
-    return new Response(JSON.stringify(personalizedMessage), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    if (!contactData || typeof contactData !== 'object') {
+      return jsonResponse({ error: 'Missing "contactData" (or "contact") in request body' }, 400)
+    }
+
+    // Demo contacts keep the original template output; everything else uses the Responses API.
+    if (body.demo === true) {
+      const personalizedMessage = await generatePersonalizedMessage(contactData, context)
+      return jsonResponse(personalizedMessage)
+    }
+
+    try {
+      const personalizedMessage = await generateAiPersonalizedMessage(contactData, context)
+      return jsonResponse(personalizedMessage)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -295,4 +317,125 @@ function calculatePersonalizationScore(contactData: any, message: string): numbe
   }
 
   return Math.min(100, score)
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[personalized-messages] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const MESSAGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    message: { type: 'string', description: 'The final message, ready to send. No placeholders such as [Name] or "Your Name".' },
+    subject: { type: ['string', 'null'], description: 'Subject line for email, otherwise null.' },
+    abTestVariants: { type: 'array', items: { type: 'string' }, description: 'Exactly two alternative versions of the message with a different angle.' },
+    personalizationPoints: { type: 'array', items: { type: 'string' }, description: 'The contact facts from the supplied data that the message uses.' },
+    confidence: { type: 'integer', description: '0-100. Lower when the contact data is thin and the message is mostly generic.' },
+  },
+  required: ['message', 'subject', 'abTestVariants', 'personalizationPoints', 'confidence'],
+}
+
+// Hard maximum characters per channel.
+const CHANNEL_MAX: Record<string, number> = {
+  linkedin: 600,
+  twitter: 280,
+  sms: 320,
+  whatsapp: 600,
+  email: 1200,
+  call: 900,
+}
+
+const LENGTH_FACTORS: Record<string, { min: number; ideal: number; max: number }> = {
+  short: { min: 0.15, ideal: 0.3, max: 0.4 },
+  medium: { min: 0.4, ideal: 0.55, max: 0.7 },
+  long: { min: 0.7, ideal: 0.85, max: 1 },
+}
+
+function characterLimit(channel: string, length: string) {
+  const hardMax = CHANNEL_MAX[channel] ?? 800
+  const f = LENGTH_FACTORS[length] ?? LENGTH_FACTORS.medium
+  return {
+    min: Math.round(hardMax * f.min),
+    max: Math.round(hardMax * f.max),
+    ideal: Math.round(hardMax * f.ideal),
+  }
+}
+
+async function generateAiPersonalizedMessage(contactData: any, context: any) {
+  const channel = String(context.channel || 'email').toLowerCase()
+  const purpose = String(context.purpose || 'introduction')
+  const tone = String(context.tone || 'professional')
+  const length = String(context.length || 'medium').toLowerCase()
+  const limit = characterLimit(channel, length)
+
+  const senderLines = [
+    context.senderName ? `Sender name: ${context.senderName}` : 'Sender name: not provided (do not sign with a placeholder; end naturally or sign off without a name)',
+    context.senderCompany ? `Sender company: ${context.senderCompany}` : 'Sender company: not provided',
+  ].join('\n')
+
+  const { data: result, model } = await createStructured<any>({
+    tier: 'default',
+    instructions: [
+      `You write a single ${channel} message for a solopreneur reaching out to a CRM contact.`,
+      `Purpose: ${purpose}. Tone: ${tone}. Target length: ${limit.ideal} characters (between ${limit.min} and ${limit.max}); never exceed ${CHANNEL_MAX[channel] ?? 800} characters.`,
+      'Personalise ONLY with facts present in the supplied contact data and notes. Never invent shared history, mutual connections, recent news, funding, awards, article references, metrics or meetings.',
+      'If the contact data is thin, write a short, honest, relevant message and lower confidence; do not pad with fake specifics.',
+      'Do not use placeholders such as [Name], {{first_name}} or "Your Name". Do not claim to have seen their profile, website or posts unless the data includes it.',
+      'No emojis unless the tone calls for it. For call, write a short spoken script. For sms/twitter keep to plain text.',
+      'abTestVariants must contain exactly two alternatives with a different angle or opening, same facts only.',
+    ].join('\n'),
+    input: `Contact (JSON):\n${compact(contactData, 8000)}\n\n${senderLines}\n\nExtra context (JSON):\n${compact({ ...context, channel: undefined }, 4000)}\nToday's date: ${todayIso()}`,
+    schema: MESSAGE_SCHEMA,
+    schemaName: 'personalized_message',
+    maxOutputTokens: 1500,
+  })
+
+  const message: string = result.message
+  return {
+    message,
+    subject: result.subject,
+    channel,
+    platform: channel,
+    purpose,
+    tone,
+    characterCount: message.length,
+    characterLimit: limit,
+    confidence: result.confidence,
+    personalizationScore: result.confidence,
+    personalizationPoints: result.personalizationPoints,
+    abTestVariants: result.abTestVariants,
+    model,
+    generatedAt: new Date().toISOString(),
+    contactId: contactData.id,
+  }
 }

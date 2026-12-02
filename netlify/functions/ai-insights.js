@@ -236,6 +236,10 @@ Return ONLY valid JSON with an "insights" array. Example: {"insights": [{"type":
         fullContent += chunk.token;
       } else if (chunk.type === 'complete') {
         fullContent = chunk.content;
+      } else if (chunk.type === 'error') {
+        const e = new Error((chunk.error && chunk.error.message) || 'AI request failed');
+        e.statusCode = 502;
+        throw e;
       }
     }
 

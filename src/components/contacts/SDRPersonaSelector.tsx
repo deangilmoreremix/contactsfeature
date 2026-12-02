@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Contact } from '../../types/contact';
 import { OUTBOUND_PERSONAS, OutboundPersonaId } from '../../agents/personas';
+import { callNetlify, errorMessage, isDemoContact } from '../../utils/authedFetch';
+import { saveSdrDraft } from '../../utils/sdrDraftUtils';
 import { ModernButton } from '../ui/ModernButton';
 import { SmartTooltip } from '../ui/SmartTooltip';
 import {
@@ -100,6 +102,9 @@ export const SDRPersonaSelector: React.FC<SDRPersonaSelectorProps> = ({
     return iconMap[personaId] || Target;
   };
 
+  const [runError, setRunError] = useState<string | null>(null);
+  const [runResult, setRunResult] = useState<{ subject: string; body: string } | null>(null);
+  const [draftStatus, setDraftStatus] = useState<string | null>(null);
   const [lastRunPersona, setLastRunPersona] = useState<OutboundPersonaId | null>(null);
   const [runTimestamp, setRunTimestamp] = useState<Date | null>(null);
 
@@ -110,46 +115,40 @@ export const SDRPersonaSelector: React.FC<SDRPersonaSelectorProps> = ({
     const winBackPersonas = ['abandoned_cart_recovery'];
     const discoveryPersonas = ['product_feedback_research', 'beta_user_recruitment', 'influencer_collab_hunter'];
 
-    if (coldOutreachPersonas.includes(personaId)) return '/.netlify/functions/cold-email-sdr';
-    if (followUpPersonas.includes(personaId)) return '/.netlify/functions/follow-up-sdr';
-    if (reactivationPersonas.includes(personaId)) return '/.netlify/functions/reactivation-sdr';
-    if (winBackPersonas.includes(personaId)) return '/.netlify/functions/win-back-sdr';
-    if (discoveryPersonas.includes(personaId)) return '/.netlify/functions/discovery-sdr';
+    if (coldOutreachPersonas.includes(personaId)) return 'cold-email-sdr';
+    if (followUpPersonas.includes(personaId)) return 'follow-up-sdr';
+    if (reactivationPersonas.includes(personaId)) return 'reactivation-sdr';
+    if (winBackPersonas.includes(personaId)) return 'win-back-sdr';
+    if (discoveryPersonas.includes(personaId)) return 'discovery-sdr';
 
-    return '/.netlify/functions/cold-email-sdr';
+    return 'cold-email-sdr';
   };
 
   const handleRunPersona = async (personaId: OutboundPersonaId) => {
     setSelectedPersona(personaId);
     setIsRunning(true);
+    setRunError(null);
+    setRunResult(null);
+    setDraftStatus(null);
 
     try {
       const endpoint = getSDREndpointForPersona(personaId);
-      console.log(`Running SDR persona ${personaId} via ${endpoint} for contact ${contact.id}`);
+      const demo = isDemoContact(contact as any);
 
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contactId: contact.id,
-          personaId,
-          followUpNumber: 1
-        })
+      const result = await callNetlify<{ subject?: string; body?: string }>(endpoint, {
+        contactId: contact.id,
+        personaId,
+        followUpNumber: 1,
+        ...(demo ? { demo: true, contact: { name: contact.name, email: contact.email, company: contact.company, title: contact.title } } : {}),
       });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(errorText || `SDR request failed with status ${response.status}`);
-      }
-
-      const result = await response.json();
-      console.log('SDR persona result:', result);
+      setRunResult({ subject: result.subject || '', body: result.body || '' });
 
       setLastRunPersona(personaId);
       setRunTimestamp(new Date());
 
     } catch (error) {
       console.error('Failed to run SDR persona:', error);
+      setRunError(errorMessage(error, 'Failed to run SDR persona'));
     } finally {
       setIsRunning(false);
       setSelectedPersona(null);
@@ -237,6 +236,12 @@ export const SDRPersonaSelector: React.FC<SDRPersonaSelectorProps> = ({
         );
       })}
 
+      {runError && (
+        <div role="alert" className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {runError}
+        </div>
+      )}
+
       {/* Results Section */}
       {lastRunPersona && runTimestamp && (
         <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
@@ -245,8 +250,32 @@ export const SDRPersonaSelector: React.FC<SDRPersonaSelectorProps> = ({
             <span className="text-sm font-medium text-green-800">SDR Campaign Executed</span>
           </div>
           <p className="text-sm text-green-700">
-            Successfully ran <strong>{OUTBOUND_PERSONAS.find(p => p.id === lastRunPersona)?.label}</strong> persona for {contact.firstName || contact.name} at {runTimestamp.toLocaleTimeString()}
+            Generated with the <strong>{OUTBOUND_PERSONAS.find(p => p.id === lastRunPersona)?.label}</strong> persona for {contact.firstName || contact.name} at {runTimestamp.toLocaleTimeString()}
           </p>
+          {runResult && (
+            <div className="mt-3 rounded-md bg-white border border-green-200 p-3 text-sm text-gray-800">
+              {runResult.subject && <div className="font-medium mb-1">Subject: {runResult.subject}</div>}
+              <div className="whitespace-pre-wrap">{runResult.body}</div>
+              <div className="mt-3 flex gap-2">
+                <button
+                  className="px-3 py-1 text-xs rounded border border-gray-300 bg-white hover:bg-gray-50"
+                  onClick={() => navigator.clipboard.writeText(`Subject: ${runResult.subject}\n\n${runResult.body}`).then(() => setDraftStatus('Copied to clipboard.')).catch(() => setRunError('Could not copy to the clipboard.'))}
+                >
+                  Copy
+                </button>
+                <button
+                  className="px-3 py-1 text-xs rounded bg-blue-600 text-white hover:bg-blue-700"
+                  onClick={async () => {
+                    const r = await saveSdrDraft({ contactId: contact.id, subject: runResult.subject, body: runResult.body, agentType: lastRunPersona || 'sdr-persona' });
+                    if (r.success) setDraftStatus('Draft saved.'); else setRunError(r.error || 'Failed to save draft');
+                  }}
+                >
+                  Save as draft
+                </button>
+              </div>
+              {draftStatus && <div role="status" className="mt-2 text-xs text-green-700">{draftStatus}</div>}
+            </div>
+          )}
         </div>
       )}
 

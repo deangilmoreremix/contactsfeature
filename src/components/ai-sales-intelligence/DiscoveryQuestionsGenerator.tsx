@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { supabase } from '../../lib/supabase';
+import { invokeEdge, errorMessage, isDemoContact } from '../../utils/authedFetch';
+import { copyText, downloadTextFile, slugify } from './exportUtils';
 import { analyticsService } from '../../services/analyticsService';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { MessageSquare, Copy, CheckCircle, RefreshCw, Users, Building, Target, Settings } from 'lucide-react';
+import { AlertCircle, MessageSquare, Copy, CheckCircle, RefreshCw, Users, Building, Target, Settings } from 'lucide-react';
 import { SDRAgentConfigurator } from '../sdr/SDRAgentConfigurator';
 
 interface Contact {
@@ -14,6 +15,10 @@ interface Contact {
   role?: string;
   industry?: string;
   companySize?: number;
+  isMockData?: boolean;
+  dataSource?: string;
+  createdBy?: string;
+  isExample?: boolean;
 }
 
 interface MeetingContext {
@@ -56,19 +61,21 @@ export const DiscoveryQuestionsGenerator: React.FC<DiscoveryQuestionsGeneratorPr
 }) => {
   const [questions, setQuestions] = useState<GeneratedQuestions | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [copiedQuestions, setCopiedQuestions] = useState<Set<string>>(new Set());
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showSettings, setShowSettings] = useState(false);
 
   const generateQuestions = async () => {
     setLoading(true);
+    setError(null);
 
     // Start analytics tracking
     const sessionId = analyticsService.startTracking('DiscoveryQuestionsGenerator', 'generate', contact.id);
 
     try {
       // Check if this is mock data (similar to other components)
-      const isMockData = contact.name.includes('Demo') || contact.company === 'Demo Company' || contact.name.startsWith('Mock');
+      const isMockData = isDemoContact(contact) || contact.name.includes('Demo') || contact.company === 'Demo Company' || contact.name.startsWith('Mock');
 
       if (isMockData) {
         // For mock contacts, simulate question generation with mock data
@@ -158,54 +165,71 @@ export const DiscoveryQuestionsGenerator: React.FC<DiscoveryQuestionsGeneratorPr
         analyticsService.endTracking(sessionId, true, undefined, 'mock', 'mock');
       } else {
         // Real question generation for non-mock contacts
-        const response = await supabase.functions.invoke('discovery-questions', {
-          body: {
-            contact: {
-              id: contact.id,
-              name: contact.name,
-              title: contact.role,
-              company: contact.company,
-              industry: contact.industry,
-              companySize: contact.companySize
-            },
-            meetingContext,
-            questionType: 'comprehensive',
-            aiProvider: 'openai'
-          }
+        const focusAreas = getFocusAreas(meetingContext.type);
+        const response = await invokeEdge<any>('discovery-questions', {
+          prospectProfile: {
+            name: contact.name,
+            role: contact.role || '',
+            industry: contact.industry || '',
+            company: contact.company,
+            companySize: contact.companySize ?? 0,
+            buyingStage: meetingContext.type === 'negotiation' || meetingContext.type === 'closing' ? 'negotiating' : 'interested',
+          },
+          salesContext: {
+            salesPerson: 'Sales Representative',
+            productCategory: 'B2B solution',
+            meetingType: meetingContext.type,
+            timeAvailable: meetingContext.duration,
+            previousConversation: meetingContext.previousMeetings
+              ? `${meetingContext.previousMeetings} previous meeting(s). Objective: ${meetingContext.objective}`
+              : `Objective: ${meetingContext.objective}`,
+          },
+          questionPreferences: {
+            questionCount: Math.max(5, Math.min(15, Math.round(meetingContext.duration / 3))),
+            difficulty: 'intermediate',
+            focus: (['pain_points', 'goals', 'budget', 'timeline'].includes(focusAreas[0] || '') ? focusAreas[0] : 'pain_points'),
+            includeFollowUps: true,
+          },
+          aiProvider: 'openai',
         });
 
-        if (response.data?.data) {
-          // Transform the API response to match the expected questions structure
-          const apiData = response.data.data;
-          const transformedQuestions: GeneratedQuestions = {
-            questions: apiData.questions?.map((q: any, index: number) => ({
-              id: `q${index + 1}`,
-              question: q.question || q.text || 'Generated question',
-              category: q.category || 'business',
-              priority: q.priority || 'medium',
-              reasoning: q.reasoning || q.rationale || 'Strategic question for discovery'
-            })) || [],
-            summary: {
-              totalQuestions: apiData.questions?.length || 0,
-              categories: apiData.questions?.reduce((acc: any, q: any) => {
-                acc[q.category] = (acc[q.category] || 0) + 1;
-                return acc;
-              }, {}) || {},
-              estimatedDuration: Math.max(15, (apiData.questions?.length || 0) * 3),
-              keyThemes: ['Discovery', 'Requirements', 'Timeline', 'Budget']
-            }
-          };
-
-          setQuestions(transformedQuestions);
-
-          // End analytics tracking - success
-          analyticsService.endTracking(sessionId, true, undefined, response.data.provider, 'gpt-4o');
-        } else {
+        const sequence: any[] = response?.questionSet?.questionSequence;
+        if (!Array.isArray(sequence) || sequence.length === 0) {
           throw new Error('No questions data received');
         }
+        const normalizeCategory = (c: string): GeneratedQuestions['questions'][number]['category'] => {
+          const v = (c || '').toLowerCase();
+          if (v.includes('tech')) return 'technical';
+          if (v.includes('decision') || v.includes('budget') || v.includes('timeline') || v.includes('process')) return 'decision_making';
+          if (v.includes('personal') || v.includes('rapport')) return 'personal';
+          return 'business';
+        };
+        const transformedQuestions: GeneratedQuestions = {
+          questions: sequence.map((q: any, index: number) => ({
+            id: `q${index + 1}`,
+            question: q.question,
+            category: normalizeCategory(q.category),
+            priority: (['high', 'medium', 'low'].includes(q.priority) ? q.priority : 'medium'),
+            reasoning: q.purpose || q.expectedInsight || '',
+          })),
+          summary: {
+            totalQuestions: sequence.length,
+            categories: sequence.reduce((acc: Record<string, number>, q: any) => {
+              const c = normalizeCategory(q.category);
+              acc[c] = (acc[c] || 0) + 1;
+              return acc;
+            }, {}),
+            estimatedDuration: Math.max(15, sequence.length * 3),
+            keyThemes: response.questionSet.successMetrics?.keyInsights || [],
+          },
+        };
+
+        setQuestions(transformedQuestions);
+        analyticsService.endTracking(sessionId, true, undefined, response.provider, 'gpt-5.2');
       }
     } catch (error) {
       console.error('Failed to generate questions:', error);
+      setError(errorMessage(error, 'Failed to generate questions'));
 
       // End analytics tracking - failure
       analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
@@ -255,8 +279,28 @@ export const DiscoveryQuestionsGenerator: React.FC<DiscoveryQuestionsGeneratorPr
       .map(q => q.question)
       .join('\n\n');
 
-    navigator.clipboard.writeText(allQuestions);
-    onCopyQuestions?.(questions.questions.map(q => q.question));
+    copyText(allQuestions)
+      .then(() => onCopyQuestions?.(questions.questions.map(q => q.question)))
+      .catch(err => setError(errorMessage(err, 'Could not copy to the clipboard.')));
+  };
+
+  const handleRegenerate = () => {
+    onRegenerate?.();
+    void generateQuestions();
+  };
+
+  const handleSaveTemplate = () => {
+    if (!questions) return;
+    if (onSaveTemplate) {
+      onSaveTemplate();
+      return;
+    }
+    const md = [
+      `# Discovery questions - ${contact.name} (${contact.company})`,
+      '',
+      ...questions.questions.map((q, i) => `${i + 1}. ${q.question}\n   - Why: ${q.reasoning}`),
+    ].join('\n');
+    downloadTextFile(`discovery-questions-${slugify(contact.name)}.md`, md);
   };
 
   const getCategoryIcon = (category: string) => {
@@ -446,7 +490,8 @@ export const DiscoveryQuestionsGenerator: React.FC<DiscoveryQuestionsGeneratorPr
             </ModernButton>
             <ModernButton
               variant="outline"
-              onClick={onRegenerate || (() => {})}
+              onClick={handleRegenerate}
+              disabled={loading}
               className="flex-1"
             >
               <RefreshCw className="w-4 h-4 mr-2" />
@@ -454,12 +499,19 @@ export const DiscoveryQuestionsGenerator: React.FC<DiscoveryQuestionsGeneratorPr
             </ModernButton>
             <ModernButton
               variant="outline"
-              onClick={onSaveTemplate || (() => {})}
+              onClick={handleSaveTemplate}
             >
               💾 Save Template
             </ModernButton>
           </div>
         </>
+      )}
+
+      {error && (
+        <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span>{error}</span>
+        </div>
       )}
 
       {!questions && !loading && (

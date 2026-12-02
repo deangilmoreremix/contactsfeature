@@ -3,7 +3,7 @@
  * Handles SSE (Server-Sent Events) streaming responses
  */
 
-const { createStreamingResponse, MODEL_CONFIG, getModelForTask } = require('./_openaiClient');
+const { createStreamingResponse, createResponse, MODEL_CONFIG, getModelForTask } = require('./_openaiClient');
 
 /**
  * Create a streaming response handler for Netlify Lambda
@@ -54,29 +54,9 @@ function createStreamingHandler(generatorFn) {
 /**
  * Non-streaming handler for simple responses
  */
-async function createSimpleResponse({ instructions, input, model, temperature = 0.7, maxTokens = 2000 }) {
-  const content = await createStreamingResponse({
-    instructions,
-    input,
-    model: model || MODEL_CONFIG.default,
-    temperature,
-    maxTokens,
-  });
-
-  // For non-streaming, just collect all content
-  let fullContent = '';
-  for await (const chunk of createStreamingResponse({
-    instructions,
-    input,
-    model: model || MODEL_CONFIG.default,
-    temperature,
-    maxTokens,
-  })) {
-    if (chunk.type === 'token') {
-      fullContent += chunk.token;
-    }
-  }
-  return fullContent;
+async function createSimpleResponse({ instructions, input, model, tier, maxTokens = 2000, tools, jsonSchema }) {
+  // Non-streaming Responses API call (temperature is not supported on reasoning models).
+  return createResponse({ instructions, input, model, tier: tier || (model ? undefined : 'default'), maxTokens, tools, jsonSchema });
 }
 
 /**

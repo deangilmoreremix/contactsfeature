@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Search, Users, Building } from "lucide-react";
+import { callNetlify, isDemoContact } from "../../utils/authedFetch";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
@@ -31,6 +32,7 @@ export const DiscoverySDRAgent: React.FC<DiscoverySDRAgentProps> = ({ contact })
       setContactId(contact.id);
     }
   }, [contact?.id]);
+  const isDemo = isDemoContact(contact);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DiscoveryResponse | null>(null);
@@ -47,18 +49,11 @@ export const DiscoverySDRAgent: React.FC<DiscoverySDRAgentProps> = ({ contact })
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/discovery-sdr", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId, preferences: apiPreferences })
+      const json = await callNetlify<DiscoveryResponse>("discovery-sdr", {
+        ...{ contactId, preferences: apiPreferences },
+        // Demo contacts have no database record: ask the backend for its legacy demo output.
+        ...(isDemo ? { demo: true, contact: { name: contact?.name, email: contact?.email, company: contact?.company, title: contact?.title } } : {}),
       });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Discovery research failed");
-      }
-
-      const json = (await res.json()) as DiscoveryResponse;
       setResult(json);
     } catch (e: any) {
       console.error("[DiscoverySDRAgent] error:", e);

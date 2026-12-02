@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Adaptive Playbook Generator Edge Function
@@ -36,6 +37,8 @@ interface PlaybookRequest {
   automationType?: 'comprehensive' | 'aggressive' | 'conservative' | 'relationship' | 'transactional';
   playbookType?: string;
   aiProvider?: 'openai' | 'gemini' | 'gpt5';
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
 }
 
 interface PlaybookStrategy {
@@ -112,7 +115,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer', '').trim()
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -138,8 +141,26 @@ serve(async (req) => {
       )
     }
 
-    // Generate comprehensive adaptive playbook
-    const playbook = await generateAdaptivePlaybook(requestData)
+    let playbook: PlaybookStrategy
+    let modelUsed = 'demo-heuristic'
+    let citations: Array<{ url: string; title: string }> = []
+
+    if (requestData.demo === true) {
+      playbook = await generateAdaptivePlaybook(requestData)
+    } else {
+      try {
+        const generated = await generateAdaptivePlaybookWithModel(requestData)
+        playbook = generated.playbook
+        modelUsed = generated.model
+        citations = generated.citations
+      } catch (aiError) {
+        console.error('Adaptive playbook model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI playbook generation failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the playbook generation
     await supabaseClient
@@ -147,13 +168,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'adaptive-playbook',
-        model_id: 'playbook-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(playbook).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ data: playbook }),
+      JSON.stringify({ data: playbook, citations, model: modelUsed }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -643,4 +664,130 @@ function analyzeCompetitivePositioning(analysis: any): any {
       'Future-proofing'
     ]
   }
+}
+
+const PB_STR_ARR = { type: "array", items: { type: "string" } };
+
+const PLAYBOOK_SCHEMA = {
+  type: "object",
+  properties: {
+    strategy: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        description: { type: "string" },
+        confidence: { type: "number", description: "0-100; low when the deal data is thin" },
+        rationale: { type: "string" },
+      },
+      required: ["name", "description", "confidence", "rationale"],
+    },
+    phases: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          timeline: { type: "string" },
+          objectives: PB_STR_ARR,
+          tactics: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                name: { type: "string" },
+                description: { type: "string" },
+                priority: { type: "string", enum: ["high", "medium", "low"] },
+                estimatedEffort: { type: "string" },
+                successMetrics: PB_STR_ARR,
+                dependencies: PB_STR_ARR,
+              },
+              required: ["id", "name", "description", "priority", "estimatedEffort", "successMetrics", "dependencies"],
+            },
+          },
+          milestones: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                name: { type: "string" },
+                description: { type: "string" },
+                dueDate: { type: "string", description: "ISO date (YYYY-MM-DD)" },
+                owner: { type: "string" },
+                status: { type: "string", enum: ["pending", "in_progress", "completed"] },
+              },
+              required: ["id", "name", "description", "dueDate", "owner", "status"],
+            },
+          },
+        },
+        required: ["id", "name", "timeline", "objectives", "tactics", "milestones"],
+      },
+    },
+    riskMitigation: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          risk: { type: "string" },
+          probability: { type: "number", description: "0-100" },
+          impact: { type: "string" },
+          mitigation: { type: "string" },
+        },
+        required: ["risk", "probability", "impact", "mitigation"],
+      },
+    },
+    successIndicators: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          metric: { type: "string" },
+          target: { type: "string" },
+          current: { type: "string", description: "Current value from supplied data, or 'Not tracked yet'" },
+          status: { type: "string", enum: ["on_track", "at_risk", "behind"] },
+        },
+        required: ["metric", "target", "current", "status"],
+      },
+    },
+    competitivePositioning: {
+      type: "object",
+      properties: { strengths: PB_STR_ARR, weaknesses: PB_STR_ARR, differentiation: PB_STR_ARR, winThemes: PB_STR_ARR },
+      required: ["strengths", "weaknesses", "differentiation", "winThemes"],
+    },
+  },
+  required: ["strategy", "phases", "riskMitigation", "successIndicators", "competitivePositioning"],
+};
+
+async function generateAdaptivePlaybookWithModel(
+  request: PlaybookRequest,
+): Promise<{ playbook: PlaybookStrategy; model: string; citations: Array<{ url: string; title: string }> }> {
+  const { contact, currentStage, businessGoals, automationType = 'comprehensive', playbookType } = request
+
+  const { data, citations, model } = await createStructured<any>({
+    tier: "thinking",
+    webSearch: true,
+    instructions:
+      "You are a senior B2B sales strategist writing an adaptive deal playbook. " +
+      "Ground the playbook in the supplied deal/contact data. You may use web search for public facts about the company, its industry and named competitors, but never invent statistics, prices, headcount, funding or stakeholder names. " +
+      "When the deal data is thin (no value, stakeholders or competitors), say so in the strategy rationale, lower strategy.confidence, and make early phases about discovery. " +
+      "Style the approach to the requested automationType (aggressive = faster cadence, conservative = lower-pressure, relationship = trust-building, transactional = short cycle). " +
+      "Produce 3-5 phases starting from the current stage; tactics and milestones must be concrete and actionable, with milestone dates after today's date (" +
+      new Date().toISOString().slice(0, 10) + "). Use 'You' or the rep's role as owner, not invented people.",
+    input: JSON.stringify({ contact, currentStage, businessGoals, automationType, playbookType: playbookType ?? null }),
+    schema: PLAYBOOK_SCHEMA,
+    schemaName: "adaptive_playbook",
+    maxOutputTokens: 5000,
+  })
+
+  const playbook: PlaybookStrategy = {
+    dealId: contact.id,
+    strategy: data.strategy,
+    phases: data.phases,
+    riskMitigation: data.riskMitigation,
+    successIndicators: data.successIndicators,
+    competitivePositioning: data.competitivePositioning,
+  }
+  return { playbook, model, citations }
 }

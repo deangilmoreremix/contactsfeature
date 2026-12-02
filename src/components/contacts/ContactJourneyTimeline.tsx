@@ -7,6 +7,7 @@ import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOv
 import { Contact } from '../../types';
 import { webSearchService } from '../../services/webSearchService';
 import { aiJson } from '../../services/aiResponsesClient';
+import { isDemoContact, demoPredictedJourneyEvents, demoDelay } from '../../demo/demoFixtures';
 import { useDocumentSummarization } from '../../hooks/useDocumentSummarization';
 import { fileStorageService, FileUploadResult, FileMetadata } from '../../services/fileStorage.service';
 import { journeyService, JourneyEvent as DbJourneyEvent, CreateJourneyEventInput } from '../../services/journeyService';
@@ -187,7 +188,7 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
         searchQuery,
         systemPrompt,
         userPrompt,
-        { includeSources: true, searchContextSize: 'high', task: 'research' }
+        { includeSources: true, searchContextSize: 'high', task: 'research', demoContact: contact }
       );
 
       researchThinking.moveToSynthesizing('🔮 Generating predictive journey insights...');
@@ -203,6 +204,26 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
       })));
 
       const contactId = contact.id;
+      if (isDemoContact(contact)) {
+        // Demo contacts get local-only predicted events (nothing is written to the database).
+        await demoDelay(800);
+        const demoEvents: JourneyEvent[] = demoPredictedJourneyEvents(contactId, searchQuery).map((ev, i) => ({
+          id: `demo-predicted-${Date.now()}-${i}`,
+          type: ev.event_type,
+          title: ev.title,
+          description: ev.description,
+          timestamp: ev.event_timestamp,
+          status: ev.status,
+          metadata: {
+            ...('channel' in ev && ev.channel ? { channel: ev.channel } : {}),
+            ...('sentiment' in ev && ev.sentiment ? { sentiment: ev.sentiment } : {}),
+            ...('score' in ev && typeof ev.score === 'number' ? { score: ev.score } : {}),
+          },
+        }));
+        setJourneyEvents(prev => [...demoEvents, ...prev]);
+        researchThinking.complete('Predictive journey insights generated! (demo data)');
+        return;
+      }
       const recentHistory = journeyEvents
         .filter(e => !e.title.startsWith('Predicted'))
         .slice(0, 15)
@@ -278,6 +299,11 @@ Ground every event in the contact record, their logged history, or the research.
     // Validate contact.id exists
     if (!contact.id) {
       console.error('Cannot upload files: contact.id is missing');
+      return;
+    }
+
+    if (isDemoContact(contact)) {
+      setInsightsError('File uploads are disabled for demo contacts. Open a real contact to upload files.');
       return;
     }
 

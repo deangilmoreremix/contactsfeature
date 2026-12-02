@@ -1,6 +1,8 @@
 import { supabase } from './supabaseClient';
 import { logger } from './logger.service';
 import { mcpAdapter } from './mcpAdapter';
+import { aiRespond, type AIFunctionTool } from './aiResponsesClient';
+import type { ModelTier } from '../config/ai';
 import type {
   AgentConfig,
   AgentRun,
@@ -21,7 +23,8 @@ export interface AgentExecutionRequest {
 }
 
 export interface OpenAIResponsesRequest {
-  model: string;
+  /** @deprecated Ignored. Model tiers are chosen server-side from reasoning_effort. */
+  model?: string;
   messages: Array<{
     role: 'system' | 'user' | 'assistant' | 'tool';
     content: string;
@@ -83,9 +86,6 @@ export interface OpenAIResponsesResponse {
 }
 
 class AgentFramework {
-  private readonly OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
-  private readonly GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-exp:generateContent';
-
   /**
    * Execute an agent using OpenAI Responses API
    */
@@ -127,7 +127,6 @@ class AgentFramework {
 
         // Execute agent with tool calling
         const openAIRequest: OpenAIResponsesRequest = {
-          model: agentConfig.model || 'gpt-4o',
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: JSON.stringify(request.input || {}) }
@@ -223,7 +222,7 @@ class AgentFramework {
       trigger_options: data.trigger_options || {},
       prompt_template: data.prompt_template,
       instructions: data.instructions,
-      model: data.model || 'gpt-4o',
+      model: data.model || 'default',
       reasoning_effort: data.reasoning_effort || 'medium',
       verbosity: data.verbosity || 'medium',
       max_output_tokens: data.max_output_tokens
@@ -519,29 +518,55 @@ class AgentFramework {
   }
 
   /**
-   * Call OpenAI Responses API
+   * Call the OpenAI Responses API through the authenticated server proxy.
+   * The result is adapted to the chat-style shape the rest of this class consumes.
    */
   private async callOpenAIResponses(request: OpenAIResponsesRequest): Promise<OpenAIResponsesResponse> {
-    const openaiApiKey = import.meta.env.VITE_OPENAI_API_KEY;
-    if (!openaiApiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
+    const system = request.messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
+    const input = request.messages
+      .filter(m => m.role === 'user' || m.role === 'assistant')
+      .map(m => ({ role: m.role, content: m.content }));
 
-    const response = await fetch(this.OPENAI_API_URL, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${openaiApiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(request)
+    const functions: AIFunctionTool[] | undefined = request.tools?.map(t => ({
+      name: t.function.name,
+      description: t.function.description,
+      parameters: t.function.parameters as unknown as Record<string, unknown>
+    }));
+
+    const tier: ModelTier =
+      request.reasoning_effort === 'high' ? 'thinking' : request.reasoning_effort === 'low' ? 'fast' : 'default';
+
+    const result = await aiRespond({
+      tier,
+      ...(system ? { instructions: system } : {}),
+      input: input.length ? input : '{}',
+      ...(functions?.length ? { functions } : {}),
+      ...(request.max_tokens ? { maxOutputTokens: request.max_tokens } : {})
     });
 
-    if (!response.ok) {
-      const errorData = await response.text();
-      throw new Error(`OpenAI API error: ${errorData}`);
-    }
-
-    return await response.json();
+    return {
+      id: result.responseId,
+      object: 'response',
+      created: Math.floor(Date.now() / 1000),
+      model: result.model,
+      choices: [{
+        index: 0,
+        message: {
+          role: 'assistant',
+          content: result.text || null,
+          ...(result.functionCalls.length ? {
+            tool_calls: result.functionCalls.map(c => ({
+              id: c.callId,
+              type: 'function' as const,
+              function: { name: c.name, arguments: JSON.stringify(c.arguments) }
+            }))
+          } : {})
+        },
+        finish_reason: result.functionCalls.length ? 'tool_calls' : 'stop'
+      }],
+      // Token usage is not returned by the proxy.
+      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
+    };
   }
 
   /**

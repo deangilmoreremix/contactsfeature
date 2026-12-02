@@ -1,8 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
-  'Access-control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
@@ -22,13 +23,29 @@ serve(async (req) => {
       }
     )
 
-    const { contactData, cardType, options } = await req.json()
+    const body = await req.json()
 
-    const enhancedCard = await enhanceContactCard(contactData, cardType, options)
+    // Accepts { contactData, cardType, options } or the contact object itself as the body
+    // (edgeFunctionService.enhanceContactCard sends the latter).
+    const { demo, cardType, options, contactData: wrapped, ...rest } = body ?? {}
+    const contactData = wrapped && typeof wrapped === 'object' ? wrapped : rest
 
-    return new Response(JSON.stringify(enhancedCard), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    if (!contactData || typeof contactData !== 'object' || Object.keys(contactData).length === 0) {
+      return jsonResponse({ error: 'Missing contact data in request body' }, 400)
+    }
+
+    // Demo contacts keep the original heuristic card; everything else uses the Responses API.
+    if (demo === true) {
+      const enhancedCard = await enhanceContactCard(contactData, cardType, options ?? {})
+      return jsonResponse(enhancedCard)
+    }
+
+    try {
+      const enhancedCard = await enhanceContactCardWithAi(contactData, cardType, options ?? {})
+      return jsonResponse(enhancedCard)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -518,4 +535,154 @@ function calculateWebsiteEngagement(contact: any): number {
 function calculateInteractionFrequency(contact: any): string {
   // Placeholder
   return 'weekly'
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[contact-card-ai] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const CARD_SCHEMA = {
+  type: 'object',
+  properties: {
+    profileSummary: { type: 'string', description: 'One or two sentences about this contact using only supplied data.' },
+    insights: { type: 'array', items: { type: 'string' } },
+    recommendations: { type: 'array', items: { type: 'string' } },
+    riskIndicators: { type: 'array', items: { type: 'string' } },
+    opportunityFlags: { type: 'array', items: { type: 'string' } },
+    engagement: {
+      type: 'object',
+      properties: {
+        overallScore: { type: ['integer', 'null'], description: '0-100, or null if the data cannot support one.' },
+        interactionFrequency: { type: ['string', 'null'] },
+        preferredChannel: { type: ['string', 'null'] },
+        assessment: { type: 'string' },
+      },
+      required: ['overallScore', 'interactionFrequency', 'preferredChannel', 'assessment'],
+    },
+    sales: {
+      type: 'object',
+      properties: {
+        leadScore: { type: ['integer', 'null'], description: '0-100 or null.' },
+        buyingStage: { type: 'string', enum: ['awareness', 'considering', 'ready', 'unknown'] },
+        rationale: { type: 'string' },
+      },
+      required: ['leadScore', 'buyingStage', 'rationale'],
+    },
+    support: {
+      type: 'object',
+      properties: {
+        priority: { type: 'string', enum: ['low', 'medium', 'high', 'unknown'] },
+        escalationRisk: { type: ['integer', 'null'], description: '0-100 or null.' },
+        rationale: { type: 'string' },
+      },
+      required: ['priority', 'escalationRisk', 'rationale'],
+    },
+    marketing: {
+      type: 'object',
+      properties: {
+        segments: { type: 'array', items: { type: 'string' } },
+        interests: { type: 'array', items: { type: 'string' }, description: 'Only interests stated in or directly implied by the data.' },
+        recommendedCampaigns: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['segments', 'interests', 'recommendedCampaigns'],
+    },
+    dataGaps: { type: 'array', items: { type: 'string' } },
+    confidence: { type: 'integer', description: '0-100. Lower when the contact record is sparse.' },
+  },
+  required: [
+    'profileSummary', 'insights', 'recommendations', 'riskIndicators', 'opportunityFlags',
+    'engagement', 'sales', 'support', 'marketing', 'dataGaps', 'confidence',
+  ],
+}
+
+async function enhanceContactCardWithAi(contactData: any, cardType: string, options: any) {
+  const type = cardType || 'standard'
+
+  const { data: ai, model, citations } = await createStructured<any>({
+    tier: 'default',
+    instructions: [
+      'You enrich a CRM contact card for a solopreneur.',
+      `Card type: ${type}. Focus on what is useful for that view (sales, support, marketing, or a general/comprehensive card).`,
+      'Use ONLY the contact data supplied. Never invent facts: no made-up company size, revenue, funding, news, budgets, timelines, decision makers, competitors or social stats.',
+      'Do NOT infer sensitive personal attributes (gender, ethnicity, nationality, age, income, health, religion) from names or other data.',
+      'If a field is missing, put it in dataGaps and use null/unknown rather than guessing. Lower confidence when the record is sparse.',
+      'Insights, recommendations, risks and opportunities must each be traceable to a supplied field; keep them short and concrete.',
+      `Today's date is ${todayIso()}.`,
+    ].join('\n'),
+    input: `Contact (JSON):\n${compact(contactData, 20000)}\n\nOptions (JSON):\n${compact(options, 2000)}`,
+    schema: CARD_SCHEMA,
+    schemaName: 'contact_card',
+    maxOutputTokens: 2200,
+  })
+
+  // Deterministic facts derived directly from the record (no model involved).
+  const enhancements: Record<string, any> = { profileSummary: ai.profileSummary }
+  if (contactData.name) enhancements.name = { displayName: String(contactData.name).trim() }
+  if (contactData.email) {
+    const valid = validateEmail(String(contactData.email))
+    enhancements.email = valid
+      ? { isValid: true, domain: extractDomain(contactData.email), provider: getEmailProvider(contactData.email) }
+      : { isValid: false }
+  }
+  if (contactData.phone) enhancements.phone = { formatted: formatPhoneNumber(String(contactData.phone)) }
+  if (contactData.company) enhancements.company = { formatted: formatCompanyName(String(contactData.company)) }
+
+  if (type === 'sales' || type === 'comprehensive') enhancements.sales = ai.sales
+  if (type === 'support' || type === 'comprehensive') enhancements.support = ai.support
+  if (type === 'marketing' || type === 'comprehensive') enhancements.marketing = ai.marketing
+  enhancements.dataGaps = ai.dataGaps
+
+  return {
+    originalData: contactData,
+    cardType: type,
+    enhancements,
+    insights: ai.insights,
+    recommendations: ai.recommendations,
+    riskIndicators: ai.riskIndicators,
+    opportunityFlags: ai.opportunityFlags,
+    engagement: {
+      overallScore: contactData.engagementScore ?? ai.engagement.overallScore,
+      emailEngagement: contactData.emailEngagement ?? null,
+      socialEngagement: contactData.socialEngagement ?? null,
+      websiteEngagement: contactData.websiteEngagement ?? null,
+      lastInteraction: contactData.lastActivity ?? null,
+      interactionFrequency: ai.engagement.interactionFrequency,
+      preferredChannel: contactData.preferredChannel || ai.engagement.preferredChannel || 'unknown',
+      assessment: ai.engagement.assessment,
+    },
+    confidence: ai.confidence,
+    model,
+    citations,
+    lastUpdated: new Date().toISOString(),
+  }
 }

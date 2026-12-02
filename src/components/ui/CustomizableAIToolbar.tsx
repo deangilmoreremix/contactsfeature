@@ -121,6 +121,7 @@ const QuickAIButton: React.FC<QuickAIButtonProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [lastResult, setLastResult] = useState<any>(null);
   const [researchSources, setResearchSources] = useState<any[]>([]);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Research state management
   const researchThinking = useResearchThinking();
@@ -140,15 +141,7 @@ const QuickAIButton: React.FC<QuickAIButtonProps> = ({
   const executeAITool = async () => {
     if (isProcessing) return;
 
-    // Check if this is mock data
-    const isMockData = entityData.isMockData || entityData.dataSource === 'mock' || entityData.createdBy === 'demo';
-
-    // Allow AI features for demo contacts with mock citation data
-    // if (isMockData) {
-    //   alert('This is a demo contact. AI features are disabled for mock data to preserve the demo experience.');
-    //   return;
-    // }
-
+    setErrorMessage(null);
     setIsProcessing(true);
     researchThinking.startResearch(`🔍 Researching for ${label.toLowerCase()}...`);
 
@@ -170,7 +163,9 @@ const QuickAIButton: React.FC<QuickAIButtonProps> = ({
           userPrompt,
           {
             includeSources: true,
-            searchContextSize: 'high'
+            searchContextSize: 'high',
+            // Demo contacts get demo research; real contacts use live web search and throw on failure.
+            demoContact: entityData
           }
         );
 
@@ -236,7 +231,8 @@ const QuickAIButton: React.FC<QuickAIButtonProps> = ({
     } catch (error) {
       console.error(`AI tool execution failed for ${toolName}:`, error);
       researchThinking.complete('❌ AI operation failed');
-      alert('AI feature failed. Please check your internet connection and try again.');
+      setErrorMessage(error instanceof Error && error.message ? error.message : 'AI feature failed. Please try again.');
+      setTimeout(() => setErrorMessage(null), 8000);
     } finally {
       setIsProcessing(false);
     }
@@ -260,8 +256,10 @@ const QuickAIButton: React.FC<QuickAIButtonProps> = ({
       data-testid={`${toolName.toLowerCase().replace(/\s+/g, '-')}-button`}
       onClick={handleClick}
       disabled={isProcessing}
+      title={errorMessage || undefined}
+      aria-invalid={errorMessage ? true : undefined}
       className={`
-        ${sizeClasses} ${variantClasses} ${className}
+        ${sizeClasses} ${errorMessage ? 'bg-red-50 text-red-700 border-red-300' : variantClasses} ${className}
         flex flex-col items-center justify-center rounded-lg font-medium transition-all duration-200
         border shadow-sm hover:shadow-md hover:scale-105 min-h-[3rem] disabled:opacity-50 disabled:cursor-not-allowed
         ${variant === 'primary' ? 'border-blue-300/50 dark:border-blue-600/50' : 'border-gray-200/50 dark:border-slate-600/50'}
@@ -275,7 +273,8 @@ const QuickAIButton: React.FC<QuickAIButtonProps> = ({
         <IconComponent size={size === 'sm' ? 12 : 16} className="mb-1" />
       )}
       <span className="leading-tight text-center">
-        {isProcessing ? 'Processing...' : lastResult ? 'Done!' : label}
+        {isProcessing ? 'Processing...' : lastResult ? 'Done!' : errorMessage ? 'Failed - retry' : label}
+        {errorMessage && <span role="alert" className="sr-only">{errorMessage}</span>}
       </span>
     </button>
   );

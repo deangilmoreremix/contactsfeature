@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 
@@ -36,18 +37,11 @@ export const MemoryPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const res = await fetch(
-        `/.netlify/functions/memory-get?contactId=${encodeURIComponent(contactId)}`
-      );
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Request failed");
-      }
-      const data = (await res.json()) as MemoryResponse;
+      const data = await callNetlify<MemoryResponse>("memory-get", { contactId });
       setMem(data);
     } catch (e: any) {
       console.error("Memory get error:", e);
-      setError(e.message || "Failed to load memory");
+      setError(errorMessage(e, "Failed to load memory"));
     } finally {
       setLoading(false);
     }

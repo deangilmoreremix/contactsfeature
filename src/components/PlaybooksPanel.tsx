@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 import { SDRPreferencesService } from "../services/sdrPreferencesService";
@@ -34,25 +35,11 @@ export const PlaybooksPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/playbooks-ai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contactId: contactId || undefined,
-          dealId: dealId || undefined
-        })
-      });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Playbooks AI request failed");
-      }
-
-      const json = (await res.json()) as PlaybooksResponse;
+      const json = await callNetlify<PlaybooksResponse>("playbooks-ai", { contactId: contactId || undefined, dealId: dealId || undefined });
       setData(json);
     } catch (e: any) {
       console.error("[PlaybooksPanel] error:", e);
-      setError(e.message || "Failed to generate playbooks");
+      setError(errorMessage(e, "Failed to generate playbooks"));
     } finally {
       setLoading(false);
     }

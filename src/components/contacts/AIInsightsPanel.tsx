@@ -409,7 +409,8 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => 
         userPrompt,
         {
           includeSources: true,
-          searchContextSize: 'high'
+          searchContextSize: 'high',
+          demoContact: contact
         }
       );
       console.log('AIInsightsPanel: Web search completed, results:', searchResults);

@@ -69,39 +69,53 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Responses API call used by most agent functions.
+ *
+ * messages: string | [{ role: 'system'|'developer'|'user'|'assistant', content }]
+ * config:   { model, tier, maxTokens, webSearch, jsonSchema, tools }
+ *           `temperature` is accepted for backwards compatibility but ignored
+ *           (not supported on reasoning models / the Responses API).
+ * Returns the response text. Throws (with err.statusCode) on upstream failures.
+ */
 async function callOpenAI(messages, config = {}) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('OPENAI_API_KEY not configured');
+  const { createResponse } = require('./_openaiClient');
+  const { webSearchTool } = require('./_responses');
 
-  const model = config.model || process.env.SMARTCRM_MODEL || 'gpt-5.2';
-  const temperature = config.temperature ?? 0.7;
-  const maxTokens = config.maxTokens ?? 1000;
+  const list = typeof messages === 'string' ? [{ role: 'user', content: messages }] : (messages || []);
+  const instructions = list
+    .filter((m) => m.role === 'system' || m.role === 'developer')
+    .map((m) => m.content)
+    .join('\n\n');
+  const input = list
+    .filter((m) => m.role !== 'system' && m.role !== 'developer')
+    .map((m) => ({ role: m.role, content: m.content }));
 
-  const response = await fetchWithRetry(
-    'https://api.openai.com/v1/chat/completions',
-    {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature,
-        max_tokens: maxTokens,
-      }),
-    },
-    { maxRetries: 2, timeoutMs: 45000, baseDelayMs: 2000 }
-  );
+  const tools = [...(config.tools || [])];
+  if (config.webSearch) tools.push(webSearchTool(typeof config.webSearch === 'object' ? config.webSearch : {}));
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`OpenAI API error ${response.status}: ${errText.substring(0, 200)}`);
+  const params = {
+    instructions: instructions || undefined,
+    input: input.length ? input : '',
+    model: config.model,
+    tier: config.tier,
+    maxTokens: config.maxTokens ?? 1000,
+    tools,
+    jsonSchema: config.jsonSchema,
+  };
+
+  const maxRetries = config.maxRetries ?? 1;
+  let lastError;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await createResponse(params);
+    } catch (err) {
+      lastError = err;
+      if (!RETRYABLE_STATUS_CODES.has(err.statusCode) || attempt >= maxRetries) break;
+      await sleep(config.baseDelayMs ?? 1500);
+    }
   }
-
-  const data = await response.json();
-  return data.choices[0]?.message?.content || '';
+  throw lastError;
 }
 
 function parseJSONResponse(content, fallback) {

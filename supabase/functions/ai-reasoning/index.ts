@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,13 +23,24 @@ serve(async (req) => {
       }
     )
 
-    const { data, reasoningType, context } = await req.json()
+    const { data, reasoningType, context, demo } = await req.json()
 
-    const reasoning = await performReasoning(data, reasoningType, context)
+    if (data === undefined || data === null) {
+      return jsonResponse({ error: 'Missing "data" in request body' }, 400)
+    }
 
-    return new Response(JSON.stringify(reasoning), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    // Demo contacts keep the original heuristic reasoning; everything else uses the Responses API.
+    if (demo === true) {
+      const reasoning = await performReasoning(data, reasoningType, context)
+      return jsonResponse(reasoning)
+    }
+
+    try {
+      const reasoning = await performAiReasoning(data, reasoningType, context ?? {})
+      return jsonResponse(reasoning)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -582,4 +594,117 @@ function findPreferredChannel(history: any[]) {
   return Object.keys(channelCount).reduce((a, b) =>
     channelCount[a] > channelCount[b] ? a : b
   )
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[ai-reasoning] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const REASONING_SCHEMA = {
+  type: 'object',
+  properties: {
+    steps: {
+      type: 'array',
+      description: 'Ordered reasoning steps (3 to 6). Each step must cite the supplied data it relies on.',
+      items: {
+        type: 'object',
+        properties: {
+          step: { type: 'integer' },
+          action: { type: 'string', description: 'Short snake_case name of what this step does.' },
+          reasoning: { type: 'string', description: 'Why this step matters, citing supplied data.' },
+          result: {
+            type: 'object',
+            properties: {
+              finding: { type: 'string' },
+              evidence: { type: 'array', items: { type: 'string' }, description: 'Quotes or fields from the supplied data.' },
+            },
+            required: ['finding', 'evidence'],
+          },
+        },
+        required: ['step', 'action', 'reasoning', 'result'],
+      },
+    },
+    conclusion: { type: 'string' },
+    confidence: { type: 'integer', description: '0-100. Lower when the data is thin or ambiguous.' },
+    alternatives: { type: 'array', items: { type: 'string' }, description: 'Other reasonable courses of action.' },
+    recommendedActions: { type: 'array', items: { type: 'string' } },
+    dataGaps: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['steps', 'conclusion', 'confidence', 'alternatives', 'recommendedActions', 'dataGaps'],
+}
+
+const REASONING_FOCUS: Record<string, string> = {
+  contact_priority: 'Decide how high a priority this contact is and why (data quality, company, engagement, context).',
+  next_action: 'Decide the single best next action and channel/timing, based on the contact status and activity.',
+  engagement_strategy: 'Propose an engagement strategy (channel, content, cadence) based on interests and history.',
+  risk_assessment: 'Identify risks (data, engagement, churn, deal) with impact and likelihood, plus mitigations.',
+  opportunity_analysis: 'Identify realistic opportunities (upsell, partnership, referral) that the data supports, and rank them.',
+}
+
+async function performAiReasoning(data: any, reasoningType: string, context: any) {
+  const startTime = Date.now()
+  const kind = REASONING_FOCUS[reasoningType] ? reasoningType : 'general'
+  const focus = REASONING_FOCUS[kind] ?? 'Reason about the supplied data and reach a well-supported conclusion.'
+
+  const { data: result, citations, model } = await createStructured<any>({
+    tier: 'thinking',
+    instructions: [
+      'You are a careful sales reasoning engine inside a CRM.',
+      focus,
+      'Use ONLY the data and context supplied. Never invent facts, names, numbers, dates, companies or events; do not assume market trends or company details that are not provided.',
+      'When data is missing or thin, say so in dataGaps, lower confidence, and prefer cautious conclusions.',
+      'Do not infer sensitive personal attributes (gender, ethnicity, age, income, health).',
+      `Today's date is ${todayIso()}.`,
+    ].join('\n'),
+    input: `Reasoning type: ${kind}\n\nData (JSON):\n${compact(data)}\n\nContext (JSON):\n${compact(context, 8000)}`,
+    schema: REASONING_SCHEMA,
+    schemaName: 'crm_reasoning',
+    maxOutputTokens: 2500,
+  })
+
+  return {
+    input: data,
+    type: kind,
+    context,
+    steps: result.steps,
+    conclusion: result.conclusion,
+    confidence: result.confidence,
+    alternatives: result.alternatives,
+    recommendedActions: result.recommendedActions,
+    dataGaps: result.dataGaps,
+    reasoningTime: Date.now() - startTime,
+    performedAt: new Date().toISOString(),
+    model,
+    citations,
+  }
 }

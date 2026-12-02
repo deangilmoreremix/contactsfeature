@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 import { SDRPreferencesService } from "../services/sdrPreferencesService";
@@ -37,22 +38,11 @@ export const VideoAgentPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/video-agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId, productUrl, goal })
-      });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Video agent request failed");
-      }
-
-      const json = (await res.json()) as VideoAgentResponse;
+      const json = await callNetlify<VideoAgentResponse>("video-agent", { contactId, productUrl, goal });
       setResult(json);
     } catch (e: any) {
       console.error("[VideoAgentPanel] error:", e);
-      setError(e.message || "Failed to run video agent");
+      setError(errorMessage(e, "Failed to run video agent"));
     } finally {
       setLoading(false);
     }

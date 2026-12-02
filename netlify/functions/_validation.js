@@ -5,9 +5,6 @@ const ALLOWED_MODELS = new Set([
   'gpt-5.2-thinking',
   'gpt-5.2-instant',
   'gpt-5.2-pro',
-  'gpt-4o',
-  'gpt-4o-mini',
-  'gpt-4-turbo',
 ]);
 
 function isValidUUID(value) {

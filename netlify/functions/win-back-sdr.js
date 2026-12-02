@@ -6,6 +6,7 @@ const { createLogger, generateCorrelationId } = require('./_logger');
 const { getGTMPrompt } = require('./_gtmPrompts');
 const { extractPreferences, buildPreferencesPromptBlock, resolveModel, resolveTemperature, resolveMaxTokens } = require('./_sdrPreferences');
 
+const { isDemoRequest, buildDemoResponse } = require('./_demo');
 const log = createLogger('win-back-sdr');
 
 // Main handler - supports both streaming and non-streaming
@@ -29,6 +30,13 @@ exports.handler = withAuth(async (event, user) => {
       body = event.body;
     }
   }
+
+  if (isDemoRequest(body)) {
+
+    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(buildDemoResponse('win-back-sdr', body)) };
+
+  }
+
 
   const { contactId, preferences = {} } = body;
 
@@ -203,6 +211,10 @@ Email requirements:
         fullContent += chunk.token;
       } else if (chunk.type === 'complete') {
         fullContent = chunk.content;
+      } else if (chunk.type === 'error') {
+        const e = new Error((chunk.error && chunk.error.message) || 'AI request failed');
+        e.statusCode = 502;
+        throw e;
       }
     }
 

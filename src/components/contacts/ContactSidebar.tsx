@@ -4,6 +4,7 @@ import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types/contact';
 import { useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { aiEnrichmentService, ContactEnrichmentData } from '../../services/aiEnrichmentService';
+import { isDemoContact, demoEnrichment, demoDelay } from '../../demo/demoFixtures';
 import { useContactEditing } from '../../hooks/useContactEditing';
 import {
   X, Edit, Mail, Phone, Plus, MessageSquare, FileText, Calendar,
@@ -145,7 +146,13 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
     if (researchStatus.status.isActive) return;
     researchStatus.startResearch('🔍 Researching contact on the web...');
     try {
-      const enrichmentData = await aiEnrichmentService.enrichContact({
+      let enrichmentData: ContactEnrichmentData;
+      if (isDemoContact(editedContact)) {
+        // Demo contacts use demo research so the product demo works with no API key.
+        researchStatus.updateStatus({ stage: 'analyzing', message: '🔍 Researching background information...' });
+        await demoDelay(1500);
+        enrichmentData = demoEnrichment(editedContact) as ContactEnrichmentData;
+      } else enrichmentData = await aiEnrichmentService.enrichContact({
         email: editedContact.email,
         firstName: editedContact.firstName,
         lastName: editedContact.lastName,

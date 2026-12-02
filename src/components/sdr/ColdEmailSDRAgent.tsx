@@ -6,6 +6,7 @@ import { saveSdrDraft } from "../../utils/sdrDraftUtils";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
 import { useStreamingAI } from "../../hooks/useStreamingAI";
 import { supabase } from "../../services/supabaseClient";
+import { isDemoContact } from "../../utils/authedFetch";
 
 interface ColdEmailResponse {
   contactId: string;
@@ -75,7 +76,11 @@ export const ColdEmailSDRAgent: React.FC<ColdEmailSDRAgentProps> = ({ contact })
       body: finalResult.body,
       agentType: 'cold-email-sdr',
     });
-    if (res.success) setDraftSaved(true);
+    if (res.success) {
+      setDraftSaved(true);
+    } else {
+      setError(res.error || "Failed to save draft");
+    }
   };
 
   const handleCopy = () => {
@@ -124,14 +129,19 @@ export const ColdEmailSDRAgent: React.FC<ColdEmailSDRAgentProps> = ({ contact })
     try {
       // Get session for auth
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
-        throw new Error('Not authenticated');
+      if (!session?.access_token) {
+        throw new Error('Please sign in to use AI features.');
       }
 
       // Start streaming request
       await startStream(
         '/.netlify/functions/cold-email-sdr',
-        { contactId, preferences: apiPreferences },
+        {
+          contactId,
+          preferences: apiPreferences,
+          // Demo contacts have no database record: use the backend's legacy demo output.
+          ...(isDemoContact(contact) ? { demo: true, contact: { name: contact?.name, email: contact?.email, company: contact?.company, title: contact?.title } } : {}),
+        },
         { 'Authorization': `Bearer ${session.access_token}` }
       );
 

@@ -3,6 +3,7 @@ import { Contact } from '../../types/contact';
 import { CommunicationOptimizer } from '../ai-sales-intelligence/CommunicationOptimizer';
 import { DiscoveryQuestionsGenerator } from '../ai-sales-intelligence/DiscoveryQuestionsGenerator';
 import { DealHealthPanel } from '../ai-sales-intelligence/DealHealthPanel';
+import { isDemoContact } from '../../demo/demoFixtures';
 import { Target, Settings, Brain } from 'lucide-react';
 
 interface ContactSalesIntelligenceTabProps {
@@ -20,6 +21,14 @@ export const ContactSalesIntelligenceTab: React.FC<ContactSalesIntelligenceTabPr
   showAISettings,
   setShowAISettings
 }) => {
+  const demo = isDemoContact(contact as any);
+  const demoFlags = {
+    isMockData: contact.isMockData,
+    dataSource: contact.dataSource,
+    createdBy: contact.createdBy,
+    isExample: contact.isExample
+  };
+
   return (
     <div className="p-6 space-y-6">
       {/* Hero Section */}
@@ -75,15 +84,7 @@ export const ContactSalesIntelligenceTab: React.FC<ContactSalesIntelligenceTabPr
               purpose: 'follow_up',
               previousInteractions: 1
             }}
-            onOptimize={(result) => {
-              console.log('Communication optimized:', result);
-            }}
-            onApplyOptimization={() => {
-              console.log('Optimization applied');
-            }}
-            onViewAnalytics={() => {
-              console.log('Viewing analytics');
-            }}
+            demo={demo}
           />
         </div>
 
@@ -97,21 +98,14 @@ export const ContactSalesIntelligenceTab: React.FC<ContactSalesIntelligenceTabPr
               company: contact.company,
               role: contact.title,
               industry: contact.industry || '',
-              companySize: 100
+              companySize: 100,
+              ...demoFlags
             }}
             meetingContext={{
               type: 'discovery',
               duration: 30,
               objective: `Understand ${contact.firstName || contact.name.split(' ')[0]}'s needs and qualify the opportunity`,
               previousMeetings: 0
-            }}
-            onCopyQuestions={(questions) => {
-              navigator.clipboard.writeText(questions.join('\n\n'));
-              alert('Questions copied to clipboard!');
-            }}
-            onRegenerate={() => console.log('Regenerate questions')}
-            onSaveTemplate={() => {
-              alert('Question template saved!');
             }}
           />
         </div>
@@ -128,22 +122,8 @@ export const ContactSalesIntelligenceTab: React.FC<ContactSalesIntelligenceTabPr
               closeDate: '',
               competitors: [],
               stakeholders: [],
-              lastActivity: contact.updatedAt
-            }}
-            onRunAnalysis={() => console.log('Run analysis')}
-            onGenerateReport={() => {
-              const report = `
-Deal Health Report for ${contact.name}
-
-Overall Health Score: ${contact.aiScore || 75}/100
-Risk Level: Low
-Next Steps: Schedule follow-up meeting
-              `;
-              navigator.clipboard.writeText(report);
-              alert('Health report copied to clipboard!');
-            }}
-            onViewRecommendations={() => {
-              alert('View recommendations clicked');
+              lastActivity: contact.updatedAt,
+              ...demoFlags
             }}
           />
         </div>

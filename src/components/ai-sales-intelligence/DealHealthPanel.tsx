@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { supabase } from '../../lib/supabase';
+import { invokeEdge, errorMessage, isDemoContact } from '../../utils/authedFetch';
 import { analyticsService } from '../../services/analyticsService';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { AgentButton } from './AgentButton';
-import { Heart, TrendingUp, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
+import { downloadTextFile, slugify } from './exportUtils';
+import { AlertCircle, Heart, TrendingUp, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
 
 interface Deal {
   id: string;
@@ -16,6 +17,10 @@ interface Deal {
   competitors?: string[];
   stakeholders?: any[];
   lastActivity?: string;
+  isMockData?: boolean;
+  dataSource?: string;
+  createdBy?: string;
+  isExample?: boolean;
 }
 
 interface DealHealth {
@@ -45,17 +50,19 @@ export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
 }) => {
   const [healthScore, setHealthScore] = useState<DealHealth | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
 
   const analyzeDealHealth = async () => {
     setLoading(true);
+    setError(null);
 
     // Start analytics tracking
     const sessionId = analyticsService.startTracking('DealHealthPanel', 'analyze', deal.id, deal.id);
 
     try {
       // Check if this is mock data (similar to other components)
-      const isMockData = deal.name.includes('Demo') || deal.company === 'Demo Company' || deal.name.startsWith('Mock');
+      const isMockData = isDemoContact(deal as any) || deal.name.includes('Demo') || deal.company === 'Demo Company' || deal.name.startsWith('Mock');
 
       if (isMockData) {
         // For mock contacts, simulate health analysis with mock data
@@ -107,70 +114,36 @@ export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
         analyticsService.endTracking(sessionId, true, undefined, 'mock', 'mock');
       } else {
         // Real health analysis for non-mock contacts
-        const response = await supabase.functions.invoke('deal-health-analysis', {
-          body: {
-            deal,
-            healthMetrics: [],
-            analysisDepth: 'comprehensive',
-            riskFactors: [],
-            aiProvider: 'openai'
-          }
+        const response = await invokeEdge<any>('deal-health-analysis', {
+          deal,
+          healthMetrics: [],
+          analysisDepth: 'comprehensive',
+          riskFactors: [],
+          aiProvider: 'openai'
         });
 
-        if (response.data?.data) {
-          // Transform the API response to match the expected health structure
-          const apiData = response.data.data;
-          const transformedHealth: DealHealth = {
-            overall: apiData.healthScore || 75,
-            indicators: apiData.healthIndicators?.map((indicator: any) => ({
-              name: indicator.metric || indicator.name || 'Health Indicator',
-              score: indicator.value || indicator.score || 75,
-              status: indicator.status || 'good'
-            })) || [
-              {
-                name: 'Stakeholder Alignment',
-                score: 85,
-                status: 'good'
-              },
-              {
-                name: 'Timeline Risk',
-                score: 72,
-                status: 'warning'
-              },
-              {
-                name: 'Budget Fit',
-                score: 88,
-                status: 'good'
-              },
-              {
-                name: 'Competition',
-                score: 65,
-                status: 'warning'
-              }
-            ],
-            recommendations: apiData.recommendations || [
-              'Schedule follow-up meeting with key stakeholders',
-              'Address competitive concerns proactively',
-              'Review and confirm timeline expectations'
-            ],
-            riskLevel: apiData.riskLevel || 'medium',
-            nextSteps: apiData.nextActions?.map((action: any) => action.action || action) || [
-              'Schedule stakeholder alignment call within 48 hours',
-              'Prepare competitive differentiation materials',
-              'Update deal stage in CRM'
-            ]
-          };
-
-          setHealthScore(transformedHealth);
-
-          // End analytics tracking - success
-          analyticsService.endTracking(sessionId, true, undefined, response.data.provider, 'gpt-4o');
-        } else {
+        const apiData = response?.data;
+        if (!apiData || typeof apiData.healthScore !== 'number') {
           throw new Error('No health analysis data received');
         }
+        const transformedHealth: DealHealth = {
+          overall: apiData.healthScore,
+          indicators: (apiData.healthIndicators || []).map((indicator: any) => ({
+            name: indicator.metric || indicator.name || 'Health Indicator',
+            score: indicator.value ?? indicator.score ?? 0,
+            status: indicator.status || 'warning'
+          })),
+          recommendations: apiData.recommendations || [],
+          riskLevel: apiData.riskLevel || determineRiskLevel({ score: apiData.healthScore }),
+          nextSteps: (apiData.nextActions || []).map((action: any) => action.action || action)
+        };
+
+        setHealthScore(transformedHealth);
+        analyticsService.endTracking(sessionId, true, undefined, response.provider, response.model || 'gpt-5.2');
       }
     } catch (error) {
       console.error('Failed to analyze deal health:', error);
+      setError(errorMessage(error, 'Failed to analyze deal health'));
 
       // End analytics tracking - failure
       analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
@@ -213,6 +186,30 @@ export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
     steps.push('Update deal progress in CRM');
 
     return steps;
+  };
+
+  const handleGenerateReport = () => {
+    if (onGenerateReport) return onGenerateReport();
+    if (!healthScore) return;
+    const md = [
+      `# Deal health report - ${deal.name} (${deal.company})`,
+      `Overall: ${healthScore.overall}/100 (${healthScore.riskLevel} risk)`,
+      '',
+      '## Indicators',
+      ...healthScore.indicators.map(i => `- ${i.name}: ${i.score}/100 (${i.status})`),
+      '',
+      '## Recommendations',
+      ...healthScore.recommendations.map(r => `- ${r}`),
+      '',
+      '## Next steps',
+      ...healthScore.nextSteps.map(r => `- ${r}`),
+    ].join('\n');
+    downloadTextFile(`deal-health-${slugify(deal.name)}.md`, md);
+  };
+
+  const handleViewRecommendations = () => {
+    if (onViewRecommendations) return onViewRecommendations();
+    setExpanded(true);
   };
 
   const getHealthColor = (score: number) => {
@@ -268,6 +265,13 @@ export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
           </ModernButton>
         </div>
       </div>
+
+      {error && (
+        <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {healthScore && (
         <>
@@ -342,14 +346,14 @@ export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
           <div className="flex gap-3">
             <ModernButton
               variant="primary"
-              onClick={onGenerateReport || (() => {})}
+              onClick={handleGenerateReport}
               className="flex-1"
             >
               📋 Generate Report
             </ModernButton>
             <ModernButton
               variant="outline"
-              onClick={onViewRecommendations || (() => {})}
+              onClick={handleViewRecommendations}
               className="flex-1"
             >
               💡 View Recommendations

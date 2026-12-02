@@ -1,4 +1,4 @@
- fu/**
+/**
  * React Hook for Smart AI Operations
  * Provides easy access to enhanced AI capabilities with automatic model selection
  */
@@ -38,12 +38,6 @@ export const useSmartAI = () => {
     setState(prev => ({ ...prev, analyzing: true, errors: { ...prev.errors, [contactId]: '' } }));
     
     try {
-      // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-      const openaiApiKey = import.meta.env.VITE_OPENAI_API_KEY;
-      const geminiApiKey = import.meta.env.VITE_GEMMA_API_KEY;
-
       // Use AI Orchestrator instead of direct calls
       const request: Omit<AIRequest, 'id'> = {
         type: 'contact_scoring',
@@ -60,53 +54,6 @@ export const useSmartAI = () => {
       }));
       return result.result;
 
-      const endpoint = `${supabaseUrl}/functions/v1/smart-score`;
-      console.log(`Calling Edge Function: ${endpoint}`);
-      
-      // Log the request body (excluding any sensitive data)
-      console.log('Request payload:', { contactId, urgency });
-      
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${supabaseKey}`
-        },
-        body: JSON.stringify({ 
-          contactId, 
-          contact, 
-          urgency,
-          clientInfo: { 
-            hasOpenAI: !!openaiApiKey, 
-            hasGemini: !!geminiApiKey 
-          }
-        })
-      });
-      
-      if (!response.ok) {
-        let errorText = 'Unknown error';
-        try {
-          const errorData = await response.json();
-          errorText = errorData.error || `HTTP error ${response.status}`;
-        } catch (e) {
-          // If we can't parse the JSON, just use the status text
-          errorText = `HTTP error ${response.status} ${response.statusText}`;
-        }
-        console.error('Edge function error:', errorText);
-        throw new Error(errorText);
-      }
-      
-      const result = await response.json();
-      
-      setState(prev => ({
-        ...prev,
-        analyzing: false,
-        results: { ...prev.results, [`score_${contactId}`]: result }
-      }));
-      
-      logger.info('Smart contact scoring completed', { contactId, urgency });
-      return result;
-      
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Scoring failed';
       setState(prev => ({

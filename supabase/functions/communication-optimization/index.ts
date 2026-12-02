@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Communication Optimization Edge Function - ProductIntel Pro
@@ -18,6 +19,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface CommunicationOptimizationRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
   recipientProfile: {
     name: string;
     role: string;
@@ -164,7 +167,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer', '').trim()
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -190,8 +193,24 @@ serve(async (req) => {
       )
     }
 
-    // Generate comprehensive communication optimization
-    const optimization = await generateCommunicationOptimization(requestData)
+    let optimization: any
+    let modelUsed = 'demo-heuristic'
+
+    if (requestData.demo === true) {
+      optimization = await generateCommunicationOptimization(requestData)
+    } else {
+      try {
+        const generated = await generateCommunicationOptimizationWithModel(requestData)
+        optimization = generated.optimization
+        modelUsed = generated.model
+      } catch (aiError) {
+        console.error('Communication optimization model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI communication optimization failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the optimization generation
     await supabaseClient
@@ -199,13 +218,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'communication-optimization',
-        model_id: 'communication-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(optimization).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ optimization }),
+      JSON.stringify({ optimization, model: modelUsed }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -1291,4 +1310,219 @@ function generateTimingReasoning(bestDays: string[], bestHours: number[], urgenc
   }
 
   return reasoning
+}
+
+const CO_STR_ARR = { type: "array", items: { type: "string" } };
+
+const COMMUNICATION_SCHEMA = {
+  type: "object",
+  properties: {
+    recommendedChannel: { type: "string" },
+    optimalTiming: {
+      type: "object",
+      properties: {
+        bestDays: CO_STR_ARR,
+        bestHours: { type: "array", items: { type: "number" }, description: "Hours 0-23 in the recipient's timezone" },
+        timezone: { type: "string", description: "'Unknown - confirm with recipient' when not supplied" },
+        reasoning: { type: "string" },
+      },
+      required: ["bestDays", "bestHours", "timezone", "reasoning"],
+    },
+    subjectLine: {
+      type: "object",
+      properties: {
+        optimized: { type: "string" },
+        confidence: { type: "number", description: "0-100" },
+        abTestVariations: CO_STR_ARR,
+      },
+      required: ["optimized", "confidence", "abTestVariations"],
+    },
+    messageContent: {
+      type: "object",
+      properties: {
+        optimized: { type: "string", description: "The full rewritten message (email body, call script or LinkedIn message) in the requested tone and within maxLength" },
+        keyPhrases: CO_STR_ARR,
+        personalizationElements: CO_STR_ARR,
+        callToAction: { type: "string" },
+      },
+      required: ["optimized", "keyPhrases", "personalizationElements", "callToAction"],
+    },
+    performancePrediction: {
+      type: "object",
+      properties: {
+        openRate: { type: "number", description: "0-1 qualitative estimate" },
+        responseRate: { type: "number", description: "0-1 qualitative estimate" },
+        engagementScore: { type: "number", description: "0-100 quality score of the optimized message" },
+        confidence: { type: "number", description: "0-100; low without engagement history" },
+      },
+      required: ["openRate", "responseRate", "engagementScore", "confidence"],
+    },
+    secondaryChannels: CO_STR_ARR,
+    sequence: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          channel: { type: "string" },
+          delay: { type: "number", description: "hours after the primary touch" },
+          purpose: { type: "string" },
+          content: { type: "string" },
+        },
+        required: ["channel", "delay", "purpose", "content"],
+      },
+    },
+    orchestrationLogic: { type: "string" },
+    dynamicFields: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { field: { type: "string" }, value: { type: "string" } },
+        required: ["field", "value"],
+      },
+    },
+    behavioralTriggers: CO_STR_ARR,
+    contextualElements: CO_STR_ARR,
+    relevanceScore: { type: "number", description: "0-100" },
+    abVariations: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          type: { type: "string", enum: ["subject", "content", "timing", "channel"] },
+          variation: { type: "string" },
+          testGroup: { type: "string" },
+        },
+        required: ["id", "type", "variation", "testGroup"],
+      },
+    },
+    abSuccessMetrics: CO_STR_ARR,
+    objections: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          objection: { type: "string" },
+          probability: { type: "number", description: "0-100" },
+          response: { type: "string" },
+          followUp: { type: "string" },
+        },
+        required: ["objection", "probability", "response", "followUp"],
+      },
+    },
+    preventionStrategies: CO_STR_ARR,
+    escalationPaths: CO_STR_ARR,
+    commonApproaches: CO_STR_ARR,
+    successfulPatterns: CO_STR_ARR,
+    avoidanceStrategies: CO_STR_ARR,
+    improvementRecommendations: CO_STR_ARR,
+  },
+  required: [
+    "recommendedChannel", "optimalTiming", "subjectLine", "messageContent", "performancePrediction", "secondaryChannels", "sequence",
+    "orchestrationLogic", "dynamicFields", "behavioralTriggers", "contextualElements", "relevanceScore", "abVariations",
+    "abSuccessMetrics", "objections", "preventionStrategies", "escalationPaths", "commonApproaches", "successfulPatterns",
+    "avoidanceStrategies", "improvementRecommendations",
+  ],
+};
+
+async function generateCommunicationOptimizationWithModel(
+  request: CommunicationOptimizationRequest,
+): Promise<{ optimization: CommunicationOptimization; model: string }> {
+  const { recipientProfile, communicationContext, contentDraft, optimizationPreferences } = request
+
+  // Historical performance is computed from the supplied engagement history, not generated.
+  const history = recipientProfile.engagementHistory ?? []
+  const byChannel = new Map<string, { sent: number; opened: number; clicked: number; replied: number }>()
+  for (const e of history) {
+    const c = byChannel.get(e.channel) ?? { sent: 0, opened: 0, clicked: 0, replied: 0 }
+    c.sent++
+    if (e.response === 'opened' || e.response === 'clicked' || e.response === 'replied') c.opened++
+    if (e.response === 'clicked' || e.response === 'replied') c.clicked++
+    if (e.response === 'replied') c.replied++
+    byChannel.set(e.channel, c)
+  }
+  const historicalPerformance = Array.from(byChannel.entries()).map(([channel, c]) => ({
+    channel,
+    openRate: c.opened / c.sent,
+    responseRate: c.replied / c.sent,
+    conversionRate: c.clicked / c.sent,
+  }))
+
+  const draftText = contentDraft?.body ?? contentDraft?.callScript ?? contentDraft?.linkedinMessage ?? undefined
+
+  const { data, model } = await createStructured<any>({
+    tier: "default",
+    instructions:
+      "You are a sales communication coach. Rewrite and optimize the supplied draft for this recipient and goal, and recommend channel, timing and follow-up cadence. " +
+      "Use ONLY the supplied recipient profile, context, draft and engagement history. Preserve every factual claim in the draft; never add statistics, customer names, case studies, prices or promises the draft does not contain. " +
+      "Respect the requested tone and the maxLength (characters) for the optimized message. Keep the sender's intent. " +
+      (optimizationPreferences?.includePersonalization === false ? "Do not add personalization beyond the draft. " : "Personalize only with supplied recipient details (name, role, company, industry). ") +
+      "Predicted open/response rates are rough qualitative estimates: with no engagement history use conservative values and a low confidence. " +
+      "Do not cite industry benchmark numbers. " +
+      "Timing: if the recipient's timezone is not supplied, say so and give general guidance only. " +
+      "Optimize for the channel(s) in optimizationPreferences.channels; for a call script write spoken-style text.",
+    input: JSON.stringify({ recipientProfile, communicationContext, contentDraft: contentDraft ?? null, optimizationPreferences, historicalPerformance }),
+    schema: COMMUNICATION_SCHEMA,
+    schemaName: "communication_optimization",
+    maxOutputTokens: 4500,
+  })
+
+  const dynamicFields: Record<string, string> = {}
+  for (const f of data.dynamicFields ?? []) dynamicFields[f.field] = f.value
+
+  const optimization: CommunicationOptimization = {
+    optimizedCommunication: {
+      recommendedChannel: data.recommendedChannel,
+      optimalTiming: data.optimalTiming,
+      subjectLine: {
+        original: contentDraft?.subject,
+        optimized: data.subjectLine.optimized,
+        confidence: data.subjectLine.confidence,
+        abTestVariations: data.subjectLine.abTestVariations,
+      },
+      messageContent: {
+        original: draftText,
+        optimized: data.messageContent.optimized,
+        keyPhrases: data.messageContent.keyPhrases,
+        personalizationElements: data.messageContent.personalizationElements,
+        callToAction: data.messageContent.callToAction,
+      },
+      performancePrediction: data.performancePrediction,
+    },
+    channelStrategy: {
+      primaryChannel: data.recommendedChannel,
+      secondaryChannels: data.secondaryChannels,
+      sequence: data.sequence,
+      orchestrationLogic: data.orchestrationLogic,
+    },
+    personalizationStrategy: {
+      dynamicFields,
+      behavioralTriggers: data.behavioralTriggers,
+      contextualElements: data.contextualElements,
+      relevanceScore: data.relevanceScore,
+    },
+    abTestingFramework: {
+      variations: (data.abVariations ?? []).map((v: any) => ({ ...v, expectedLift: 0 })),
+      successMetrics: data.abSuccessMetrics,
+      duration: 14,
+      sampleSize: 0,
+    },
+    objectionHandling: {
+      anticipatedObjections: data.objections,
+      preventionStrategies: data.preventionStrategies,
+      escalationPaths: data.escalationPaths,
+    },
+    analyticsAndInsights: {
+      historicalPerformance,
+      competitorAnalysis: {
+        commonApproaches: data.commonApproaches,
+        successfulPatterns: data.successfulPatterns,
+        avoidanceStrategies: data.avoidanceStrategies,
+      },
+      industryBenchmarks: {},
+      improvementRecommendations: data.improvementRecommendations,
+    },
+  }
+
+  return { optimization, model }
 }

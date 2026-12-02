@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Proposal Generation Edge Function - ProductIntel Pro
@@ -18,6 +19,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface ProposalGenerationRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
   prospectProfile: {
     companyName: string;
     industry: string;
@@ -240,7 +243,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -266,8 +269,24 @@ serve(async (req) => {
       )
     }
 
-    // Generate comprehensive proposal
-    const proposal = await generateProposal(requestData)
+    let proposal: any
+    let modelUsed = 'demo-heuristic'
+
+    if (requestData.demo === true) {
+      proposal = await generateProposal(requestData)
+    } else {
+      try {
+        const generated = await generateProposalWithModel(requestData)
+        proposal = generated.proposal
+        modelUsed = generated.model
+      } catch (aiError) {
+        console.error('Proposal generation model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI proposal generation failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the proposal generation
     await supabaseClient
@@ -275,13 +294,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'proposal-generation',
-        model_id: 'proposal-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(proposal).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ proposal }),
+      JSON.stringify({ proposal, model: modelUsed }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -1006,4 +1025,236 @@ function generateNextSteps(prospectProfile: any, dealRequirements: any): any {
       }
     ]
   }
+}
+
+const PG_STR_ARR = { type: "array", items: { type: "string" } };
+
+const PROPOSAL_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    overview: { type: "string" },
+    keyBenefits: PG_STR_ARR,
+    roiTimeframe: { type: "string" },
+    roiAssumptions: PG_STR_ARR,
+    introduction: {
+      type: "object",
+      properties: { hook: { type: "string" }, companyUnderstanding: { type: "string" }, valueProposition: { type: "string" } },
+      required: ["hook", "companyUnderstanding", "valueProposition"],
+    },
+    products: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { name: { type: "string" }, description: { type: "string" }, benefits: PG_STR_ARR, roi: { type: "string" } },
+        required: ["name", "description", "benefits", "roi"],
+      },
+    },
+    services: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { type: { type: "string" }, deliverables: PG_STR_ARR, timeline: { type: "string" }, value: { type: "string" } },
+        required: ["type", "deliverables", "timeline", "value"],
+      },
+    },
+    implementationApproach: { type: "string" },
+    implementationTimeline: { type: "string" },
+    milestones: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { phase: { type: "string" }, duration: { type: "string" }, deliverables: PG_STR_ARR, successCriteria: PG_STR_ARR },
+        required: ["phase", "duration", "deliverables", "successCriteria"],
+      },
+    },
+    implementationRisks: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { risk: { type: "string" }, mitigation: { type: "string" }, impact: { type: "string" } },
+        required: ["risk", "mitigation", "impact"],
+      },
+    },
+    paybackPeriod: { type: "string", description: "'Not quantified' unless derivable from supplied numbers" },
+    roiScenarios: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          scenario: { type: "string" },
+          assumptions: PG_STR_ARR,
+          projectedReturn: { type: "number", description: "Percent return only if derivable from supplied numbers, else 0" },
+          timeframe: { type: "string" },
+        },
+        required: ["scenario", "assumptions", "projectedReturn", "timeframe"],
+      },
+    },
+    marketRisks: PG_STR_ARR,
+    mitigationStrategies: PG_STR_ARR,
+    differentiation: PG_STR_ARR,
+    competitiveAdvantages: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { advantage: { type: "string" }, impact: { type: "string" }, evidence: { type: "string", description: "Evidence from supplied data only, else 'To be substantiated'" } },
+        required: ["advantage", "impact", "evidence"],
+      },
+    },
+    winThemes: PG_STR_ARR,
+    objectionResponses: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { objection: { type: "string" }, response: { type: "string" } },
+        required: ["objection", "response"],
+      },
+    },
+    decisionMakerSummary: { type: "string" },
+    strategicBenefits: PG_STR_ARR,
+    riskConsiderations: PG_STR_ARR,
+    technicalRequirements: PG_STR_ARR,
+    integrationDetails: PG_STR_ARR,
+    securityConsiderations: PG_STR_ARR,
+    userBenefits: PG_STR_ARR,
+    trainingRequirements: PG_STR_ARR,
+    adoptionStrategy: PG_STR_ARR,
+    immediateActions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { action: { type: "string" }, timeline: { type: "string" }, owner: { type: "string" }, purpose: { type: "string" } },
+        required: ["action", "timeline", "owner", "purpose"],
+      },
+    },
+    decisionTimeline: { type: "string" },
+    evaluationCriteria: PG_STR_ARR,
+    followUpPlan: PG_STR_ARR,
+    contingencyPlans: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { scenario: { type: "string" }, trigger: { type: "string" }, response: { type: "string" }, backupPlan: { type: "string" } },
+        required: ["scenario", "trigger", "response", "backupPlan"],
+      },
+    },
+  },
+  required: [
+    "title", "overview", "keyBenefits", "roiTimeframe", "roiAssumptions", "introduction", "products", "services", "implementationApproach",
+    "implementationTimeline", "milestones", "implementationRisks", "paybackPeriod", "roiScenarios", "marketRisks", "mitigationStrategies",
+    "differentiation", "competitiveAdvantages", "winThemes", "objectionResponses", "decisionMakerSummary", "strategicBenefits",
+    "riskConsiderations", "technicalRequirements", "integrationDetails", "securityConsiderations", "userBenefits", "trainingRequirements",
+    "adoptionStrategy", "immediateActions", "decisionTimeline", "evaluationCriteria", "followUpPlan", "contingencyPlans",
+  ],
+};
+
+async function generateProposalWithModel(request: ProposalGenerationRequest): Promise<{ proposal: ProposalGeneration; model: string }> {
+  const { prospectProfile, dealRequirements, competitiveContext, customization } = request
+  const products = dealRequirements.products ?? []
+  const services = dealRequirements.services ?? []
+
+  // Pricing is computed from the supplied line items, never generated.
+  const breakdown: Record<string, number> = {}
+  for (const p of products) breakdown[p.name] = Number(p.pricing) || 0
+  for (const sv of services) breakdown[sv.type] = (breakdown[sv.type] ?? 0) + (Number(sv.cost) || 0)
+  const total = Object.values(breakdown).reduce((a, b) => a + b, 0)
+
+  const { data, model } = await createStructured<any>({
+    tier: "thinking",
+    instructions:
+      "You are a senior B2B proposal writer. Write a customized sales proposal from the supplied prospect profile, deal requirements, competitive context and customization settings. " +
+      "Use ONLY the supplied data. NEVER invent customer names, case studies, testimonials, certifications, benchmarks, ROI percentages, savings figures or integrations; " +
+      "when a number or proof point is not supplied, write qualitatively or say it needs to be validated with the customer. " +
+      "Product and service descriptions must stay within the supplied features, scope and deliverables. Pricing is handled separately; do not state dollar amounts other than those supplied. " +
+      "Match tone '" + (customization?.tone ?? 'professional') + "', emphasize '" + (customization?.focus ?? 'roi') + "', and size the detail to '" + (customization?.length ?? 'standard') + "'. " +
+      "Address each supplied key contact's priorities. Today's date is " + new Date().toISOString().slice(0, 10) + ".",
+    input: JSON.stringify({ prospectProfile, dealRequirements, competitiveContext: competitiveContext ?? null, customization: customization ?? null, computedInvestment: { total, breakdown } }),
+    schema: PROPOSAL_SCHEMA,
+    schemaName: "sales_proposal",
+    maxOutputTokens: 7000,
+  })
+
+  const objectionResponses: Record<string, string> = {}
+  for (const o of data.objectionResponses ?? []) objectionResponses[o.objection] = o.response
+
+  const technicalSpecifications: Record<string, any> = {}
+  for (const p of products) technicalSpecifications[p.name] = { features: p.features, implementation: p.implementation }
+
+  const proposal: ProposalGeneration = {
+    proposalId: `proposal_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+    executiveSummary: {
+      title: data.title,
+      overview: data.overview,
+      keyBenefits: data.keyBenefits,
+      investment: {
+        total,
+        breakdown,
+        roi: { projected: 0, timeframe: data.roiTimeframe, assumptions: data.roiAssumptions },
+      },
+    },
+    proposalContent: {
+      introduction: data.introduction,
+      solutionOverview: {
+        products: data.products,
+        services: data.services,
+        implementation: {
+          approach: data.implementationApproach,
+          timeline: data.implementationTimeline,
+          milestones: data.milestones,
+          risks: data.implementationRisks,
+        },
+      },
+      businessCase: {
+        costBenefitAnalysis: { costs: breakdown, benefits: {}, paybackPeriod: data.paybackPeriod, npv: 0, irr: 0 },
+        roiScenarios: data.roiScenarios,
+        riskAnalysis: {
+          implementationRisks: (data.implementationRisks ?? []).map((r: any) => r.risk),
+          marketRisks: data.marketRisks,
+          mitigationStrategies: data.mitigationStrategies,
+        },
+      },
+      competitivePositioning: {
+        differentiation: data.differentiation,
+        competitiveAdvantages: data.competitiveAdvantages,
+        winThemes: data.winThemes,
+        objectionResponses,
+      },
+    },
+    stakeholderCustomization: {
+      decisionMakerContent: {
+        executiveSummary: data.decisionMakerSummary,
+        strategicBenefits: data.strategicBenefits,
+        riskConsiderations: data.riskConsiderations,
+      },
+      technicalContent: {
+        technicalRequirements: data.technicalRequirements,
+        integrationDetails: data.integrationDetails,
+        securityConsiderations: data.securityConsiderations,
+      },
+      endUserContent: {
+        userBenefits: data.userBenefits,
+        trainingRequirements: data.trainingRequirements,
+        adoptionStrategy: data.adoptionStrategy,
+      },
+    },
+    appendices: {
+      // No case studies or testimonials are generated: none were supplied, and fabricating them is not acceptable.
+      caseStudies: [],
+      testimonials: [],
+      technicalSpecifications,
+      pricingDetails: { breakdown, paymentTerms: [], discounts: {} },
+    },
+    nextSteps: {
+      immediateActions: data.immediateActions,
+      decisionProcess: {
+        timeline: data.decisionTimeline,
+        decisionMakers: (prospectProfile.keyContacts ?? []).filter((c) => c.influence === 'decision_maker').map((c) => c.name),
+        evaluationCriteria: data.evaluationCriteria,
+        followUpPlan: data.followUpPlan,
+      },
+      contingencyPlans: data.contingencyPlans,
+    },
+  }
+
+  return { proposal, model }
 }

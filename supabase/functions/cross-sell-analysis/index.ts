@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Cross-Sell Analysis Edge Function - ProductIntel Pro
@@ -18,6 +19,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface CrossSellAnalysisRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
   customerProfile: {
     customerId: string;
     companyName: string;
@@ -273,7 +276,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -300,7 +303,24 @@ serve(async (req) => {
     }
 
     // Generate cross-sell analysis
-    const analysis = await generateCrossSellAnalysis(requestData)
+    let analysis: any
+    let modelUsed = 'demo-heuristic'
+
+    if (requestData.demo === true) {
+      analysis = await generateCrossSellAnalysis(requestData)
+    } else {
+      try {
+        const generated = await generateCrossSellAnalysisWithModel(requestData)
+        analysis = generated.analysis
+        modelUsed = generated.model
+      } catch (aiError) {
+        console.error('Cross-sell model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI cross-sell analysis failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the analysis generation
     await supabaseClient
@@ -308,13 +328,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'cross-sell-analysis',
-        model_id: 'cross-sell-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(analysis).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ analysis }),
+      JSON.stringify({ analysis, model: modelUsed }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -1202,4 +1222,258 @@ function generateExecutiveSummary(opportunityAnalysis: any, riskMitigation: any)
     confidenceLevel: 0.75,
     riskAssessment
   }
+}
+
+const CS_STR_ARR = { type: "array", items: { type: "string" } };
+const CS_RISKS = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: {
+      risk: { type: "string" },
+      probability: { type: "number", description: "0-1" },
+      impact: { type: "string" },
+      mitigation: { type: "string" },
+      contingency: { type: "string" },
+    },
+    required: ["risk", "probability", "impact", "mitigation", "contingency"],
+  },
+};
+
+const CROSS_SELL_SCHEMA = {
+  type: "object",
+  properties: {
+    implementationTimeline: { type: "string" },
+    confidenceLevel: { type: "number", description: "0-100" },
+    riskAssessment: { type: "string" },
+    opportunities: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          productId: { type: "string", description: "productId from availableProducts, copied exactly" },
+          tier: { type: "string", enum: ["high", "medium", "long_term"] },
+          confidenceScore: { type: "number", description: "0-100" },
+          rationale: { type: "string" },
+          expectedTimeline: { type: "string" },
+          prerequisites: CS_STR_ARR,
+          successFactors: CS_STR_ARR,
+        },
+        required: ["productId", "tier", "confidenceScore", "rationale", "expectedTimeline", "prerequisites", "successFactors"],
+      },
+    },
+    highUtilizationProducts: CS_STR_ARR,
+    underUtilizedProducts: CS_STR_ARR,
+    engagementTrends: { type: "string" },
+    painPoints: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          painPoint: { type: "string" },
+          severity: { type: "string", enum: ["low", "medium", "high"] },
+          relatedProducts: CS_STR_ARR,
+        },
+        required: ["painPoint", "severity", "relatedProducts"],
+      },
+    },
+    expansionSignals: CS_STR_ARR,
+    contractionWarnings: CS_STR_ARR,
+    satisfactionDrivers: CS_STR_ARR,
+    riskFactors: CS_STR_ARR,
+    immediateActions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { action: { type: "string" }, productId: { type: "string" }, timeline: { type: "string" }, successMetrics: CS_STR_ARR },
+        required: ["action", "productId", "timeline", "successMetrics"],
+      },
+    },
+    sequencedApproach: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { phase: { type: "string" }, duration: { type: "string" }, objectives: CS_STR_ARR, opportunities: CS_STR_ARR, successCriteria: CS_STR_ARR },
+        required: ["phase", "duration", "objectives", "opportunities", "successCriteria"],
+      },
+    },
+    recommendedCadence: { type: "string" },
+    teamInvolvement: CS_STR_ARR,
+    marketingCampaigns: CS_STR_ARR,
+    marketingContent: CS_STR_ARR,
+    marketingTiming: { type: "string" },
+    technicalImplementation: CS_STR_ARR,
+    technicalTraining: CS_STR_ARR,
+    technicalSupport: { type: "string" },
+    implementationRisks: CS_RISKS,
+    businessRisks: CS_RISKS,
+    customerRisks: CS_RISKS,
+    roadmapPhases: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          phase: { type: "string" },
+          duration: { type: "string" },
+          objectives: CS_STR_ARR,
+          deliverables: CS_STR_ARR,
+          dependencies: CS_STR_ARR,
+          successMetrics: CS_STR_ARR,
+          riskFactors: CS_STR_ARR,
+        },
+        required: ["phase", "duration", "objectives", "deliverables", "dependencies", "successMetrics", "riskFactors"],
+      },
+    },
+    milestones: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { milestone: { type: "string" }, date: { type: "string" }, deliverables: CS_STR_ARR, validation: { type: "string" } },
+        required: ["milestone", "date", "deliverables", "validation"],
+      },
+    },
+    criticalPathItems: CS_STR_ARR,
+    criticalPathDuration: { type: "string" },
+    criticalPathDependencies: CS_STR_ARR,
+    criticalPathRisks: CS_STR_ARR,
+  },
+  required: [
+    "implementationTimeline", "confidenceLevel", "riskAssessment", "opportunities", "highUtilizationProducts", "underUtilizedProducts",
+    "engagementTrends", "painPoints", "expansionSignals", "contractionWarnings", "satisfactionDrivers", "riskFactors", "immediateActions",
+    "sequencedApproach", "recommendedCadence", "teamInvolvement", "marketingCampaigns", "marketingContent", "marketingTiming",
+    "technicalImplementation", "technicalTraining", "technicalSupport", "implementationRisks", "businessRisks", "customerRisks",
+    "roadmapPhases", "milestones", "criticalPathItems", "criticalPathDuration", "criticalPathDependencies", "criticalPathRisks",
+  ],
+};
+
+async function generateCrossSellAnalysisWithModel(
+  request: CrossSellAnalysisRequest,
+): Promise<{ analysis: CrossSellAnalysis; model: string }> {
+  const { customerProfile, productCatalog, analysisParameters, marketContext } = request
+  const catalog = new Map((productCatalog.availableProducts ?? []).map((p) => [p.productId, p]))
+  const owned = new Set((customerProfile.currentProducts ?? []).map((p) => p.productId))
+
+  const { data, model } = await createStructured<any>({
+    tier: "thinking",
+    instructions:
+      "You are a customer-success and account-expansion strategist. Identify cross-sell and upsell opportunities for ONE existing customer from the supplied product catalog. " +
+      "Use ONLY the supplied customer profile, usage/satisfaction scores, catalog, relationships and parameters. Never invent products, usage data, prices, customer needs or market statistics. " +
+      "Recommend only products that appear in availableProducts (copy productId exactly), that the customer does not already own, and that are not mutually exclusive with owned products per productRelationships. " +
+      "Respect prerequisites, riskTolerance, budgetConstraints and resourceAvailability, and tier opportunities: high = pursue now, medium = next 1-2 quarters, long_term = beyond. " +
+      "If the account health or satisfaction is weak, say so and favor retention-protecting moves. When data is thin, lower confidenceLevel and say what is missing. " +
+      "Estimated deal values are filled in separately from the catalog's typicalValue, so do not state dollar values. Today's date is " + new Date().toISOString().slice(0, 10) + ".",
+    input: JSON.stringify({ customerProfile, productCatalog, analysisParameters, marketContext: marketContext ?? null }),
+    schema: CROSS_SELL_SCHEMA,
+    schemaName: "cross_sell_analysis",
+    maxOutputTokens: 7000,
+  })
+
+  type Opp = CrossSellAnalysis['opportunityAnalysis']['highPriorityOpportunities'][number]
+  const buckets: Record<string, Opp[]> = { high: [], medium: [], long_term: [] }
+  let n = 0
+  for (const o of data.opportunities ?? []) {
+    const prod = catalog.get(o.productId)
+    if (!prod || owned.has(o.productId)) continue
+    buckets[o.tier]?.push({
+      opportunityId: `opp_${++n}_${prod.productId}`,
+      product: prod.name,
+      category: prod.category,
+      estimatedValue: Number(prod.typicalValue) || 0,
+      confidenceScore: o.confidenceScore,
+      rationale: o.rationale,
+      implementationComplexity: prod.implementationComplexity,
+      expectedTimeline: o.expectedTimeline,
+      prerequisites: o.prerequisites,
+      successFactors: o.successFactors,
+    })
+  }
+  const all = [...buckets.high, ...buckets.medium, ...buckets.long_term]
+  const weighted = (list: Opp[]) => list.reduce((sum, o) => sum + o.estimatedValue * (o.confidenceScore / 100), 0)
+
+  const severity: Record<string, 'low' | 'medium' | 'high'> = {}
+  const relatedProducts: Record<string, string[]> = {}
+  for (const p of data.painPoints ?? []) {
+    severity[p.painPoint] = p.severity
+    relatedProducts[p.painPoint] = p.relatedProducts
+  }
+
+  const valueById = (id: string) => Number(catalog.get(id)?.typicalValue) || 0
+  const noRisk = (r: any[]) => r ?? []
+
+  const analysis: CrossSellAnalysis = {
+    analysisId: `crosssell_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+    executiveSummary: {
+      totalExpansionValue: all.reduce((sum, o) => sum + o.estimatedValue, 0),
+      recommendedOpportunities: all.length,
+      implementationTimeline: data.implementationTimeline,
+      confidenceLevel: data.confidenceLevel,
+      riskAssessment: data.riskAssessment,
+    },
+    opportunityAnalysis: {
+      highPriorityOpportunities: buckets.high,
+      mediumPriorityOpportunities: buckets.medium,
+      longTermOpportunities: buckets.long_term,
+    },
+    customerInsights: {
+      usagePatterns: {
+        highUtilizationProducts: data.highUtilizationProducts,
+        underUtilizedProducts: data.underUtilizedProducts,
+        // Computed from the supplied usage scores.
+        featureAdoption: Object.fromEntries((customerProfile.currentProducts ?? []).map((p) => [p.productName, p.usageScore])),
+        engagementTrends: data.engagementTrends,
+      },
+      painPoints: { identified: Object.keys(severity), severity, relatedProducts },
+      growthIndicators: {
+        expansionSignals: data.expansionSignals,
+        contractionWarnings: data.contractionWarnings,
+        satisfactionDrivers: data.satisfactionDrivers,
+        riskFactors: data.riskFactors,
+      },
+    },
+    strategicRecommendations: {
+      immediateActions: (data.immediateActions ?? []).map((a: any) => ({
+        action: a.action,
+        product: catalog.get(a.productId)?.name ?? a.productId,
+        expectedValue: valueById(a.productId),
+        timeline: a.timeline,
+        successMetrics: a.successMetrics,
+      })),
+      sequencedApproach: data.sequencedApproach,
+      resourceAllocation: {
+        salesEffort: { requiredHours: 0, recommendedCadence: data.recommendedCadence, teamInvolvement: data.teamInvolvement },
+        marketingSupport: { campaigns: data.marketingCampaigns, content: data.marketingContent, timing: data.marketingTiming },
+        technicalResources: { implementation: data.technicalImplementation, training: data.technicalTraining, support: data.technicalSupport },
+      },
+    },
+    riskMitigation: {
+      implementationRisks: noRisk(data.implementationRisks),
+      businessRisks: noRisk(data.businessRisks),
+      customerRisks: noRisk(data.customerRisks),
+    },
+    financialAnalysis: {
+      // Revenue figures are derived from catalog typicalValue and the model's confidence scores only.
+      revenueProjection: {
+        baseCase: weighted(all),
+        optimisticCase: all.reduce((sum, o) => sum + o.estimatedValue, 0),
+        conservativeCase: weighted(buckets.high),
+        probabilityWeighted: weighted(all),
+      },
+      // Costs, ROI, NPV and IRR cannot be derived from the supplied data, so they are left at zero rather than invented.
+      costAnalysis: { implementationCosts: 0, trainingCosts: 0, supportCosts: 0, totalInvestment: 0 },
+      roiAnalysis: { projectedROI: 0, paybackPeriod: 'Not quantified (no cost data supplied)', npv: 0, irr: 0 },
+      sensitivityAnalysis: [],
+    },
+    implementationRoadmap: {
+      phases: data.roadmapPhases,
+      milestones: (data.milestones ?? []).map((m: any) => ({ ...m, celebration: '' })),
+      criticalPath: {
+        items: data.criticalPathItems,
+        duration: data.criticalPathDuration,
+        dependencies: data.criticalPathDependencies,
+        riskFactors: data.criticalPathRisks,
+      },
+    },
+  }
+
+  return { analysis, model }
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 
@@ -35,16 +36,11 @@ export const CalendarAIPanel: React.FC = () => {
     setLoadingList(true);
     setError(null);
     try {
-      const res = await fetch("/.netlify/functions/calendar-list");
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Request failed");
-      }
-      const data = (await res.json()) as CalendarListResponse;
+      const data = await callNetlify<CalendarListResponse>("calendar-list", {});
       setEvents(data.events || []);
     } catch (e: any) {
       console.error("Calendar list error:", e);
-      setError(e.message || "Failed to load events");
+      setError(errorMessage(e, "Failed to load events"));
     } finally {
       setLoadingList(false);
     }
@@ -64,22 +60,13 @@ export const CalendarAIPanel: React.FC = () => {
 
     setScheduling(true);
     try {
-      const res = await fetch("/.netlify/functions/calendar-schedule", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId, datetime })
-      });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Request failed");
-      }
-      const data = (await res.json()) as ScheduleResponse;
+      const data = await callNetlify<ScheduleResponse>("calendar-schedule", { contactId, datetime });
       setEvents((prev) => [data.event, ...prev]);
       setContactId("");
       setDatetime("");
     } catch (e: any) {
       console.error("Calendar schedule error:", e);
-      setError(e.message || "Failed to schedule meeting");
+      setError(errorMessage(e, "Failed to schedule meeting"));
     } finally {
       setScheduling(false);
     }

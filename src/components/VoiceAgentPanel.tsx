@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 import { SDRPreferencesService } from "../services/sdrPreferencesService";
@@ -35,22 +36,11 @@ export const VoiceAgentPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/voice-agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId, script })
-      });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Voice agent request failed");
-      }
-
-      const json = (await res.json()) as VoiceAgentResponse;
+      const json = await callNetlify<VoiceAgentResponse>("voice-agent", { contactId, script });
       setResult(json);
     } catch (e: any) {
       console.error("[VoiceAgentPanel] error:", e);
-      setError(e.message || "Failed to run voice agent");
+      setError(errorMessage(e, "Failed to run voice agent"));
     } finally {
       setLoading(false);
     }

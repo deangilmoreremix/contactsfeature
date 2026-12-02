@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Discovery Questions Edge Function - ProductIntel Pro
@@ -11,6 +12,11 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface DiscoveryQuestionsRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
+  /** Loose shape sent by DiscoveryQuestionsGenerator; mapped to prospectProfile/salesContext when those are absent. */
+  contact?: any;
+  meetingContext?: any;
   prospectProfile: {
     name: string;
     role: string;
@@ -97,7 +103,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -113,6 +119,26 @@ serve(async (req) => {
 
     const requestData: DiscoveryQuestionsRequest = await req.json()
 
+    if (requestData.demo !== true && (!requestData.prospectProfile || !requestData.salesContext) && requestData.contact) {
+      const c = requestData.contact
+      const m = requestData.meetingContext ?? {}
+      requestData.prospectProfile = requestData.prospectProfile ?? {
+        name: c.name ?? '',
+        role: c.title ?? c.role ?? '',
+        industry: c.industry ?? '',
+        company: c.company ?? '',
+        companySize: c.companySize ?? 0,
+        buyingStage: 'aware',
+      }
+      requestData.salesContext = requestData.salesContext ?? {
+        salesPerson: '',
+        productCategory: '',
+        meetingType: m.type ?? 'discovery',
+        timeAvailable: m.duration ?? 30,
+        previousConversation: m.objective ?? undefined,
+      }
+    }
+
     if (!requestData.prospectProfile || !requestData.salesContext) {
       return new Response(
         JSON.stringify({ error: 'Prospect profile and sales context are required' }),
@@ -123,8 +149,28 @@ serve(async (req) => {
       )
     }
 
-    // Generate strategic discovery questions
-    const questionSet = await generateDiscoveryQuestions(requestData)
+    let questionSet: any
+    let modelUsed = 'demo-heuristic'
+    let uiData: any = undefined
+    let citations: Array<{ url: string; title: string }> = []
+
+    if (requestData.demo === true) {
+      questionSet = await generateDiscoveryQuestions(requestData)
+    } else {
+      try {
+        const generated = await generateDiscoveryQuestionsWithModel(requestData)
+        questionSet = generated.questionSet
+        modelUsed = generated.model
+        uiData = generated.uiData
+        citations = generated.citations
+      } catch (aiError) {
+        console.error('Discovery questions model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI discovery question generation failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the question generation
     await supabaseClient
@@ -132,13 +178,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'discovery-questions',
-        model_id: 'discovery-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(questionSet).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ questionSet }),
+      JSON.stringify({ questionSet, ...(uiData ? { data: uiData, provider: 'openai', model: modelUsed } : {}), citations }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -1253,4 +1299,123 @@ function generateTimingConsiderations(prospectProfile: any, salesContext: any): 
   }
 
   return considerations
+}
+
+const DQ_STR_ARR = { type: "array", items: { type: "string" } };
+
+const DISCOVERY_SCHEMA = {
+  type: "object",
+  properties: {
+    executiveSummary: { type: "string" },
+    strategicApproach: { type: "string" },
+    questionSequence: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          order: { type: "number" },
+          question: { type: "string" },
+          category: { type: "string", description: "e.g. opening, pain_points, goals, current_solution, budget, timeline, decision_process, competition, closing" },
+          uiCategory: { type: "string", enum: ["business", "technical", "personal", "decision_making"] },
+          purpose: { type: "string" },
+          expectedInsight: { type: "string" },
+          followUpQuestions: DQ_STR_ARR,
+          objectionHandling: { type: "string" },
+          timing: { type: "string" },
+          priority: { type: "string", enum: ["high", "medium", "low"] },
+        },
+        required: ["order", "question", "category", "uiCategory", "purpose", "expectedInsight", "followUpQuestions", "objectionHandling", "timing", "priority"],
+      },
+    },
+    opening: { type: "string" },
+    transitionPoints: DQ_STR_ARR,
+    closingQuestions: DQ_STR_ARR,
+    backupQuestions: DQ_STR_ARR,
+    keyInsights: DQ_STR_ARR,
+    qualificationCriteria: DQ_STR_ARR,
+    nextSteps: DQ_STR_ARR,
+    keyThemes: DQ_STR_ARR,
+    industryInsights: DQ_STR_ARR,
+    roleSpecificConsiderations: DQ_STR_ARR,
+    competitivePositioning: DQ_STR_ARR,
+    timingConsiderations: DQ_STR_ARR,
+  },
+  required: [
+    "executiveSummary", "strategicApproach", "questionSequence", "opening", "transitionPoints", "closingQuestions", "backupQuestions",
+    "keyInsights", "qualificationCriteria", "nextSteps", "keyThemes", "industryInsights", "roleSpecificConsiderations",
+    "competitivePositioning", "timingConsiderations",
+  ],
+};
+
+async function generateDiscoveryQuestionsWithModel(
+  request: DiscoveryQuestionsRequest,
+): Promise<{ questionSet: DiscoveryQuestionSet; model: string; uiData: any; citations: Array<{ url: string; title: string }> }> {
+  const { prospectProfile, salesContext, questionPreferences } = request
+  const prefs = {
+    questionCount: questionPreferences?.questionCount || Math.min(12, Math.max(5, Math.round((salesContext.timeAvailable || 30) / 4))),
+    difficulty: questionPreferences?.difficulty || 'intermediate',
+    focus: questionPreferences?.focus || null,
+    includeFollowUps: questionPreferences?.includeFollowUps ?? true,
+  }
+
+  const { data, citations, model } = await createStructured<any>({
+    tier: "default",
+    webSearch: { searchContextSize: "low" },
+    instructions:
+      "You are an expert B2B sales coach writing discovery questions for a specific prospect and meeting. " +
+      "Ground the questions in the supplied prospect profile and sales context. You may use web search for public context about the prospect's company and industry, but never invent facts, statistics, news, or things the prospect supposedly said. " +
+      "Where the profile is thin (missing pain points, goals, current solution), write open, exploratory questions rather than assuming answers. " +
+      "Write exactly " + prefs.questionCount + " questions in questionSequence, ordered for a natural conversation that fits the time available (" + (salesContext.timeAvailable || 30) + " minutes). " +
+      "Match difficulty '" + prefs.difficulty + "'" + (prefs.focus ? " and weight the focus area '" + prefs.focus + "'" : "") + ". " +
+      (prefs.includeFollowUps ? "Include 1-2 follow-up questions per question." : "Leave followUpQuestions empty.") +
+      " Questions must be phrased as the salesperson would say them aloud.",
+    input: JSON.stringify({ prospectProfile, salesContext, questionPreferences: prefs }),
+    schema: DISCOVERY_SCHEMA,
+    schemaName: "discovery_questions",
+    maxOutputTokens: 5000,
+  })
+
+  const questionSequence = (data.questionSequence ?? []).map((q: any) => {
+    const { uiCategory: _ui, ...rest } = q
+    return rest
+  })
+
+  const questionSet: DiscoveryQuestionSet = {
+    prospectId: `${prospectProfile.name}_${prospectProfile.company}`.toLowerCase().replace(/\s+/g, '_'),
+    questionSet: {
+      executiveSummary: data.executiveSummary,
+      strategicApproach: data.strategicApproach,
+      questionSequence,
+      conversationFlow: {
+        opening: data.opening,
+        transitionPoints: data.transitionPoints,
+        closingQuestions: data.closingQuestions,
+        backupQuestions: data.backupQuestions,
+      },
+      successMetrics: {
+        keyInsights: data.keyInsights,
+        qualificationCriteria: data.qualificationCriteria,
+        nextSteps: data.nextSteps,
+      },
+    },
+    contextualIntelligence: {
+      industryInsights: data.industryInsights,
+      roleSpecificConsiderations: data.roleSpecificConsiderations,
+      competitivePositioning: data.competitivePositioning,
+      timingConsiderations: data.timingConsiderations,
+    },
+  }
+
+  // Shape consumed by DiscoveryQuestionsGenerator (response.data.data.questions), added alongside questionSet.
+  const uiData = {
+    questions: (data.questionSequence ?? []).map((q: any) => ({
+      question: q.question,
+      category: q.uiCategory,
+      priority: q.priority,
+      reasoning: q.purpose,
+    })),
+    keyThemes: data.keyThemes,
+  }
+
+  return { questionSet, model, uiData, citations }
 }

@@ -1,3 +1,4 @@
+import { toFile } from "openai";
 import { openai } from "../core/openaiClient";
 import { logger } from "../core/logger";
 
@@ -10,7 +11,7 @@ export async function transcribeAudio(base64: string): Promise<string> {
   const buffer = Buffer.from(base64, "base64");
 
   const transcript = await openai.audio.transcriptions.create({
-    file: buffer as any, // in real code you'd pass a Readable / File
+    file: await toFile(buffer, "audio.webm"),
     model: "gpt-4o-transcribe"
   });
 

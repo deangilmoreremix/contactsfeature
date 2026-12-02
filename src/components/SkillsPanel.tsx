@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 
@@ -31,19 +32,14 @@ export const SkillsPanel: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/.netlify/functions/skills-api");
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Request failed");
-      }
-      const data = (await res.json()) as SkillsListResponse;
+      const data = await callNetlify<SkillsListResponse>("skills-api", { action: "list" });
       setSkills(data.skills || []);
       if (data.skills && data.skills.length > 0) {
         setSelectedSkill(data.skills[0].id);
       }
     } catch (e: any) {
       console.error("Skills list error:", e);
-      setError(e.message || "Failed to load skills");
+      setError(errorMessage(e, "Failed to load skills"));
     } finally {
       setLoading(false);
     }
@@ -68,22 +64,11 @@ export const SkillsPanel: React.FC = () => {
 
     setRunning(true);
     try {
-      const res = await fetch("/.netlify/functions/skills-api", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ skillId: selectedSkill, contactId })
-      });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Request failed");
-      }
-
-      const data = (await res.json()) as SkillRunResponse;
+      const data = await callNetlify<SkillRunResponse>("skills-api", { skillId: selectedSkill, contactId });
       setResult(data);
     } catch (e: any) {
       console.error("Skills run error:", e);
-      setError(e.message || "Failed to run skill");
+      setError(errorMessage(e, "Failed to run skill"));
     } finally {
       setRunning(false);
     }

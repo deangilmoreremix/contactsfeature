@@ -6,6 +6,7 @@ const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
 const { createLogger, generateCorrelationId } = require('./_logger');
 const { getGTMPrompt } = require('./_gtmPrompts');
 
+const { isDemoRequest, buildDemoResponse } = require('./_demo');
 const log = createLogger('discovery-sdr');
 
 exports.handler = withAuth(async (event, user) => {
@@ -13,6 +14,13 @@ exports.handler = withAuth(async (event, user) => {
 
   const body = parseBody(event);
   if (!body) return errorResponse(400, 'Invalid JSON body');
+
+  if (isDemoRequest(body)) {
+
+    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(buildDemoResponse('discovery-sdr', body)) };
+
+  }
+
 
   const { contactId } = body;
   const idErr = validateContactId(contactId);
@@ -62,7 +70,7 @@ Notes: ${contact.notes || 'None'}
 
 Recent activities: ${JSON.stringify((activities || []).slice(0, 5))}
 
-Perform comprehensive discovery research and return JSON with:
+Use web search to perform comprehensive, current discovery research and return JSON with:
 1. "research": {
    "linkedin": "Summary of what we can infer about their LinkedIn presence and role",
    "company": "Key insights about their company, size, funding, recent news",
@@ -78,7 +86,7 @@ Be specific and actionable in your analysis.${prefsBlock}`;
 
     const content = await callOpenAI(
       [{ role: 'user', content: prompt }],
-      { model: sdrModel, temperature, maxTokens }
+      { model: sdrModel, temperature, maxTokens, webSearch: true }
     );
 
     const fallback = {

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { Camera, Upload, X, RotateCcw } from 'lucide-react';
 import { supabase } from '../../services/supabaseClient';
+import { aiEnrichmentService } from '../../services/aiEnrichmentService';
 
 interface AvatarUploadProps {
   currentAvatar?: string;
@@ -163,22 +164,24 @@ export const AvatarUpload: React.FC<AvatarUploadProps> = ({
   const handleAIFindImage = async () => {
     setIsUploading(true);
     try {
-      // This would call your existing AI image finding service
       const aiImageUrl = await findAIImage(contactName);
+      if (!aiImageUrl) {
+        alert('No public profile photo was found. Please upload one manually.');
+        return;
+      }
       onAvatarChange(aiImageUrl);
       setShowUploadOptions(false);
     } catch (error) {
       console.error('AI image search failed:', error);
-      alert('Failed to find AI image. Please try uploading manually.');
+      alert(error instanceof Error ? error.message : 'Failed to find AI image. Please try uploading manually.');
     } finally {
       setIsUploading(false);
     }
   };
 
   const findAIImage = async (name: string): Promise<string> => {
-    // Placeholder - integrate with your existing AI service
-    // This should call your aiEnrichmentService.findContactImage
-    return 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150&h=150&dpr=2';
+    if (!name.trim()) throw new Error('A contact name is required to search for a photo.');
+    return aiEnrichmentService.findContactImage(name);
   };
 
   const resetAvatar = () => {

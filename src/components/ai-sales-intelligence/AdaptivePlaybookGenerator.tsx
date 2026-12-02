@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback } from 'react';
-import { supabase } from '../../lib/supabase';
+import { invokeEdge, isDemoContact } from '../../utils/authedFetch';
 import { analyticsService } from '../../services/analyticsService';
 import { cacheService } from '../../services/cache.service';
 import { GlassCard } from '../ui/GlassCard';
@@ -7,6 +7,7 @@ import { ModernButton } from '../ui/ModernButton';
 import { BookOpen, Sparkles, Brain, Loader2 } from 'lucide-react';
 import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
+import { downloadTextFile, slugify } from './exportUtils';
 import { PlaybookHeader } from './PlaybookHeader';
 import { StreamingProgress } from './StreamingProgress';
 import { PlaybookStrategy } from './PlaybookStrategy';
@@ -23,6 +24,10 @@ interface Deal {
   stakeholders?: any[];
   industry?: string;
   companySize?: number;
+  isMockData?: boolean;
+  dataSource?: string;
+  createdBy?: string;
+  isExample?: boolean;
 }
 
 interface PlaybookStrategy {
@@ -159,38 +164,9 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
       setStreamingProgress(30);
       onProgress?.({ type: 'progress', progress: 30 });
 
-      if (isStreamingMode) {
-        // Streaming generation with real-time updates
-        const streamId = `playbook-${Date.now()}`;
-        setActiveStreams(prev => new Set([...prev, streamId]));
-
-        // Simulate streaming phases
-        const mockPhases = [
-          { name: 'Discovery & Research', progress: 40 },
-          { name: 'Strategy Development', progress: 60 },
-          { name: 'Tactics Planning', progress: 80 },
-          { name: 'Risk Assessment', progress: 90 }
-        ];
-
-        for (const phase of mockPhases) {
-          if (streamingControllerRef.current?.signal.aborted) break;
-
-          await new Promise(resolve => setTimeout(resolve, 1000)); // Simulate processing time
-          setStreamingProgress(phase.progress);
-          setStreamingPhases(prev => [...prev, phase]);
-          researchThinking.updateProgress(phase.progress, `📋 ${phase.name}...`);
-          onProgress?.({ type: 'phase', phase });
-        }
-
-        setActiveStreams(prev => {
-          const newSet = new Set(prev);
-          newSet.delete(streamId);
-          return newSet;
-        });
-      }
-
-      const response = await supabase.functions.invoke('adaptive-playbook', {
-        body: {
+      const response = await invokeEdge<any>('adaptive-playbook', {
+        ...(isDemoContact(deal as any) ? { demo: true } : {}),
+        ...{
           contact: deal,
           currentStage: deal.stage,
           businessGoals: ['increase_revenue', 'improve_efficiency', 'expand_market'],
@@ -204,15 +180,15 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
       setStreamingProgress(60);
       onProgress?.({ type: 'progress', progress: 60 });
 
-      if (response.data?.data) {
+      if (response?.data) {
         // Transform the API response to match the expected playbook structure
-        const apiData = response.data.data;
+        const apiData = response.data;
         const transformedPlaybook: PlaybookStrategy = {
           dealId: deal.id,
           strategy: {
             name: apiData.strategy?.name || 'AI-Generated Sales Strategy',
             description: apiData.strategy?.description || `Comprehensive sales strategy for ${deal.name} at ${deal.company}`,
-            confidence: apiData.strategy?.confidence || 0.85,
+            confidence: apiData.strategy?.confidence ?? 0,
             rationale: apiData.strategy?.rationale || 'Generated based on deal analysis and market conditions'
           },
           phases: apiData.phases?.map((phase: any, index: number) => ({
@@ -253,28 +229,9 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
               status: 'pending'
             }]
           })) || [],
-          riskMitigation: apiData.riskMitigation || [
-            {
-              risk: 'Implementation delays',
-              probability: 0.3,
-              impact: 'Medium',
-              mitigation: 'Regular check-ins and proactive communication'
-            }
-          ],
-          successIndicators: apiData.successIndicators || [
-            {
-              metric: 'Deal Progression',
-              target: '100%',
-              current: '75%',
-              status: 'on_track'
-            }
-          ],
-          competitivePositioning: apiData.competitivePositioning || {
-            strengths: ['AI-powered insights', 'Personalized approach'],
-            weaknesses: [],
-            differentiation: ['Advanced analytics', 'Predictive recommendations'],
-            winThemes: ['Innovation', 'Results-driven']
-          }
+          riskMitigation: apiData.riskMitigation || [],
+          successIndicators: apiData.successIndicators || [],
+          competitivePositioning: apiData.competitivePositioning || { strengths: [], weaknesses: [], differentiation: [], winThemes: [] }
         };
 
         setPlaybook(transformedPlaybook);
@@ -291,7 +248,7 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
         cacheService.set('AdaptivePlaybookGenerator', cacheKey, transformedPlaybook, 30 * 60 * 1000, ['playbook', 'ai']);
 
         // End analytics tracking - success
-        analyticsService.endTracking(sessionId, true, undefined, response.data.provider, 'gpt-4o');
+        analyticsService.endTracking(sessionId, true, undefined, response.provider, 'gpt-5.2');
       } else {
         throw new Error('No playbook data received from API');
       }
@@ -324,6 +281,19 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
       streamingControllerRef.current = null;
     }
   }, [deal, playbookType, isStreamingMode, researchThinking, analyticsService, cacheService]);
+
+  // Customize: delegate to the parent if it handles it; otherwise export the strategy as markdown.
+  const handleCustomize = () => {
+    if (onCustomize) return onCustomize();
+    if (!playbook) return;
+    const md = [
+      `# ${playbook.strategy.name}`,
+      playbook.strategy.description,
+      '',
+      ...playbook.phases.flatMap(ph => [`## ${ph.name} (${ph.timeline})`, ...ph.tactics.map(t => `- ${t.name}: ${t.description}`), '']),
+    ].join('\n');
+    downloadTextFile(`playbook-${slugify(playbook.strategy.name)}.md`, md);
+  };
 
   const getCompanyProfile = (companyName: string) => {
     // This would integrate with your CRM/company data
@@ -427,7 +397,7 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
 
           <PlaybookPhases
             phases={playbook.phases}
-            onExecutePhase={onExecutePhase || (() => {})}
+            onExecutePhase={onExecutePhase}
           />
 
           <PlaybookRisks
@@ -440,7 +410,7 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
           <div className="flex gap-3">
             <ModernButton
               variant="primary"
-              onClick={onCustomize || (() => {})}
+              onClick={handleCustomize}
               className="flex-1"
               aria-label="Customize the sales strategy"
             >
@@ -448,7 +418,7 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
             </ModernButton>
             <ModernButton
               variant="outline"
-              onClick={onGenerate || (() => {})}
+              onClick={() => { onGenerate?.(); void generatePlaybook(); }}
               className="flex-1"
               aria-label="Regenerate the playbook"
             >

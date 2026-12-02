@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 import { SDRPreferencesService } from "../services/sdrPreferencesService";
@@ -30,22 +31,11 @@ export const HeatmapPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/deal-heatmap", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dealId })
-      });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Heatmap request failed");
-      }
-
-      const json = (await res.json()) as HeatmapResponse;
+      const json = await callNetlify<HeatmapResponse>("deal-heatmap", { dealId });
       setResult(json);
     } catch (e: any) {
       console.error("[HeatmapPanel] error:", e);
-      setError(e.message || "Failed to compute deal risk");
+      setError(errorMessage(e, "Failed to compute deal risk"));
     } finally {
       setLoading(false);
     }

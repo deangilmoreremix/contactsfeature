@@ -92,6 +92,7 @@ export const CampaignBuilder: React.FC<CampaignBuilderProps> = ({
   const [templateDescription, setTemplateDescription] = useState('');
   const [isPublic, setIsPublic] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const dragRef = useRef<HTMLDivElement>(null);
 
   const addStep = () => {
@@ -160,14 +161,16 @@ export const CampaignBuilder: React.FC<CampaignBuilderProps> = ({
 
   const handleSaveTemplate = async () => {
     if (!templateName.trim()) {
-      alert('Please enter a template name');
+      setSaveStatus({ kind: 'error', message: 'Please enter a template name.' });
       return;
     }
 
     setSaving(true);
+    setSaveStatus(null);
     try {
       const user = await getCurrentUser();
-      const userId = user?.id || 'demo-user';
+      if (!user?.id) throw new Error('Please sign in to save campaigns.');
+      const userId = user.id;
 
       const { data, error } = await supabase
         .from('sdr_campaigns')
@@ -189,7 +192,7 @@ export const CampaignBuilder: React.FC<CampaignBuilderProps> = ({
       if (error) throw error;
 
       const savedTemplate: SDRCampaignTemplate = {
-        id: data?.id || `campaign-${Date.now()}`,
+        id: data?.id as string,
         userId,
         name: templateName,
         description: templateDescription,
@@ -203,11 +206,15 @@ export const CampaignBuilder: React.FC<CampaignBuilderProps> = ({
         usageCount: 0,
       };
 
+      if (!data?.id) throw new Error('Campaign was not saved (no record returned).');
       onSave?.(savedTemplate);
-      alert('Campaign saved successfully!');
+      setSaveStatus({ kind: 'success', message: 'Campaign saved.' });
     } catch (error) {
       console.error('Failed to save campaign:', error);
-      alert('Failed to save campaign. Please try again.');
+      setSaveStatus({
+        kind: 'error',
+        message: `Failed to save campaign: ${error instanceof Error ? error.message : (error as any)?.message || 'unknown error'}`,
+      });
     } finally {
       setSaving(false);
     }
@@ -435,6 +442,14 @@ export const CampaignBuilder: React.FC<CampaignBuilderProps> = ({
                 <Save className="w-4 h-4" />
                 Save Template
               </ModernButton>
+              {saveStatus && (
+                <div
+                  role={saveStatus.kind === 'error' ? 'alert' : 'status'}
+                  className={`text-sm rounded-md p-2 ${saveStatus.kind === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-green-50 text-green-700 border border-green-200'}`}
+                >
+                  {saveStatus.message}
+                </div>
+              )}
             </div>
 
             {/* Campaign Stats */}

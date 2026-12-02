@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,13 +23,24 @@ serve(async (req) => {
       }
     )
 
-    const { message, context, contactData } = await req.json()
+    const { message, context, contactData, demo } = await req.json()
 
-    const response = await generateInstantResponse(message, context, contactData)
+    if (typeof message !== 'string' || !message.trim()) {
+      return jsonResponse({ error: 'Missing "message" in request body' }, 400)
+    }
 
-    return new Response(JSON.stringify(response), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    // Demo contacts keep the original template responses; everything else uses the Responses API.
+    if (demo === true) {
+      const response = await generateInstantResponse(message, context ?? {}, contactData ?? {})
+      return jsonResponse(response)
+    }
+
+    try {
+      const response = await generateAiInstantResponse(message, context ?? {}, contactData ?? {})
+      return jsonResponse(response)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -261,4 +273,96 @@ function calculateConfidence(analysis: any, contactData: any): number {
   if (analysis.length < 100) confidence += 10
 
   return Math.min(100, confidence)
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[instant-response] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const INSTANT_SCHEMA = {
+  type: 'object',
+  properties: {
+    text: { type: 'string', description: 'The reply to send, ready to use.' },
+    suggestions: { type: 'array', items: { type: 'string' }, description: 'Up to 3 short next-step suggestions for the user.' },
+    actions: { type: 'array', items: { type: 'string' }, description: 'Machine-friendly snake_case action ids, e.g. schedule_call, send_docs, escalate.' },
+    followUp: { type: ['string', 'null'], description: 'snake_case follow-up id or null.' },
+    analysis: {
+      type: 'object',
+      properties: {
+        intent: { type: 'string', enum: ['question', 'request', 'complaint', 'praise', 'general'] },
+        sentiment: { type: 'string', enum: ['positive', 'neutral', 'negative'] },
+        urgency: { type: 'string', enum: ['high', 'normal'] },
+        topics: { type: 'array', items: { type: 'string' } },
+        language: { type: 'string' },
+      },
+      required: ['intent', 'sentiment', 'urgency', 'topics', 'language'],
+    },
+    confidence: { type: 'integer', description: '0-100. Lower when the reply depends on information that was not supplied.' },
+  },
+  required: ['text', 'suggestions', 'actions', 'followUp', 'analysis', 'confidence'],
+}
+
+async function generateAiInstantResponse(message: string, context: any, contactData: any) {
+  const { data: result, model } = await createStructured<any>({
+    tier: 'fast',
+    instructions: [
+      'You draft instant replies to inbound messages for a solopreneur using a CRM.',
+      'Write the reply in the same language as the inbound message. Keep it concise, warm and professional.',
+      'Use ONLY the context and contact data supplied. Never invent prices, features, timelines, policies, discounts, promises or past interactions.',
+      'If the message asks for something the supplied context does not cover, acknowledge it and say you will follow up with specifics, instead of guessing.',
+      'Do not claim that an action has already been taken (booking, refund, escalation); only offer or propose it.',
+      'For complaints, apologise sincerely without admitting liability for specifics you do not know.',
+      'Lower confidence when the reply relies on information that was not supplied.',
+    ].join('\n'),
+    input: `Inbound message:\n"""\n${message.slice(0, 6000)}\n"""\n\nContact data (JSON):\n${compact(contactData, 6000)}\n\nBusiness context (JSON):\n${compact(context, 8000)}`,
+    schema: INSTANT_SCHEMA,
+    schemaName: 'instant_reply',
+    maxOutputTokens: 900,
+  })
+
+  return {
+    text: result.text,
+    suggestions: result.suggestions,
+    actions: result.actions,
+    followUp: result.followUp,
+    analysis: result.analysis,
+    metadata: {
+      generatedAt: new Date().toISOString(),
+      responseTime: Date.now(),
+      confidence: result.confidence,
+      contextUsed: Object.keys(context || {}).length,
+      contactDataUsed: Object.keys(contactData || {}).length,
+      model,
+    },
+  }
 }

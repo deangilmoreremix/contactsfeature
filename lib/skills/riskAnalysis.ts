@@ -34,18 +34,11 @@ Return JSON only in this format:
     `;
 
     const res = await callOpenAI(prompt, {
-      model: "gpt-4.1",
-      temperature: 0.3
+      tier: "thinking",
+      jsonSchema: { name: "risk_analysis", schema: { type: "object", properties: { risk_score: { type: "number" }, reason: { type: "string" }, next_move: { type: "string" } }, required: ["risk_score", "reason", "next_move"] } }
     });
 
-    if (typeof res === "string") {
-      try {
-        return JSON.parse(res);
-      } catch (e) {
-        return { risk_score: 50, reason: "Could not parse.", next_move: "" };
-      }
-    }
-
-    return res;
+    // jsonSchema guarantees a parsed object; never substitute a made-up score.
+    return typeof res === "string" ? JSON.parse(res) : res;
   }
 };

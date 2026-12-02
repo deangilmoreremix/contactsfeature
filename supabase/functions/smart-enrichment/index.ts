@@ -1,9 +1,17 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from '../_shared/responses.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 }
 
 serve(async (req) => {
@@ -12,30 +20,85 @@ serve(async (req) => {
   }
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
+    const body = await req.json()
+    // Accept { data, enrichmentType, options } and the hook shape { contactId, contact, priority }.
+    const hookShape = body.data === undefined && body.contact && typeof body.contact === 'object'
+    const data = body.data ?? body.contact
+    const enrichmentType: string | undefined = body.enrichmentType ?? (hookShape ? 'comprehensive' : undefined)
+    const options = body.options ?? {}
 
-    const { data, enrichmentType, options } = await req.json()
+    if (!data || typeof data !== 'object') {
+      return jsonResponse({ error: 'data (or contact) is required' }, 400)
+    }
 
-    const enrichedData = await performSmartEnrichment(data, enrichmentType, options)
+    // DEMO path: legacy placeholder enrichment (fake values), only when explicitly requested.
+    if (body.demo === true) {
+      const demoResult = await performSmartEnrichment(data, enrichmentType ?? '', options)
+      return jsonResponse({ ...demoResult, model: 'demo', demo: true }, 200)
+    }
 
-    return new Response(JSON.stringify(enrichedData), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    const result = await performRealEnrichment(data, enrichmentType, body.contactId)
+    return jsonResponse(result, 200)
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    console.error('smart-enrichment failed:', error)
+    const msg = error instanceof Error ? error.message : 'Enrichment failed'
+    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
+    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
   }
 })
+
+async function performRealEnrichment(data: any, type: string | undefined, contactId?: string) {
+  // Pure local normalization (no inference, no AI) for the basic type.
+  if (!type || type === 'basic') {
+    const base = await basicEnrichment(data, {})
+    return { ...base, confidence: 0, model: null, note: 'Formatting only; no external enrichment performed' }
+  }
+
+  const focus = (['contact', 'company', 'social', 'interests'] as const).includes(type as any)
+    ? (type as 'contact' | 'company' | 'social' | 'interests')
+    : 'comprehensive'
+  const { result, citations, model, log } = await enrichWithAI(data, focus)
+
+  const enriched: any = { ...data }
+  const enrichmentLog: string[] = []
+  const wants = (section: string) => focus === 'comprehensive' || focus === section || (section === 'person' && focus === 'contact')
+
+  if (wants('person') && (result.person.jobTitle || result.person.location || result.person.seniority)) {
+    if (result.person.jobTitle && !enriched.jobTitle) enriched.jobTitle = result.person.jobTitle
+    enriched.personData = result.person
+    enrichmentLog.push('Person details found')
+  }
+  if (wants('company') && (result.company.name || result.company.website || result.company.industry)) {
+    enriched.companyInfo = result.company
+    enrichmentLog.push('Company details found')
+  }
+  if (wants('social') && Object.values(result.social).some(Boolean)) {
+    enriched.socialProfiles = { ...(data.socialProfiles ?? {}), ...Object.fromEntries(Object.entries(result.social).filter(([, v]) => v)) }
+    enrichmentLog.push('Social profile URLs found')
+  }
+  if (wants('interests') && result.interests.length > 0) {
+    enriched.interests = result.interests
+    enrichmentLog.push('Interests found')
+  }
+  if (focus !== 'interests' && (result.contactDetails.email || result.contactDetails.phone)) {
+    enriched.publicContactDetails = result.contactDetails
+    enrichmentLog.push('Published contact details found')
+  }
+  if (enrichmentLog.length === 0) enrichmentLog.push('No verifiable information found')
+  enrichmentLog.push(...log)
+
+  return {
+    originalData: data,
+    enrichedData: enriched,
+    enrichmentLog,
+    confidence: Math.round(result.confidence * 100),
+    enrichedAt: new Date().toISOString(),
+    contactId: contactId ?? data.id ?? null,
+    citations,
+    notes: result.notes,
+    model,
+  }
+}
 
 async function performSmartEnrichment(data: any, type: string, options: any = {}) {
   const enrichment = {
@@ -319,4 +382,229 @@ function calculateConfidence(log: string[]): number {
   const baseConfidence = 50
   const confidencePerItem = 10
   return Math.min(100, baseConfidence + (log.length * confidencePerItem))
+}
+
+// ---------------------------------------------------------------------------
+// Real enrichment core: OpenAI Responses API + web_search + strict JSON schema.
+// Never invents phone numbers, emails or URLs: anything not backed by a cited
+// source (or already present in the input) is nulled out before returning.
+// ---------------------------------------------------------------------------
+
+interface EnrichmentResult {
+  person: {
+    fullName: string | null
+    jobTitle: string | null
+    seniority: string | null
+    location: string | null
+    summary: string | null
+  }
+  company: {
+    name: string | null
+    domain: string | null
+    website: string | null
+    industry: string | null
+    sizeRange: string | null
+    headquarters: string | null
+    founded: string | null
+    description: string | null
+  }
+  social: {
+    linkedin: string | null
+    twitter: string | null
+    facebook: string | null
+    instagram: string | null
+  }
+  contactDetails: {
+    email: string | null
+    phone: string | null
+    sourceUrl: string | null
+  }
+  interests: string[]
+  confidence: number
+  notes: string[]
+}
+
+const nullableString = { type: ['string', 'null'] }
+
+const ENRICHMENT_SCHEMA = {
+  type: 'object',
+  properties: {
+    person: {
+      type: 'object',
+      properties: {
+        fullName: nullableString,
+        jobTitle: nullableString,
+        seniority: nullableString,
+        location: nullableString,
+        summary: nullableString,
+      },
+      required: ['fullName', 'jobTitle', 'seniority', 'location', 'summary'],
+    },
+    company: {
+      type: 'object',
+      properties: {
+        name: nullableString,
+        domain: nullableString,
+        website: nullableString,
+        industry: nullableString,
+        sizeRange: nullableString,
+        headquarters: nullableString,
+        founded: nullableString,
+        description: nullableString,
+      },
+      required: ['name', 'domain', 'website', 'industry', 'sizeRange', 'headquarters', 'founded', 'description'],
+    },
+    social: {
+      type: 'object',
+      properties: {
+        linkedin: nullableString,
+        twitter: nullableString,
+        facebook: nullableString,
+        instagram: nullableString,
+      },
+      required: ['linkedin', 'twitter', 'facebook', 'instagram'],
+    },
+    contactDetails: {
+      type: 'object',
+      properties: { email: nullableString, phone: nullableString, sourceUrl: nullableString },
+      required: ['email', 'phone', 'sourceUrl'],
+    },
+    interests: { type: 'array', items: { type: 'string' } },
+    confidence: { type: 'number' },
+    notes: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['person', 'company', 'social', 'contactDetails', 'interests', 'confidence', 'notes'],
+}
+
+const ENRICHMENT_INSTRUCTIONS = `You are a B2B contact and company research analyst. Use web search to find PUBLIC, professional information about the contact described, then return it in the required JSON schema.
+
+Hard rules:
+- Never invent or guess. Every value must come from a page you actually found, or from the input. If something is unknown or you are not sure it belongs to THIS person/company, return null (or an empty array).
+- Never guess URLs from name patterns (no "linkedin.com/in/firstname-lastname" guesses). Social URLs must be profile URLs you saw in search results for this exact person. Company website/domain must be what you found, not name + ".com".
+- Never fabricate phone numbers or email addresses. Only return an email or phone if it is published verbatim on a page you found, and put that page's URL in contactDetails.sourceUrl. Do not construct emails from naming patterns.
+- If the name is common and the input lacks a company or email domain that disambiguates, prefer nulls over a guess.
+- confidence is 0-1: how sure you are that the returned data describes the right person/company. Use a low value when little was found.
+- interests must be professional interests evidenced by public sources, not speculation; otherwise return [].
+- notes: briefly list what you could not verify or find.`
+
+// -- URL / value validation -------------------------------------------------
+
+function normUrl(u: string): string {
+  try {
+    const url = new URL(u.startsWith('http') ? u : `https://${u}`)
+    return `${url.hostname.replace(/^www\./, '').toLowerCase()}${url.pathname.replace(/\/+$/, '').toLowerCase()}`
+  } catch {
+    return u.toLowerCase()
+  }
+}
+
+function hostOf(u: string): string {
+  try {
+    return new URL(u.startsWith('http') ? u : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase()
+  } catch {
+    return ''
+  }
+}
+
+const SOCIAL_HOSTS: Record<string, string[]> = {
+  linkedin: ['linkedin.com'],
+  twitter: ['twitter.com', 'x.com'],
+  facebook: ['facebook.com', 'fb.com'],
+  instagram: ['instagram.com'],
+}
+
+function hostMatches(host: string, allowed: string[]): boolean {
+  return allowed.some((a) => host === a || host.endsWith(`.${a}`))
+}
+
+function validateEnrichment(
+  raw: EnrichmentResult,
+  citations: Array<{ url: string; title: string }>,
+  input: any,
+): { result: EnrichmentResult; log: string[] } {
+  const log: string[] = []
+  const cited = new Set(citations.map((c) => normUrl(c.url)))
+  const inputText = JSON.stringify(input ?? {}).toLowerCase()
+  const inInput = (u: string) => inputText.includes(normUrl(u))
+  const backed = (u: string) => cited.has(normUrl(u)) || inInput(u)
+
+  const out: EnrichmentResult = JSON.parse(JSON.stringify(raw))
+
+  for (const platform of Object.keys(SOCIAL_HOSTS) as Array<keyof EnrichmentResult['social']>) {
+    const url = out.social[platform]
+    if (!url) continue
+    if (!hostMatches(hostOf(url), SOCIAL_HOSTS[platform]) || !backed(url)) {
+      out.social[platform] = null
+      log.push(`Dropped unverified ${platform} URL`)
+    }
+  }
+
+  if (out.company.website) {
+    if (!backed(out.company.website)) {
+      // A bare domain is acceptable only if some cited page lives on it.
+      const host = hostOf(out.company.website)
+      const hostCited = host && citations.some((c) => hostOf(c.url) === host)
+      if (!hostCited) {
+        out.company.website = null
+        log.push('Dropped unverified company website')
+      }
+    }
+  }
+  if (out.company.domain) {
+    const d = out.company.domain.toLowerCase().replace(/^www\./, '')
+    const ok = citations.some((c) => hostOf(c.url) === d || hostOf(c.url).endsWith(`.${d}`)) || inputText.includes(d)
+    if (!ok) {
+      out.company.domain = null
+      log.push('Dropped unverified company domain')
+    }
+  }
+
+  const cd = out.contactDetails
+  const sourceOk = !!cd.sourceUrl && cited.has(normUrl(cd.sourceUrl))
+  if (cd.email) {
+    const given = inputText.includes(cd.email.toLowerCase())
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cd.email) || (!given && !sourceOk)) {
+      cd.email = null
+      log.push('Dropped unverified email')
+    }
+  }
+  if (cd.phone) {
+    const digits = cd.phone.replace(/\D/g, '')
+    const given = digits.length >= 7 && inputText.replace(/\D/g, '').includes(digits)
+    if (digits.length < 7 || (!given && !sourceOk)) {
+      cd.phone = null
+      log.push('Dropped unverified phone number')
+    }
+  }
+  if (!sourceOk && !cd.email && !cd.phone) cd.sourceUrl = null
+
+  out.confidence = Math.max(0, Math.min(1, Number(out.confidence) || 0))
+  return { result: out, log }
+}
+
+async function enrichWithAI(
+  contact: any,
+  focus: 'contact' | 'company' | 'social' | 'interests' | 'comprehensive',
+): Promise<{ result: EnrichmentResult; citations: Array<{ url: string; title: string }>; model: string; log: string[] }> {
+  const focusLine: Record<string, string> = {
+    contact: 'Focus on the person: role, seniority, location, public profile links.',
+    company: 'Focus on the company: website, industry, size, headquarters, founded year, description.',
+    social: 'Focus on public social profile URLs for this exact person.',
+    interests: 'Focus on professional interests evidenced by public sources.',
+    comprehensive: 'Cover the person, their company, public social profiles and professional interests.',
+  }
+  const brief = JSON.stringify(contact ?? {}, (_k, v) => (typeof v === 'string' ? v.slice(0, 500) : v)).slice(0, 8000)
+
+  const { data, citations, model } = await createStructured<EnrichmentResult>({
+    tier: 'default',
+    instructions: ENRICHMENT_INSTRUCTIONS,
+    input: `${focusLine[focus]}\n\nContact data (may be partial):\n${brief}`,
+    schema: ENRICHMENT_SCHEMA,
+    schemaName: 'contact_enrichment',
+    maxOutputTokens: 1500,
+    webSearch: true,
+  })
+
+  const { result, log } = validateEnrichment(data, citations, contact)
+  return { result, citations, model, log }
 }

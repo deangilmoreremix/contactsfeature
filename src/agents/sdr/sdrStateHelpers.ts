@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { callNetlify } from "../../utils/authedFetch";
 
 export interface AutopilotState {
   leadId: string;
@@ -9,18 +10,7 @@ export interface AutopilotState {
 
 export async function getOrCreateThreadForLead(leadId: string): Promise<string> {
   try {
-    const response = await fetch('/.netlify/functions/manage-sdr-thread', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'getOrCreate', leadId })
-    });
-
-    if (!response.ok) {
-      const err = await response.json();
-      throw new Error(err.error || 'Failed to get or create thread');
-    }
-
-    const data = await response.json();
+    const data = await callNetlify<{ threadId: string }>('manage-sdr-thread', { action: 'getOrCreate', leadId });
     return data.threadId;
   } catch (error) {
     console.error('Error in getOrCreateThreadForLead:', error);
@@ -123,18 +113,7 @@ export async function updateAutopilotStatus(
 
 export async function cleanupOldThreads(daysOld: number = 90): Promise<number> {
   try {
-    const response = await fetch('/.netlify/functions/manage-sdr-thread', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'cleanup', daysOld })
-    });
-
-    if (!response.ok) {
-      const err = await response.json();
-      throw new Error(err.error || 'Failed to cleanup threads');
-    }
-
-    const data = await response.json();
+    const data = await callNetlify<{ cleaned: number }>('manage-sdr-thread', { action: 'cleanup', daysOld });
     return data.cleaned;
   } catch (error) {
     console.error('Error in cleanupOldThreads:', error);

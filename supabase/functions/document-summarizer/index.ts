@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createStructured } from "../_shared/responses.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -8,12 +9,20 @@ const corsHeaders = {
 
 interface SummarizationRequest {
   fileName: string;
-  text: string;
+  /** Extracted text. Optional when a native file/image is supplied. */
+  text?: string;
+  /** Native document: base64 (or a full data: URL). PDFs go to input_file, images to input_image. */
+  fileData?: string;
+  /** MIME type of fileData, e.g. application/pdf, image/png. Inferred from a data: URL or fileName when omitted. */
+  mimeType?: string;
   context?: {
     contactName?: string;
     companyName?: string;
   };
+  /** Ignored: the model is chosen by server-side tier config. */
   model?: string;
+  /** When true, returns a heuristic summary without calling the API. */
+  demo?: boolean;
 }
 
 interface SummarizationResponse {
@@ -22,6 +31,32 @@ interface SummarizationResponse {
   sentiment: 'positive' | 'neutral' | 'negative';
   confidence: number;
   model: string;
+}
+
+const MAX_TEXT_CHARS = 60000;
+const MAX_FILE_BASE64_CHARS = 28_000_000; // ~20 MB binary
+
+function inferMime(fileName: string | undefined, mimeType: string | undefined, dataUrl: string): string | null {
+  if (mimeType) return mimeType;
+  const m = dataUrl.match(/^data:([^;,]+)[;,]/);
+  if (m) return m[1];
+  const ext = (fileName || '').toLowerCase().split('.').pop();
+  const map: Record<string, string> = {
+    pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+    webp: 'image/webp', gif: 'image/gif',
+  };
+  return ext && map[ext] ? map[ext] : null;
+}
+
+function errorBody(error: string) {
+  return { error, summary: "Unable to summarize document", keyPoints: [], sentiment: "neutral", confidence: 0, model: "error" };
+}
+
+function json(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
 }
 
 Deno.serve(async (req: Request) => {
@@ -33,142 +68,102 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
+    const { fileName, text, fileData, mimeType, context, demo }: SummarizationRequest = await req.json();
 
-    if (!openaiApiKey) {
-      return new Response(
-        JSON.stringify({
-          error: "OpenAI API key not configured",
-          summary: "Unable to summarize document - API key not available",
-          keyPoints: [],
-          sentiment: "neutral",
-          confidence: 0,
-          model: "none"
-        }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
+    const hasText = !!text && text.trim().length > 0;
+    const hasFile = !!fileData && fileData.length > 0;
+
+    if (!hasText && !hasFile) {
+      return json({ ...errorBody("No text or file provided for summarization"), summary: "No content to summarize", model: "none" }, 400);
     }
 
-    const { fileName, text, context, model = "gpt-4o-mini" }: SummarizationRequest = await req.json();
-
-    if (!text || text.trim().length === 0) {
-      return new Response(
-        JSON.stringify({
-          error: "No text provided for summarization",
-          summary: "No content to summarize",
-          keyPoints: [],
-          sentiment: "neutral",
-          confidence: 0,
-          model: "none"
-        }),
-        {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
+    // DEMO path: heuristic extract, no API call.
+    if (demo === true) {
+      const source = hasText ? text!.trim() : "";
+      const sentences = source.split(/(?<=[.!?])\s+/).filter(Boolean);
+      return json({
+        summary: sentences.slice(0, 2).join(" ") || "[demo] Native file summarization requires the live path.",
+        keyPoints: sentences.slice(2, 5),
+        sentiment: "neutral",
+        confidence: 30,
+        model: "demo",
+      } satisfies SummarizationResponse, 200);
     }
 
     const contextInfo = context
       ? `This document is related to ${context.contactName || 'a contact'}${context.companyName ? ` from ${context.companyName}` : ''}.`
       : '';
 
-    const systemPrompt = `You are a professional document analyst. Analyze the provided document and return a structured summary. ${contextInfo}
-
-Your response must be valid JSON with exactly this structure:
-{
-  "summary": "A concise 2-3 sentence summary of the document's main content and purpose",
-  "keyPoints": ["Key point 1", "Key point 2", "Key point 3", "Key point 4", "Key point 5"],
-  "sentiment": "positive" | "neutral" | "negative",
-  "confidence": 0-100
-}
+    const instructions = `You are a professional document analyst. Analyze the provided document and return a structured summary. ${contextInfo}
 
 Guidelines:
-- Summary should capture the essence of the document
-- Provide 3-5 actionable key points
-- Sentiment should reflect the overall tone
-- Confidence should reflect how well you understood the content (higher for clear documents)`;
+- summary: a concise 2-3 sentence summary of the document's main content and purpose.
+- keyPoints: 3-5 specific, actionable key points taken from the document. Never add facts that are not in the document.
+- sentiment: the overall tone: positive, neutral, or negative.
+- confidence: integer 0-100 for how well you could read and understand the document. Use a low value when the content is unreadable, truncated, scanned poorly, or too short to judge.`;
 
-    const userPrompt = `Please analyze this document titled "${fileName}":\n\n${text.substring(0, 10000)}`;
+    const content: Array<Record<string, unknown>> = [
+      { type: "input_text", text: `Analyze this document titled "${fileName || 'Untitled'}".` },
+    ];
+    if (hasText) {
+      content.push({ type: "input_text", text: text!.substring(0, MAX_TEXT_CHARS) });
+    }
+    if (hasFile) {
+      if (fileData!.length > MAX_FILE_BASE64_CHARS) {
+        return json({ ...errorBody("File too large (max ~20 MB)"), model: "none" }, 413);
+      }
+      const dataUrlGuess = fileData!.startsWith("data:") ? fileData! : "";
+      const mime = inferMime(fileName, mimeType, dataUrlGuess);
+      if (!mime || !(mime === "application/pdf" || mime.startsWith("image/"))) {
+        return json({ ...errorBody("Unsupported file type; send a PDF or image, or pass extracted text"), model: "none" }, 400);
+      }
+      const dataUrl = fileData!.startsWith("data:") ? fileData! : `data:${mime};base64,${fileData}`;
+      if (mime === "application/pdf") {
+        content.push({ type: "input_file", filename: fileName || "document.pdf", file_data: dataUrl });
+      } else {
+        content.push({ type: "input_image", image_url: dataUrl });
+      }
+    }
 
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${openaiApiKey}`,
-        "Content-Type": "application/json",
+    const { data: parsed, model: modelUsed } = await createStructured<{
+      summary: string;
+      keyPoints: string[];
+      sentiment: string;
+      confidence: number;
+    }>({
+      tier: "fast",
+      instructions,
+      input: [{ role: "user", content }],
+      schemaName: "document_summary",
+      maxOutputTokens: 1000,
+      schema: {
+        type: "object",
+        properties: {
+          summary: { type: "string" },
+          keyPoints: { type: "array", items: { type: "string" } },
+          sentiment: { type: "string", enum: ["positive", "neutral", "negative"] },
+          confidence: { type: "integer" },
+        },
+        required: ["summary", "keyPoints", "sentiment", "confidence"],
       },
-      body: JSON.stringify({
-        model: model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
-        ],
-        temperature: 0.3,
-        max_tokens: 1000,
-        response_format: { type: "json_object" }
-      }),
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error("OpenAI API error:", errorText);
-      throw new Error(`OpenAI API error: ${response.status}`);
-    }
+    const result: SummarizationResponse = {
+      summary: parsed.summary,
+      keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints : [],
+      sentiment: (['positive', 'neutral', 'negative'] as const).includes(parsed.sentiment as any)
+        ? parsed.sentiment as SummarizationResponse['sentiment']
+        : 'neutral',
+      confidence: Math.min(100, Math.max(0, Math.round(Number(parsed.confidence) || 0))),
+      model: modelUsed,
+    };
 
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content;
-
-    if (!content) {
-      throw new Error("No content in OpenAI response");
-    }
-
-    let result: SummarizationResponse;
-    try {
-      const parsed = JSON.parse(content);
-      result = {
-        summary: parsed.summary || "Summary not available",
-        keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints : [],
-        sentiment: ['positive', 'neutral', 'negative'].includes(parsed.sentiment)
-          ? parsed.sentiment
-          : 'neutral',
-        confidence: typeof parsed.confidence === 'number'
-          ? Math.min(100, Math.max(0, parsed.confidence))
-          : 75,
-        model: model
-      };
-    } catch {
-      result = {
-        summary: content.substring(0, 500),
-        keyPoints: [],
-        sentiment: 'neutral',
-        confidence: 50,
-        model: model
-      };
-    }
-
-    return new Response(JSON.stringify(result), {
-      status: 200,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return json(result, 200);
 
   } catch (error) {
     console.error("Document summarization error:", error);
-
-    return new Response(
-      JSON.stringify({
-        error: error instanceof Error ? error.message : "Summarization failed",
-        summary: "Unable to summarize document due to an error",
-        keyPoints: [],
-        sentiment: "neutral",
-        confidence: 0,
-        model: "error"
-      }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
+    const msg = error instanceof Error ? error.message : "Summarization failed";
+    const upstream = msg.includes("OpenAI") || error instanceof SyntaxError;
+    return json(errorBody(msg), upstream && !msg.includes("API key not configured") ? 502 : 500);
   }
 });

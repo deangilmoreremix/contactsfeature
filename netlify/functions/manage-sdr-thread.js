@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
-const { openai } = require('./_aiClients');
+const { withAuth } = require('./_auth');
+const { createConversation, deleteConversation } = require('./_responses');
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -8,7 +9,19 @@ const corsHeaders = {
   'Content-Type': 'application/json'
 };
 
-async function getOrCreateThread(leadId) {
+async function getOrCreateThread(leadId, user) {
+  const { data: owned } = await supabase
+    .from('contacts')
+    .select('id')
+    .eq('id', leadId)
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (!owned) {
+    const err = new Error('Lead not found');
+    err.statusCode = 404;
+    throw err;
+  }
+
   const { data: existingThread } = await supabase
     .from('agent_threads')
     .select('thread_id')
@@ -16,17 +29,29 @@ async function getOrCreateThread(leadId) {
     .eq('agent_type', 'sdr_autopilot')
     .maybeSingle();
 
-  if (existingThread) {
+  if (existingThread && String(existingThread.thread_id).startsWith('conv_')) {
     return existingThread.thread_id;
   }
+  if (existingThread) {
+    // Legacy Assistants thread id (thread_...): replace with a Responses conversation.
+    const migrated = await createConversation({ lead_id: String(leadId), agent: 'sdr_autopilot' });
+    const { error: updateError } = await supabase
+      .from('agent_threads')
+      .update({ thread_id: migrated, updated_at: new Date().toISOString() })
+      .eq('lead_id', leadId)
+      .eq('agent_type', 'sdr_autopilot');
+    if (updateError) throw new Error(`Failed to update thread reference: ${updateError.message}`);
+    return migrated;
+  }
 
-  const thread = await openai.beta.threads.create();
+  // OpenAI Conversations (Responses API) replace the deprecated Assistants threads.
+  const conversationId = await createConversation({ lead_id: String(leadId), agent: 'sdr_autopilot' });
 
   const { error: insertError } = await supabase
     .from('agent_threads')
     .insert({
       lead_id: leadId,
-      thread_id: thread.id,
+      thread_id: conversationId,
       agent_type: 'sdr_autopilot',
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
@@ -36,17 +61,27 @@ async function getOrCreateThread(leadId) {
     throw new Error(`Failed to store thread reference: ${insertError.message}`);
   }
 
-  return thread.id;
+  return conversationId;
 }
 
-async function cleanupOldThreads(daysOld) {
+async function cleanupOldThreads(daysOld, user) {
   const cutoffDate = new Date();
   cutoffDate.setDate(cutoffDate.getDate() - daysOld);
+
+  // Only touch threads for leads owned by the caller.
+  const { data: ownedContacts, error: ownedError } = await supabase
+    .from('contacts')
+    .select('id')
+    .eq('user_id', user.id);
+  if (ownedError) throw new Error(`Failed to load contacts: ${ownedError.message}`);
+  const leadIds = (ownedContacts || []).map((c) => c.id);
+  if (leadIds.length === 0) return 0;
 
   const { data: oldThreads, error: fetchError } = await supabase
     .from('agent_threads')
     .select('thread_id')
     .eq('agent_type', 'sdr_autopilot')
+    .in('lead_id', leadIds)
     .lt('updated_at', cutoffDate.toISOString());
 
   if (fetchError) {
@@ -59,9 +94,9 @@ async function cleanupOldThreads(daysOld) {
 
   for (const thread of oldThreads) {
     try {
-      await openai.beta.threads.del(thread.thread_id);
+      if (String(thread.thread_id).startsWith('conv_')) await deleteConversation(thread.thread_id);
     } catch (_deleteErr) {
-      // threads may auto-expire
+      // conversations may already be expired/deleted
     }
   }
 
@@ -69,6 +104,7 @@ async function cleanupOldThreads(daysOld) {
     .from('agent_threads')
     .delete()
     .eq('agent_type', 'sdr_autopilot')
+    .in('lead_id', leadIds)
     .lt('updated_at', cutoffDate.toISOString());
 
   if (deleteError) {
@@ -78,14 +114,7 @@ async function cleanupOldThreads(daysOld) {
   return oldThreads.length;
 }
 
-exports.handler = async (event) => {
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 200, headers: corsHeaders, body: '' };
-  }
-
-  if (event.httpMethod !== 'POST') {
-    return { statusCode: 405, headers: corsHeaders, body: JSON.stringify({ error: 'Method not allowed' }) };
-  }
+exports.handler = withAuth(async (event, user) => {
 
   try {
     const body = JSON.parse(event.body || '{}');
@@ -95,12 +124,12 @@ exports.handler = async (event) => {
       if (!leadId) {
         return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'leadId is required' }) };
       }
-      const threadId = await getOrCreateThread(leadId);
+      const threadId = await getOrCreateThread(leadId, user);
       return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ threadId }) };
     }
 
     if (action === 'cleanup') {
-      const count = await cleanupOldThreads(daysOld || 90);
+      const count = await cleanupOldThreads(daysOld || 90, user);
       return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ cleaned: count }) };
     }
 
@@ -108,9 +137,9 @@ exports.handler = async (event) => {
   } catch (err) {
     console.error('[manage-sdr-thread] error:', err);
     return {
-      statusCode: 500,
+      statusCode: err.statusCode || 500,
       headers: corsHeaders,
       body: JSON.stringify({ error: 'Thread management failed', details: err.message })
     };
   }
-};
+});

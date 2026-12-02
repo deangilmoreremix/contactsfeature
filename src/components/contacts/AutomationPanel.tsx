@@ -4,6 +4,7 @@ import { CitationBadge } from '../ui/CitationBadge';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { webSearchService } from '../../services/webSearchService';
 import { aiJson } from '../../services/aiResponsesClient';
+import { isDemoContact, demoAutomations, demoAutomationSuggestions, demoRuleReview, demoDelay } from '../../demo/demoFixtures';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types';
@@ -462,7 +463,7 @@ const automationTemplates: AutomationTemplate[] = [
 
 export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => {
     const [activeTab, setActiveTab] = useState('active');
-    const [automations, setAutomations] = useState<AutomationRule[]>([]);
+    const [automations, setAutomations] = useState<AutomationRule[]>(() => (isDemoContact(contact) ? (demoAutomations() as AutomationRule[]) : []));
     const [suggestions, setSuggestions] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -515,6 +516,11 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
     setIsOptimizing(true);
     setError(null);
     try {
+      if (isDemoContact(contact)) {
+        await demoDelay(1000);
+        setRuleReviews(prev => ({ ...prev, [ruleId]: demoRuleReview() }));
+        return;
+      }
       const review = await aiJson<{ summary: string; improvements: string[] }>({
         task: 'analysis',
         instructions: 'You review CRM sales-automation rules. Give a one-sentence summary of what the rule does and 2 to 4 specific, practical improvements (trigger timing, conditions, action order, personalization, safeguards). Do not invent performance data.',
@@ -546,6 +552,16 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
        setError(null);
 
        researchThinking.moveToAnalyzing('🌐 Analyzing company news and industry trends...');
+
+       if (isDemoContact(contact)) {
+         // Demo contacts get demo suggestions so the product demo works with no API key.
+         await demoDelay(1200);
+         researchThinking.moveToSynthesizing('🤖 Generating intelligent automation suggestions...');
+         await demoDelay(800);
+         setSuggestions(demoAutomationSuggestions(contact));
+         researchThinking.complete('✅ Intelligent automation suggestions generated!');
+         return;
+       }
 
        // Web research is best-effort: if it fails we still generate from the contact record.
        let searchResults: { content: string; sources: Array<{ url: string; title: string; domain: string }> } = { content: '', sources: [] };

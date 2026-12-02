@@ -1,3 +1,5 @@
+import { aiJson } from '../../services/aiResponsesClient';
+import { isDemoContact, demoDelay } from '../../demo/demoFixtures';
 import React, { useState, useEffect } from 'react';
 import { Contact } from '../../types/contact';
 import { GlassCard } from '../ui/GlassCard';
@@ -73,16 +75,47 @@ export const EmailScheduler: React.FC<EmailSchedulerProps> = ({
     setIsCalculatingOptimal(true);
 
     try {
-      // Simulate AI calculation of optimal send times
-      // In real implementation, this would call an AI service
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      if (isDemoContact(contact as any)) {
+        // Demo contacts keep the sample suggestions.
+        await demoDelay(1000);
+        setOptimalTimes([
+          { time: '09:00', score: 85, reason: 'High open rates in morning' },
+          { time: '14:30', score: 78, reason: 'Good afternoon engagement' },
+          { time: '11:15', score: 72, reason: 'Mid-morning productivity peak' },
+          { time: '16:00', score: 65, reason: 'End of workday focus' }
+        ]);
+        return;
+      }
 
-      const mockOptimalTimes: OptimalTime[] = [
-        { time: '09:00', score: 85, reason: 'High open rates in morning' },
-        { time: '14:30', score: 78, reason: 'Good afternoon engagement' },
-        { time: '11:15', score: 72, reason: 'Mid-morning productivity peak' },
-        { time: '16:00', score: 65, reason: 'End of workday focus' }
-      ];
+      const result = await aiJson<{ times: OptimalTime[] }>({
+        task: 'communication',
+        instructions: 'You advise on the best local time of day to send a sales email. Use only the details given; do not claim to know the recipient\'s actual engagement history. Return 4 times in HH:MM 24h format, ranked, with a score 0-100 and a short reason.',
+        input: JSON.stringify({
+          recipientTitle: (contact as any)?.title,
+          recipientCompany: (contact as any)?.company,
+          recipientTimezone: timezone,
+          priority,
+        }),
+        schemaName: 'optimal_send_times',
+        schema: {
+          type: 'object',
+          properties: {
+            times: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { time: { type: 'string' }, score: { type: 'number' }, reason: { type: 'string' } },
+                required: ['time', 'score', 'reason'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['times'],
+          additionalProperties: false,
+        },
+        maxOutputTokens: 600,
+      });
+      const mockOptimalTimes: OptimalTime[] = result.times;
 
       setOptimalTimes(mockOptimalTimes);
     } catch (error) {
@@ -90,7 +123,7 @@ export const EmailScheduler: React.FC<EmailSchedulerProps> = ({
       showToast({
         type: 'error',
         title: 'Calculation Failed',
-        message: 'Could not calculate optimal send times'
+        message: error instanceof Error && error.message ? error.message : 'Could not calculate optimal send times'
       });
     } finally {
       setIsCalculatingOptimal(false);

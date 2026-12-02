@@ -1,8 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from '../_shared/responses.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
@@ -12,30 +13,100 @@ serve(async (req) => {
   }
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
+    const body = await req.json()
+    // Accept both caller shapes: { contactData, scoringCriteria } and { contactId, contact, urgency }
+    const contactData = body.contactData ?? body.contact
+    const scoringCriteria = body.scoringCriteria ?? {}
+    const demo = body.demo === true
 
-    const { contactData, scoringCriteria } = await req.json()
+    if (!contactData || typeof contactData !== 'object') {
+      return jsonResponse({ error: 'contactData (or contact) is required' }, 400)
+    }
 
-    const score = await calculateSmartScore(contactData, scoringCriteria)
+    // DEMO path: deterministic heuristic, no API call.
+    if (demo) {
+      const score = await calculateSmartScore(contactData, scoringCriteria)
+      return jsonResponse({ ...score, model: 'demo', confidence: 0.3, demo: true }, 200)
+    }
 
-    return new Response(JSON.stringify(score), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    const score = await calculateAiScore(contactData, scoringCriteria, body.urgency)
+    return jsonResponse(score, 200)
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    console.error('smart-score failed:', error)
+    const msg = error instanceof Error ? error.message : 'Scoring failed'
+    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
+    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
   }
 })
+
+function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+async function calculateAiScore(data: any, criteria: any, urgency?: string) {
+  const instructions = `You are a CRM lead-scoring analyst. Score ONE contact from 0-100 for sales priority and data quality, using ONLY the contact data supplied (and any custom criteria). Never invent facts about the contact.
+- Return 3-7 factors, each with a snake_case name, a 0-100 score, a weight (weights sum to 1.0) and a one-sentence rationale citing the specific field(s) used.
+- Missing data must lower your confidence and be listed in missingData; do not guess it.
+- totalScore must equal the weight-averaged factor scores (rounded).
+- confidence is 0-1: how well the supplied data supports the score (sparse records get low confidence).`
+
+  const input = `Contact data:\n${JSON.stringify(data).slice(0, 12000)}\n\nCustom scoring criteria:\n${JSON.stringify(criteria ?? {})}${urgency ? `\nUrgency: ${urgency}` : ''}`
+
+  const { data: out, model } = await createStructured<{
+    totalScore: number
+    factors: Array<{ factor: string; score: number; weight: number; rationale: string }>
+    confidence: number
+    summary: string
+    missingData: string[]
+  }>({
+    tier: 'default',
+    instructions,
+    input,
+    schemaName: 'smart_score',
+    maxOutputTokens: 1200,
+    schema: {
+      type: 'object',
+      properties: {
+        totalScore: { type: 'integer' },
+        factors: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              factor: { type: 'string' },
+              score: { type: 'integer' },
+              weight: { type: 'number' },
+              rationale: { type: 'string' },
+            },
+            required: ['factor', 'score', 'weight', 'rationale'],
+          },
+        },
+        confidence: { type: 'number' },
+        summary: { type: 'string' },
+        missingData: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['totalScore', 'factors', 'confidence', 'summary', 'missingData'],
+    },
+  })
+
+  const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+  const factors = out.factors.map((f) => ({ ...f, score: clamp(Math.round(f.score), 0, 100) }))
+  const totalScore = clamp(Math.round(out.totalScore), 0, 100)
+
+  return {
+    totalScore,
+    factors,
+    grade: getGrade(totalScore),
+    calculatedAt: new Date().toISOString(),
+    confidence: clamp(out.confidence, 0, 1),
+    summary: out.summary,
+    missingData: out.missingData,
+    model,
+  }
+}
 
 async function calculateSmartScore(data: any, criteria: any = {}) {
   let score = 0

@@ -1,8 +1,5 @@
-const OpenAI = require("openai");
-
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+// Agent prompt builders. All model calls go through ./_responses (OpenAI Responses API);
+// no OpenAI SDK client lives here anymore.
 
 function buildSdrAgent({ agentId, personaId, sequenceLength, step, contact }) {
   const instructions = `You are an AI SDR for SmartCRM called "${agentId}".
@@ -56,7 +53,6 @@ Rules:
 }
 
 module.exports = {
-  openai,
   buildSdrAgent,
   buildAeAgent,
 };

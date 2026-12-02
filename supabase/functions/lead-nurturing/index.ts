@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Lead Nurturing Edge Function - ProductIntel Pro
@@ -18,6 +19,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface LeadNurturingRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
   leadId: string;
   leadData: {
     name: string;
@@ -186,7 +189,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -212,8 +215,26 @@ serve(async (req) => {
       )
     }
 
-    // Generate comprehensive nurture strategy
-    const nurtureStrategy = await generateNurtureStrategy(requestData)
+    let nurtureStrategy: any
+    let modelUsed = 'demo-heuristic'
+    let citations: Array<{ url: string; title: string }> = []
+
+    if (requestData.demo === true) {
+      nurtureStrategy = await generateNurtureStrategy(requestData)
+    } else {
+      try {
+        const generated = await generateNurtureStrategyWithModel(requestData)
+        nurtureStrategy = generated.nurtureStrategy
+        modelUsed = generated.model
+        citations = generated.citations
+      } catch (aiError) {
+        console.error('Lead nurturing model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI nurture strategy generation failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the nurture strategy creation
     await supabaseClient
@@ -221,13 +242,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'lead-nurturing',
-        model_id: 'nurture-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(nurtureStrategy).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ nurtureStrategy }),
+      JSON.stringify({ nurtureStrategy, citations, model: modelUsed }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -1548,4 +1569,209 @@ function getStageScore(stage: string): number {
   }
 
   return scores[stage] || 20
+}
+
+const LN_STR_ARR = { type: "array", items: { type: "string" } };
+
+const NURTURE_SCHEMA = {
+  type: "object",
+  properties: {
+    leadProfile: { type: "string" },
+    primaryGoal: { type: "string" },
+    estimatedConversionProbability: { type: "number", description: "0-1" },
+    recommendedTimeline: { type: "string" },
+    keyInsights: LN_STR_ARR,
+    contentSequence: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          order: { type: "number" },
+          contentId: { type: "string", description: "id of a supplied availableContent item, or 'new-<n>' for a content piece that should be created" },
+          type: { type: "string" },
+          title: { type: "string" },
+          topic: { type: "string" },
+          sendDate: { type: "string", description: "ISO date (YYYY-MM-DD) after today's date" },
+          channel: { type: "string" },
+          subjectLine: { type: ["string", "null"] },
+          emailBody: { type: ["string", "null"], description: "Full draft body for email touches" },
+          callScript: { type: ["string", "null"], description: "Short call talk track for call touches" },
+          personalizationFields: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { field: { type: "string" }, value: { type: "string" } },
+              required: ["field", "value"],
+            },
+          },
+          expectedEngagement: { type: "number", description: "0-1 qualitative estimate" },
+          conversionPotential: { type: "number", description: "0-1 qualitative estimate" },
+          followUpTriggers: LN_STR_ARR,
+          backupContent: LN_STR_ARR,
+        },
+        required: [
+          "order", "contentId", "type", "title", "topic", "sendDate", "channel", "subjectLine", "emailBody", "callScript",
+          "personalizationFields", "expectedEngagement", "conversionPotential", "followUpTriggers", "backupContent",
+        ],
+      },
+    },
+    optimalTiming: {
+      type: "object",
+      properties: {
+        bestDays: LN_STR_ARR,
+        bestHours: { type: "array", items: { type: "number" } },
+        timezone: { type: "string" },
+        seasonalConsiderations: LN_STR_ARR,
+      },
+      required: ["bestDays", "bestHours", "timezone", "seasonalConsiderations"],
+    },
+    cadence: {
+      type: "object",
+      properties: { frequency: { type: "string" }, spacing: { type: "string" }, adaptive: { type: "boolean" }, fatiguePrevention: LN_STR_ARR },
+      required: ["frequency", "spacing", "adaptive", "fatiguePrevention"],
+    },
+    channelMix: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { channel: { type: "string" }, percentage: { type: "number" }, rationale: { type: "string" }, successMetrics: LN_STR_ARR },
+        required: ["channel", "percentage", "rationale", "successMetrics"],
+      },
+    },
+    dynamicFields: LN_STR_ARR,
+    behavioralTriggers: LN_STR_ARR,
+    contentTailoring: LN_STR_ARR,
+    conversionTimeline: { type: "string" },
+    keyIndicators: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { indicator: { type: "string" }, currentValue: { type: "string" }, targetValue: { type: "string" }, weight: { type: "number", description: "0-1" } },
+        required: ["indicator", "currentValue", "targetValue", "weight"],
+      },
+    },
+    interventionPoints: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          trigger: { type: "string" },
+          action: { type: "string" },
+          urgency: { type: "string", enum: ["low", "medium", "high", "critical"] },
+          expectedImpact: { type: "number", description: "0-1" },
+        },
+        required: ["trigger", "action", "urgency", "expectedImpact"],
+      },
+    },
+    riskFactors: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { risk: { type: "string" }, probability: { type: "number", description: "0-1" }, mitigation: { type: "string" }, impact: { type: "string" } },
+        required: ["risk", "probability", "mitigation", "impact"],
+      },
+    },
+    stageProgression: { type: "string" },
+    riskLevel: { type: "string", enum: ["low", "medium", "high", "critical"] },
+    nextBestAction: {
+      type: "object",
+      properties: { action: { type: "string" }, reason: { type: "string" }, expectedOutcome: { type: "string" }, deadline: { type: "string" } },
+      required: ["action", "reason", "expectedOutcome", "deadline"],
+    },
+    competitorAwareness: LN_STR_ARR,
+    differentiationOpportunities: LN_STR_ARR,
+    marketTrends: LN_STR_ARR,
+    timingAdvantages: LN_STR_ARR,
+  },
+  required: [
+    "leadProfile", "primaryGoal", "estimatedConversionProbability", "recommendedTimeline", "keyInsights", "contentSequence",
+    "optimalTiming", "cadence", "channelMix", "dynamicFields", "behavioralTriggers", "contentTailoring", "conversionTimeline",
+    "keyIndicators", "interventionPoints", "riskFactors", "stageProgression", "riskLevel", "nextBestAction", "competitorAwareness",
+    "differentiationOpportunities", "marketTrends", "timingAdvantages",
+  ],
+};
+
+async function generateNurtureStrategyWithModel(
+  request: LeadNurturingRequest,
+): Promise<{ nurtureStrategy: NurtureStrategy; model: string; citations: Array<{ url: string; title: string }> }> {
+  const { leadData, nurtureGoals, availableContent, constraints, salesContext } = request
+  const history = leadData.engagementHistory ?? []
+  const hasLibrary = (availableContent ?? []).length > 0
+
+  const { data, citations, model } = await createStructured<any>({
+    tier: "thinking",
+    webSearch: { searchContextSize: "low" },
+    instructions:
+      "You are a sales development strategist designing a lead nurture plan. " +
+      "Ground the plan in the supplied lead data, goals, content library and constraints. Web search may be used only for public facts about the lead's company, industry or named competitors; never invent statistics, customer references, prices or quotes. " +
+      "When engagement history is empty or thin, say so in keyInsights, keep probabilities conservative (0-1 scale) and put more weight on discovery and low-pressure touches. " +
+      (hasLibrary
+        ? "Prefer items from availableContent (use their id as contentId); propose new content only where nothing fits, with contentId 'new-<n>'. "
+        : "No content library was supplied: every content piece is a proposal, so use contentId 'new-<n>'. ") +
+      "Respect constraints: at most maxEmailsPerWeek emails and maxCallsPerWeek calls per week, the preferred channels, timezone and working hours. " +
+      "Send dates must be ISO dates after today's date (" + new Date().toISOString().slice(0, 10) + "). " +
+      "For email touches write a complete, ready-to-send subjectLine and emailBody that use only supplied lead details; for call touches write a short callScript; otherwise null.",
+    input: JSON.stringify({ leadId: request.leadId, leadData: { ...leadData, engagementHistory: history }, nurtureGoals, availableContent: availableContent ?? [], constraints, salesContext: salesContext ?? null }),
+    schema: NURTURE_SCHEMA,
+    schemaName: "lead_nurture_strategy",
+    maxOutputTokens: 7000,
+  })
+
+  const contentSequence = (data.contentSequence ?? []).map((c: any) => {
+    const personalization: Record<string, any> = {}
+    for (const f of c.personalizationFields ?? []) personalization[f.field] = f.value
+    const { personalizationFields: _pf, subjectLine, emailBody, callScript, ...rest } = c
+    return {
+      ...rest,
+      ...(subjectLine ? { subjectLine } : {}),
+      ...(emailBody ? { emailBody } : {}),
+      ...(callScript ? { callScript } : {}),
+      personalization,
+    }
+  })
+
+  const nurtureStrategy: NurtureStrategy = {
+    leadId: request.leadId,
+    executiveSummary: {
+      leadProfile: data.leadProfile,
+      primaryGoal: data.primaryGoal,
+      estimatedConversionProbability: data.estimatedConversionProbability,
+      recommendedTimeline: data.recommendedTimeline,
+      keyInsights: data.keyInsights,
+    },
+    contentSequence,
+    engagementOptimization: {
+      optimalTiming: data.optimalTiming,
+      cadence: data.cadence,
+      channelMix: data.channelMix,
+      personalizationStrategy: {
+        dynamicFields: data.dynamicFields,
+        behavioralTriggers: data.behavioralTriggers,
+        contentTailoring: data.contentTailoring,
+      },
+    },
+    conversionPrediction: {
+      probability: data.estimatedConversionProbability,
+      timeline: data.conversionTimeline,
+      keyIndicators: data.keyIndicators,
+      interventionPoints: data.interventionPoints,
+      riskFactors: data.riskFactors,
+    },
+    monitoringMetrics: {
+      // Computed from the supplied engagement history, not generated.
+      engagementRate: calculateEngagementRate(history),
+      contentPerformance: analyzeContentPerformance(history),
+      stageProgression: data.stageProgression,
+      riskLevel: data.riskLevel,
+      nextBestAction: data.nextBestAction,
+    },
+    competitiveIntelligence: {
+      competitorAwareness: data.competitorAwareness,
+      differentiationOpportunities: data.differentiationOpportunities,
+      marketTrends: data.marketTrends,
+      timingAdvantages: data.timingAdvantages,
+    },
+  }
+
+  return { nurtureStrategy, model, citations }
 }

@@ -1,3 +1,4 @@
+const { withAuth } = require('./_auth');
 /**
  * Netlify Function: Send SMS
  * Handles SMS sending via Twilio with delivery tracking
@@ -9,7 +10,7 @@ const { createClient } = require('@supabase/supabase-js');
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
 
-exports.handler = async (event, context) => {
+exports.handler = withAuth(async (event, user) => {
   // Only allow POST requests
   if (event.httpMethod !== 'POST') {
     return {
@@ -140,7 +141,7 @@ exports.handler = async (event, context) => {
       })
     };
   }
-};
+});
 
 /**
  * Check rate limits for SMS sending

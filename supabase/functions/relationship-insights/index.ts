@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,13 +23,29 @@ serve(async (req) => {
       }
     )
 
-    const { contactId, data, insightType } = await req.json()
+    const body = await req.json()
 
-    const insights = await generateRelationshipInsights(contactId, data, insightType)
+    // Accepts { contactId, data, insightType } or the flattened { contactId, contacts, interactions, ... }
+    // (edgeFunctionService.analyzeRelationships spreads its data into the body).
+    const { contactId, insightType, demo, data: wrapped, ...rest } = body ?? {}
+    const data = wrapped && typeof wrapped === 'object' ? wrapped : rest
 
-    return new Response(JSON.stringify(insights), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    if (!contactId) {
+      return jsonResponse({ error: 'Missing "contactId" in request body' }, 400)
+    }
+
+    // Demo contacts keep the original heuristic analysis; everything else uses the Responses API.
+    if (demo === true) {
+      const insights = await generateRelationshipInsights(contactId, data, insightType)
+      return jsonResponse(insights)
+    }
+
+    try {
+      const insights = await generateAiRelationshipInsights(contactId, data, insightType)
+      return jsonResponse(insights)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -855,4 +872,222 @@ function calculateVolatility(values: number[]) {
   const variance = values.reduce((sum, value) => sum + Math.pow(value - mean, 2), 0) / values.length
 
   return Math.sqrt(variance)
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[relationship-insights] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const RELATIONSHIP_SCHEMA = {
+  type: 'object',
+  properties: {
+    networkAnalysis: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string' },
+        clusters: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              memberIds: { type: 'array', items: { type: 'string' }, description: 'Ids of contacts present in the data.' },
+              description: { type: 'string' },
+            },
+            required: ['name', 'memberIds', 'description'],
+          },
+        },
+        bridges: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { contactId: { type: 'string' }, reason: { type: 'string' } },
+            required: ['contactId', 'reason'],
+          },
+        },
+      },
+      required: ['summary', 'clusters', 'bridges'],
+    },
+    influenceMapping: {
+      type: 'object',
+      properties: {
+        influenceScore: { type: ['integer', 'null'], description: '0-100, or null if the data cannot support one.' },
+        influenceFactors: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              factor: { type: 'string' },
+              score: { type: ['integer', 'null'] },
+              description: { type: 'string' },
+            },
+            required: ['factor', 'score', 'description'],
+          },
+        },
+        decisionMakingPower: { type: 'string', enum: ['high', 'medium', 'low', 'unknown'] },
+        rationale: { type: 'string' },
+      },
+      required: ['influenceScore', 'influenceFactors', 'decisionMakingPower', 'rationale'],
+    },
+    interactionPatterns: {
+      type: 'object',
+      properties: {
+        frequency: { type: 'string' },
+        timing: { type: 'string' },
+        topics: { type: 'array', items: { type: 'string' } },
+        sentiment: { type: 'string' },
+        reciprocity: { type: 'string', description: 'Who initiates and how balanced the exchange is, from the data.' },
+      },
+      required: ['frequency', 'timing', 'topics', 'sentiment', 'reciprocity'],
+    },
+    relationshipStrength: {
+      type: 'object',
+      properties: {
+        overallScore: { type: ['integer', 'null'], description: '0-100, or null if the data cannot support one.' },
+        components: {
+          type: 'object',
+          properties: {
+            interaction: { type: 'object', properties: { score: { type: ['integer', 'null'] }, notes: { type: 'string' } }, required: ['score', 'notes'] },
+            network: { type: 'object', properties: { score: { type: ['integer', 'null'] }, notes: { type: 'string' } }, required: ['score', 'notes'] },
+            engagement: { type: 'object', properties: { score: { type: ['integer', 'null'] }, notes: { type: 'string' } }, required: ['score', 'notes'] },
+            temporal: { type: 'object', properties: { score: { type: ['integer', 'null'] }, notes: { type: 'string' } }, required: ['score', 'notes'] },
+          },
+          required: ['interaction', 'network', 'engagement', 'temporal'],
+        },
+        trajectory: { type: 'string', enum: ['strengthening', 'stable', 'weakening', 'unknown'] },
+        health: { type: 'string', enum: ['strong', 'healthy', 'at_risk', 'weak', 'unknown'] },
+        recommendations: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['overallScore', 'components', 'trajectory', 'health', 'recommendations'],
+    },
+    recommendations: { type: 'array', items: { type: 'string' } },
+    opportunities: { type: 'array', items: { type: 'string' } },
+    risks: { type: 'array', items: { type: 'string' } },
+    dataGaps: { type: 'array', items: { type: 'string' } },
+    confidence: { type: 'integer', description: '0-100. Lower when there are few interactions or contacts.' },
+  },
+  required: [
+    'networkAnalysis', 'influenceMapping', 'interactionPatterns', 'relationshipStrength',
+    'recommendations', 'opportunities', 'risks', 'dataGaps', 'confidence',
+  ],
+}
+
+function involves(interaction: any, id: string): boolean {
+  return (
+    (Array.isArray(interaction?.participants) && interaction.participants.map(String).includes(String(id))) ||
+    String(interaction?.contactId ?? '') === String(id)
+  )
+}
+
+async function generateAiRelationshipInsights(contactId: string, data: any, insightType: string) {
+  const type = insightType || 'comprehensive'
+  const contacts: any[] = Array.isArray(data?.contacts) ? data.contacts : []
+  const interactions: any[] = Array.isArray(data?.interactions) ? data.interactions : []
+
+  // Deterministic facts computed from the supplied data.
+  const mine = interactions.filter((i) => involves(i, contactId))
+  const directIds = new Set<string>()
+  for (const i of mine) {
+    for (const p of Array.isArray(i.participants) ? i.participants : []) {
+      if (String(p) !== String(contactId)) directIds.add(String(p))
+    }
+  }
+  const channelCounts: Record<string, number> = {}
+  for (const i of mine) {
+    const channel = String(i.channel ?? i.type ?? 'unknown')
+    channelCounts[channel] = (channelCounts[channel] || 0) + 1
+  }
+  const times = mine
+    .map((i) => new Date(i.timestamp ?? i.date).getTime())
+    .filter((t) => !Number.isNaN(t))
+    .sort((a, b) => a - b)
+  const facts = {
+    contactId,
+    interactionCount: mine.length,
+    firstInteraction: times.length ? new Date(times[0]).toISOString() : null,
+    lastInteraction: times.length ? new Date(times[times.length - 1]).toISOString() : null,
+    interactionsLast30Days: times.filter((t) => t > Date.now() - 30 * 86400000).length,
+    directConnectionIds: [...directIds],
+    channelCounts,
+  }
+
+  const relevantContacts = contacts
+    .filter((c) => String(c.id) === String(contactId) || directIds.has(String(c.id)))
+    .slice(0, 60)
+  const relevantInteractions = interactions
+    .filter((i) => involves(i, contactId) || [...directIds].some((id) => involves(i, id)))
+    .slice(-250)
+
+  const { data: ai, model, citations } = await createStructured<any>({
+    tier: 'thinking',
+    instructions: [
+      'You analyze a contact\'s relationships and interaction history inside a CRM for a solopreneur.',
+      `Requested insight: ${type} (network, influence, interactions, strength, or comprehensive). Still fill every field of the schema.`,
+      'Use ONLY the supplied contacts, interactions and computed facts. Never invent people, companies, connections, topics, sentiment or events. Cluster members and bridges must be ids present in the data.',
+      'If there are few or no interactions, say so, use null scores and "unknown" enums, lower confidence and list what data is missing in dataGaps. Do not infer influence from anything but supplied titles, company info and interaction volume.',
+      'Do not infer sensitive personal attributes (gender, ethnicity, age, income, health).',
+      `Today's date is ${todayIso()}.`,
+    ].join('\n'),
+    input: `Computed facts (JSON):\n${compact(facts, 4000)}\n\nContacts (JSON):\n${compact(relevantContacts, 12000)}\n\nInteractions (JSON):\n${compact(relevantInteractions, 20000)}`,
+    schema: RELATIONSHIP_SCHEMA,
+    schemaName: 'relationship_insights',
+    maxOutputTokens: 3000,
+  })
+
+  const directConnections = contacts.filter((c) => directIds.has(String(c.id)))
+  const networkAnalysis = {
+    directConnections,
+    networkSize: directConnections.length,
+    ...ai.networkAnalysis,
+  }
+  const interactionPatterns = { ...ai.interactionPatterns, channels: channelCounts, totalInteractions: mine.length }
+
+  const all = !['network', 'influence', 'interactions', 'strength'].includes(type)
+  return {
+    contactId,
+    insightType: type,
+    networkAnalysis: all || type === 'network' ? networkAnalysis : {},
+    influenceMapping: all || type === 'influence' ? ai.influenceMapping : {},
+    interactionPatterns: all || type === 'interactions' ? interactionPatterns : {},
+    relationshipStrength: all || type === 'strength' ? ai.relationshipStrength : {},
+    recommendations: ai.recommendations,
+    opportunities: ai.opportunities,
+    risks: ai.risks,
+    dataGaps: ai.dataGaps,
+    confidence: ai.confidence,
+    facts,
+    model,
+    citations,
+    generatedAt: new Date().toISOString(),
+  }
 }

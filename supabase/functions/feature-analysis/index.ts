@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Feature Analysis Edge Function - ProductIntel Pro
@@ -11,6 +12,10 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface FeatureAnalysisRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
+  /** Alternative to productData: a product URL/name to research on the web (non-demo only). */
+  productUrl?: string;
   productData: {
     name: string;
     description: string;
@@ -126,7 +131,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -142,7 +147,9 @@ serve(async (req) => {
 
     const requestData: FeatureAnalysisRequest = await req.json()
 
-    if (!requestData.productData) {
+    const isDemo = requestData.demo === true
+
+    if (!requestData.productData && !(requestData.productUrl && !isDemo)) {
       return new Response(
         JSON.stringify({ error: 'Product data is required' }),
         {
@@ -152,8 +159,26 @@ serve(async (req) => {
       )
     }
 
-    // Generate feature analysis
-    const analysis = await generateFeatureAnalysis(requestData)
+    let analysis: any
+    let modelUsed = 'demo-heuristic'
+    let citations: Array<{ url: string; title: string }> = []
+
+    if (isDemo) {
+      analysis = await generateFeatureAnalysis(requestData)
+    } else {
+      try {
+        const generated = await generateFeatureAnalysisWithModel(requestData)
+        analysis = generated.analysis
+        modelUsed = generated.model
+        citations = generated.citations
+      } catch (aiError) {
+        console.error('Feature analysis model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI feature analysis failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the analysis generation
     await supabaseClient
@@ -161,13 +186,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'feature-analysis',
-        model_id: 'feature-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(analysis).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ analysis }),
+      JSON.stringify({ analysis, citations }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -738,4 +763,261 @@ function extractUniqueSellingPoints(featureAnalysis: any, competitiveAnalysis: a
   })
 
   return usps.slice(0, 5) // Top 5 USPs
+}
+
+const STR_ARR = { type: "array", items: { type: "string" } };
+
+const FEATURE_ANALYSIS_SCHEMA = {
+  type: "object",
+  properties: {
+    productName: { type: "string" },
+    productOverview: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        category: { type: "string" },
+        coreValueProposition: { type: "string" },
+        targetMarket: { type: "string" },
+        uniqueSellingPoints: STR_ARR,
+      },
+      required: ["name", "category", "coreValueProposition", "targetMarket", "uniqueSellingPoints"],
+    },
+    coreFeatures: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          feature: { type: "string" },
+          category: { type: "string" },
+          importance: { type: "string", enum: ["critical", "important", "nice_to_have"] },
+          differentiation: { type: "string" },
+          useCases: STR_ARR,
+          competitiveAdvantage: { type: "string" },
+          marketPosition: { type: "string" },
+          adoptionRate: { type: "number", description: "0-1; 0 when no source data supports an estimate" },
+        },
+        required: ["feature", "category", "importance", "differentiation", "useCases", "competitiveAdvantage", "marketPosition", "adoptionRate"],
+      },
+    },
+    featureGaps: STR_ARR,
+    innovationOpportunities: STR_ARR,
+    competitiveAnalysis: {
+      type: "object",
+      properties: {
+        marketPosition: { type: "string" },
+        competitiveAdvantages: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { advantage: { type: "string" }, impact: { type: "string" }, evidence: { type: "string" } },
+            required: ["advantage", "impact", "evidence"],
+          },
+        },
+        competitiveDisadvantages: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              disadvantage: { type: "string" },
+              mitigation: { type: "string" },
+              priority: { type: "string", enum: ["high", "medium", "low"] },
+            },
+            required: ["disadvantage", "mitigation", "priority"],
+          },
+        },
+        competitorComparison: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              competitor: { type: "string" },
+              similarity: { type: "number", description: "0-100" },
+              keyDifferences: STR_ARR,
+              positioning: { type: "string" },
+              strengths: STR_ARR,
+              weaknesses: STR_ARR,
+              marketShare: { type: "number", description: "0-1; 0 when unknown" },
+            },
+            required: ["competitor", "similarity", "keyDifferences", "positioning", "strengths", "weaknesses", "marketShare"],
+          },
+        },
+        indirectCompetitors: STR_ARR,
+        marketGaps: STR_ARR,
+      },
+      required: ["marketPosition", "competitiveAdvantages", "competitiveDisadvantages", "competitorComparison", "indirectCompetitors", "marketGaps"],
+    },
+    marketInsights: {
+      type: "object",
+      properties: {
+        totalAddressableMarket: { type: "string", description: "Sourced figure or 'Unknown'" },
+        serviceableAvailableMarket: { type: "string", description: "Sourced figure or 'Unknown'" },
+        serviceableObtainableMarket: { type: "string", description: "Sourced figure or 'Unknown'" },
+        growthRate: { type: "number", description: "Annual growth as a fraction (0.12 = 12%); 0 when unknown" },
+        keyTrends: STR_ARR,
+      },
+      required: ["totalAddressableMarket", "serviceableAvailableMarket", "serviceableObtainableMarket", "growthRate", "keyTrends"],
+    },
+    salesImplications: {
+      type: "object",
+      properties: {
+        idealCustomerProfile: {
+          type: "object",
+          properties: { industries: STR_ARR, companySizes: STR_ARR, roles: STR_ARR, painPoints: STR_ARR },
+          required: ["industries", "companySizes", "roles", "painPoints"],
+        },
+        keyMessages: STR_ARR,
+        objectionHandling: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { objection: { type: "string" }, response: { type: "string" } },
+            required: ["objection", "response"],
+          },
+        },
+        valueDrivers: STR_ARR,
+        pricingPositioning: { type: "string" },
+        pricingJustification: { type: "string" },
+        negotiationPoints: STR_ARR,
+      },
+      required: ["idealCustomerProfile", "keyMessages", "objectionHandling", "valueDrivers", "pricingPositioning", "pricingJustification", "negotiationPoints"],
+    },
+    summary: { type: "string" },
+    recommendationItems: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          type: { type: "string", enum: ["feature", "pricing", "positioning", "go_to_market"] },
+          priority: { type: "string", enum: ["high", "medium", "low"] },
+          recommendation: { type: "string" },
+          rationale: { type: "string" },
+          expectedImpact: { type: "string" },
+        },
+        required: ["type", "priority", "recommendation", "rationale", "expectedImpact"],
+      },
+    },
+    immediateActions: STR_ARR,
+    strategicImprovements: STR_ARR,
+    competitiveResponses: STR_ARR,
+    marketOpportunities: STR_ARR,
+  },
+  required: [
+    "productName", "productOverview", "coreFeatures", "featureGaps", "innovationOpportunities", "competitiveAnalysis",
+    "marketInsights", "salesImplications", "summary", "recommendationItems", "immediateActions", "strategicImprovements",
+    "competitiveResponses", "marketOpportunities",
+  ],
+};
+
+async function generateFeatureAnalysisWithModel(
+  request: FeatureAnalysisRequest,
+): Promise<{ analysis: any; model: string; citations: Array<{ url: string; title: string }> }> {
+  const { productData, productUrl, analysisType, comparisonTargets, salesContext } = request
+  // Web research only when the caller supplied a URL/product to look up, or competitors to research.
+  const useWeb = !!productUrl || !!(productData?.competitors && productData.competitors.length > 0)
+
+  const { data, citations, model } = await createStructured<any>({
+    tier: "thinking",
+    webSearch: useWeb,
+    instructions:
+      "You are a product marketing and competitive intelligence analyst helping a sales professional. " +
+      "Ground product facts in the supplied productData/comparisonTargets" +
+      (useWeb ? " and in what you find via web search for the given product/URL and competitors" : "") +
+      ". Never invent statistics, prices, market sizes, market shares or company facts: when a figure is not supported by the supplied data" +
+      (useWeb ? " or a cited source" : "") +
+      ", use 'Unknown' for text figures and 0 for numeric fields, and state uncertainty in the prose. " +
+      "Keep feature, advantage and recommendation lists specific to this product and sales context. " +
+      "Today's date is " + new Date().toISOString().slice(0, 10) + ".",
+    input: JSON.stringify({
+      analysisType: analysisType || "comprehensive",
+      productUrl: productUrl ?? null,
+      productData: productData ?? null,
+      comparisonTargets: comparisonTargets ?? [],
+      salesContext: salesContext ?? null,
+    }),
+    schema: FEATURE_ANALYSIS_SCHEMA,
+    schemaName: "feature_analysis",
+    maxOutputTokens: 5000,
+  })
+
+  const overview = data.productOverview
+  const comp = data.competitiveAnalysis
+  const sales = data.salesImplications
+  const objectionHandling: Record<string, string> = {}
+  for (const o of sales.objectionHandling ?? []) objectionHandling[o.objection] = o.response
+
+  const featureClusters: Record<string, string[]> = {}
+  for (const f of data.coreFeatures ?? []) {
+    (featureClusters[f.category] ||= []).push(f.feature)
+  }
+
+  const analysis = {
+    // Backend-native shape (FeatureAnalysis)
+    analysisId: `analysis_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+    productOverview: overview,
+    featureAnalysis: {
+      coreFeatures: (data.coreFeatures ?? []).map((f: any) => ({
+        feature: f.feature,
+        category: f.category,
+        importance: f.importance,
+        differentiation: f.differentiation,
+        useCases: f.useCases,
+        competitiveAdvantage: f.competitiveAdvantage,
+      })),
+      featureClusters,
+      featureGaps: data.featureGaps,
+      innovationOpportunities: data.innovationOpportunities,
+    },
+    competitiveAnalysis: {
+      marketPosition: comp.marketPosition,
+      competitiveAdvantages: comp.competitiveAdvantages,
+      competitiveDisadvantages: comp.competitiveDisadvantages,
+      competitorComparison: (comp.competitorComparison ?? []).map((c: any) => ({
+        competitor: c.competitor,
+        similarity: c.similarity,
+        keyDifferences: c.keyDifferences,
+        positioning: c.positioning,
+      })),
+    },
+    salesImplications: {
+      idealCustomerProfile: sales.idealCustomerProfile,
+      messagingStrategy: { keyMessages: sales.keyMessages, objectionHandling, valueDrivers: sales.valueDrivers },
+      pricingStrategy: {
+        positioning: sales.pricingPositioning,
+        justification: sales.pricingJustification,
+        negotiationPoints: sales.negotiationPoints,
+      },
+    },
+    recommendations: {
+      immediateActions: data.immediateActions,
+      strategicImprovements: data.strategicImprovements,
+      competitiveResponses: data.competitiveResponses,
+      marketOpportunities: data.marketOpportunities,
+    },
+    // Added for the FeatureAnalysisStudio UI shape: { productName, analysis: {...} }
+    productName: data.productName || overview?.name,
+    analysis: {
+      summary: data.summary,
+      keyFeatures: (data.coreFeatures ?? []).map((f: any) => ({
+        name: f.feature,
+        description: f.differentiation,
+        competitiveAdvantage: f.competitiveAdvantage,
+        marketPosition: f.marketPosition,
+        adoptionRate: f.adoptionRate,
+      })),
+      competitiveLandscape: {
+        directCompetitors: (comp.competitorComparison ?? []).map((c: any) => ({
+          name: c.competitor,
+          strengths: c.strengths,
+          weaknesses: c.weaknesses,
+          marketShare: c.marketShare,
+        })),
+        indirectCompetitors: comp.indirectCompetitors,
+        marketGaps: comp.marketGaps,
+      },
+      marketInsights: data.marketInsights,
+      recommendations: data.recommendationItems,
+    },
+  }
+
+  return { analysis, model, citations }
 }

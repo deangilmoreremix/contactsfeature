@@ -1,9 +1,17 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from '../_shared/responses.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 }
 
 serve(async (req) => {
@@ -12,34 +20,175 @@ serve(async (req) => {
   }
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
+    const { contacts, threshold, detectionType, demo } = await req.json()
 
-    const { contacts, threshold, detectionType } = await req.json()
+    if (!Array.isArray(contacts)) {
+      return jsonResponse({ error: 'contacts (array) is required' }, 400)
+    }
 
-    const duplicates = await detectDuplicates(contacts, threshold || 0.8, detectionType)
+    // DEMO path: heuristic string-similarity only, no API call.
+    if (demo === true) {
+      const duplicates = await detectDuplicates(contacts, threshold || 0.8, detectionType)
+      return jsonResponse({ ...duplicates, model: 'demo', demo: true }, 200)
+    }
 
-    return new Response(JSON.stringify(duplicates), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return jsonResponse(await detectDuplicatesWithAI(contacts, threshold || 0.8, detectionType), 200)
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    console.error('duplicate-detection failed:', error)
+    const msg = error instanceof Error ? error.message : 'Duplicate detection failed'
+    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
+    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
   }
 })
 
+const AI_CHUNK = 12
+const MAX_AI_GROUPS = 60
+
+const brief = (c: any) => ({
+  id: c.id, name: c.name, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone,
+  company: c.company, title: c.title ?? c.jobTitle, createdAt: c.createdAt ?? c.created_at, updatedAt: c.updatedAt ?? c.updated_at,
+})
+
+/**
+ * Hybrid approach: cheap string similarity proposes candidate groups (at a permissive threshold),
+ * then the model adjudicates each candidate using all fields (nicknames, formatting, same-company
+ * context) and advises which record to keep. Candidates the model rejects are dropped.
+ */
+async function detectDuplicatesWithAI(contacts: any[], threshold: number, detectionType: string) {
+  const candidateThreshold = Math.min(threshold, 0.6)
+  const candidates = await detectDuplicates(contacts, candidateThreshold, detectionType)
+  const groups = candidates.groups.slice(0, MAX_AI_GROUPS)
+  const skipped = candidates.groups.length - groups.length
+
+  const rejected: any[] = []
+  const confirmed: any[] = []
+  const recommendations: string[] = []
+  let modelUsed = ''
+
+  const instructions = `You are a CRM data-quality analyst deciding whether candidate contact records are the same real person.
+For each candidate group you get a master record and a list of possible duplicates (with a string-similarity score from a pre-filter).
+- Judge using ALL supplied fields. Same name at the same company with matching/related email or phone is a strong signal; same name alone is weak; different people can share a surname, company or phone (e.g. a switchboard) - do not merge them on that alone.
+- Never assume facts not in the records. If evidence is thin, say isDuplicate=false or give low confidence.
+- keepRecord: 0 to keep the master, or 1-based position of the duplicate that has the most complete/recent data.
+- mergeNotes: one short sentence on which fields to preserve when merging.
+- recommendations: up to 5 data-hygiene suggestions grounded in the patterns you saw (empty if none).`
+
+  for (let start = 0; start < groups.length; start += AI_CHUNK) {
+    const chunk = groups.slice(start, start + AI_CHUNK)
+    const input = JSON.stringify(chunk.map((g, gi) => ({
+      groupIndex: gi,
+      master: brief(g.master),
+      duplicates: g.duplicates.map((d: any, di: number) => ({ dupIndex: di, similarityScore: d.similarity, ...brief(d.contact) })),
+    })))
+
+    const { data, model } = await createStructured<{
+      results: Array<{
+        groupIndex: number
+        keepRecord: number
+        mergeNotes: string
+        duplicates: Array<{ dupIndex: number; isDuplicate: boolean; confidence: number; reasoning: string }>
+      }>
+      recommendations: string[]
+    }>({
+      tier: 'default',
+      instructions,
+      input,
+      schemaName: 'duplicate_review',
+      maxOutputTokens: 600 + chunk.length * 300,
+      schema: {
+        type: 'object',
+        properties: {
+          results: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                groupIndex: { type: 'integer' },
+                keepRecord: { type: 'integer' },
+                mergeNotes: { type: 'string' },
+                duplicates: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      dupIndex: { type: 'integer' },
+                      isDuplicate: { type: 'boolean' },
+                      confidence: { type: 'number' },
+                      reasoning: { type: 'string' },
+                    },
+                    required: ['dupIndex', 'isDuplicate', 'confidence', 'reasoning'],
+                  },
+                },
+              },
+              required: ['groupIndex', 'keepRecord', 'mergeNotes', 'duplicates'],
+            },
+          },
+          recommendations: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['results', 'recommendations'],
+      },
+    })
+    modelUsed = model
+    recommendations.push(...data.recommendations)
+
+    const byGroup = new Map(data.results.map((r) => [r.groupIndex, r]))
+    chunk.forEach((group, gi) => {
+      const verdict = byGroup.get(gi)
+      if (!verdict) {
+        rejected.push({ master: group.master, reason: 'Model returned no verdict for this candidate group' })
+        return
+      }
+      const byDup = new Map(verdict.duplicates.map((d) => [d.dupIndex, d]))
+      const kept = group.duplicates
+        .map((d: any, di: number) => {
+          const v = byDup.get(di)
+          return v && v.isDuplicate
+            ? { ...d, aiConfidence: Math.max(0, Math.min(1, v.confidence)), aiReasoning: v.reasoning }
+            : null
+        })
+        .filter(Boolean)
+
+      if (kept.length === 0) {
+        rejected.push({ master: group.master, reason: 'Model judged these records to be different people' })
+        return
+      }
+      const keepIdx = verdict.keepRecord
+      confirmed.push({
+        ...group,
+        duplicates: kept,
+        aiConfirmed: true,
+        recommendedKeep: keepIdx > 0 && group.duplicates[keepIdx - 1] ? group.duplicates[keepIdx - 1].contact : group.master,
+        mergeNotes: verdict.mergeNotes,
+      })
+    })
+  }
+
+  const result: any = {
+    groups: confirmed,
+    summary: {
+      totalContacts: contacts.length,
+      duplicateGroups: confirmed.length,
+      totalDuplicates: confirmed.reduce((sum, g) => sum + g.duplicates.length, 0),
+      uniqueContacts: 0,
+    },
+    analysis: await analyzeDuplicates(confirmed),
+    recommendations: [] as string[],
+    model: modelUsed,
+    candidatesReviewed: groups.length,
+    rejectedCandidates: rejected,
+  }
+  result.summary.uniqueContacts = contacts.length - result.summary.totalDuplicates
+  result.recommendations = Array.from(new Set(recommendations))
+  if (confirmed.length > 0) result.recommendations.push(`Merge ${confirmed.length} confirmed duplicate groups to improve data quality`)
+  else result.recommendations.push('No duplicates confirmed among the candidates reviewed')
+  if (skipped > 0) result.note = `${skipped} additional candidate groups were not reviewed (limit ${MAX_AI_GROUPS} per request); re-run on a smaller batch`
+
+  return result
+}
+
 async function detectDuplicates(contacts: any[], threshold: number, detectionType: string) {
-  const duplicates = {
-    groups: [],
+  const duplicates: any = {
+    groups: [] as any[],
     summary: {
       totalContacts: contacts.length,
       duplicateGroups: 0,
@@ -413,8 +562,8 @@ function calculateComprehensiveSimilarity(contact1: any, contact2: any): number 
   }
 
   // Name similarity
-  const name1 = contact1.name || `${contact1.firstName} ${contact1.lastName}`
-  const name2 = contact2.name || `${contact2.firstName} ${contact2.lastName}`
+  const name1 = contact1.name || [contact1.firstName, contact1.lastName].filter(Boolean).join(' ')
+  const name2 = contact2.name || [contact2.firstName, contact2.lastName].filter(Boolean).join(' ')
   if (name1 && name2) {
     similarity += calculateNameSimilarity(name1, name2)
     criteriaCount++
@@ -439,9 +588,9 @@ function getMatchReason(contact1: any, contact2: any, similarity: number): strin
   if (contact1.email === contact2.email) return 'exact_email_match'
   if (contact1.phone === contact2.phone) return 'exact_phone_match'
 
-  const name1 = contact1.name || `${contact1.firstName} ${contact1.lastName}`
-  const name2 = contact2.name || `${contact2.firstName} ${contact2.lastName}`
-  if (name1 === name2) return 'exact_name_match'
+  const name1 = contact1.name || [contact1.firstName, contact1.lastName].filter(Boolean).join(' ')
+  const name2 = contact2.name || [contact2.firstName, contact2.lastName].filter(Boolean).join(' ')
+  if (name1 && name1 === name2) return 'exact_name_match'
 
   if (similarity > 0.8) return 'high_similarity'
   if (similarity > 0.6) return 'medium_similarity'

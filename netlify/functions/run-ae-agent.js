@@ -1,65 +1,117 @@
 const { supabase } = require('./_supabaseClient');
+const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { runToolLoop } = require('./_responses');
 
-exports.handler = async (event, context) => {
-  // Enable CORS
-  const headers = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Content-Type': 'application/json'
+const AE_TOOLS = [
+  {
+    type: 'function',
+    name: 'send_email',
+    description: 'Queue a follow-up email to the contact (saved as a draft unless auto-send is enabled)',
+    parameters: {
+      type: 'object',
+      properties: { to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' } },
+      required: ['to', 'subject', 'body'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'schedule_meeting',
+    description: 'Create a task to schedule a meeting or call with the contact',
+    parameters: {
+      type: 'object',
+      properties: {
+        contact_id: { type: 'string' },
+        meeting_type: { type: 'string', enum: ['call', 'meeting', 'demo'] },
+        proposed_times: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['contact_id', 'meeting_type'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'update_deal_status',
+    description: 'Update the deal status and next steps',
+    parameters: {
+      type: 'object',
+      properties: { deal_id: { type: 'string' }, new_status: { type: 'string' }, next_steps: { type: 'string' } },
+      required: ['deal_id', 'new_status'],
+    },
+  },
+];
+
+function buildHandlers({ contact, deal, user, autoSend }) {
+  return {
+    async send_email({ to, subject, body }) {
+      if (!contact.email || String(to).toLowerCase() !== String(contact.email).toLowerCase()) {
+        return { error: 'Emails may only be sent to the contact on file' };
+      }
+      const { error } = await supabase.from('emails').insert({
+        contact_id: contact.id,
+        from_email: process.env.SDR_FROM_EMAIL || 'sdr@smartcrm.ai',
+        to_email: contact.email,
+        subject,
+        body_text: body,
+        body_html: body,
+        status: autoSend ? 'queued' : 'draft',
+        is_inbound: false,
+        agent_type: 'ae_agent',
+        user_id: user.id,
+      });
+      if (error) return { error: `Failed to save email: ${error.message}` };
+      return { success: true, status: autoSend ? 'queued' : 'draft' };
+    },
+    async schedule_meeting({ meeting_type, proposed_times }) {
+      const { error } = await supabase.from('tasks').insert({
+        contact_id: contact.id,
+        title: `Schedule ${meeting_type} with ${contact.name || 'contact'}`,
+        description: `Proposed times: ${(proposed_times || []).join(', ') || 'none provided'}`,
+        priority: 'high',
+        status: 'open',
+        created_by: 'ae-agent',
+      });
+      if (error) return { error: `Failed to create task: ${error.message}` };
+      return { success: true };
+    },
+    async update_deal_status({ deal_id, new_status, next_steps }) {
+      if (!deal || deal.id !== deal_id) return { error: 'Deal not found for this contact' };
+      const { error } = await supabase
+        .from('deals')
+        .update({ stage: new_status, notes: next_steps || deal.notes, updated_at: new Date().toISOString() })
+        .eq('id', deal.id)
+        .eq('user_id', user.id);
+      if (error) return { error: `Failed to update deal: ${error.message}` };
+      return { success: true };
+    },
   };
+}
 
-  // Handle preflight requests
-  if (event.httpMethod === 'OPTIONS') {
-    return {
-      statusCode: 200,
-      headers,
-      body: ''
-    };
+exports.handler = withAuth(async (event, user) => {
+  let body;
+  try {
+    body = JSON.parse(event.body || '{}');
+  } catch {
+    return errorResponse(400, 'Invalid JSON body');
   }
-
-  if (event.httpMethod !== 'POST') {
-    return {
-      statusCode: 405,
-      headers,
-      body: JSON.stringify({ error: 'Method not allowed' })
-    };
-  }
+  const { contactId, autoSend } = body;
+  if (!contactId) return errorResponse(400, 'contactId is required');
 
   try {
-    const { contactId } = JSON.parse(event.body || '{}');
-
-    if (!contactId) {
-      return {
-        statusCode: 400,
-        headers,
-        body: JSON.stringify({ error: 'contactId is required' })
-      };
-    }
-
-    // Get contact and deal data
     const { data: contact, error: contactError } = await supabase
       .from('contacts')
       .select('*')
       .eq('id', contactId)
+      .eq('user_id', user.id)
       .maybeSingle();
 
-    if (contactError || !contact) {
-      return {
-        statusCode: 404,
-        headers,
-        body: JSON.stringify({ error: 'Contact not found' })
-      };
-    }
+    if (contactError || !contact) return errorResponse(404, 'Contact not found');
 
-    // Get associated deal if exists
     const { data: deal } = await supabase
       .from('deals')
       .select('*')
       .eq('contact_id', contactId)
+      .eq('user_id', user.id)
       .maybeSingle();
 
-    // Load agent memory
     const { data: memory } = await supabase
       .from('agent_memory')
       .select('*')
@@ -67,106 +119,26 @@ exports.handler = async (event, context) => {
       .order('created_at', { ascending: false })
       .limit(10);
 
-    // Build AE agent prompt
-    const prompt = buildAEAgentPrompt(contact, deal, memory || []);
-
-    // AE Agent tools
-    const aeTools = [
-      {
-        type: "function",
-        function: {
-          name: "send_email",
-          description: "Send a follow-up email to the contact",
-          parameters: {
-            type: "object",
-            properties: {
-              to: { type: "string" },
-              subject: { type: "string" },
-              body: { type: "string" }
-            },
-            required: ["to", "subject", "body"]
-          }
-        }
-      },
-      {
-        type: "function",
-        function: {
-          name: "schedule_meeting",
-          description: "Schedule a meeting or call with the contact",
-          parameters: {
-            type: "object",
-            properties: {
-              contact_id: { type: "string" },
-              meeting_type: { type: "string", enum: ["call", "meeting", "demo"] },
-              proposed_times: { type: "array", items: { type: "string" } }
-            },
-            required: ["contact_id", "meeting_type"]
-          }
-        }
-      },
-      {
-        type: "function",
-        function: {
-          name: "update_deal_status",
-          description: "Update the deal status and next steps",
-          parameters: {
-            type: "object",
-            properties: {
-              deal_id: { type: "string" },
-              new_status: { type: "string" },
-              next_steps: { type: "string" }
-            },
-            required: ["deal_id", "new_status"]
-          }
-        }
-      }
-    ];
-
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: 'OpenAI API key not configured' })
-      };
-    }
-
-    const model = process.env.SMARTCRM_MODEL || 'gpt-5.2';
-    const aiResponse = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          {
-            role: 'system',
-            content: 'You are an Account Executive (AE) agent. Focus on closing deals, building relationships, and moving opportunities forward. Provide a clear action plan with next steps.'
-          },
-          { role: 'user', content: prompt }
-        ],
-        temperature: 0.5,
-        max_tokens: 2000
-      })
+    const result = await runToolLoop({
+      tier: 'ae',
+      instructions: 'You are an Account Executive (AE) agent. Focus on closing deals, building relationships, and moving opportunities forward. Use the tools to act, then give a clear action plan with next steps.',
+      input: buildAEAgentPrompt(contact, deal, memory || []),
+      tools: AE_TOOLS,
+      handlers: buildHandlers({ contact, deal, user, autoSend: autoSend === true }),
+      maxTurns: 5,
+      maxOutputTokens: 6000,
     });
 
-    if (!aiResponse.ok) {
-      throw new Error(`OpenAI API error: ${aiResponse.status}`);
-    }
-
-    const aiData = await aiResponse.json();
-    const response = aiData.choices[0]?.message?.content || 'No response generated';
+    const response = result.text || 'No response generated';
 
     try {
       await supabase.from('agent_runs').insert({
         agent_id: 'ae-agent',
         contact_id: contactId,
-        user_id: contact.user_id || null,
+        user_id: user.id,
         status: 'completed',
-        output_data: { summary: response.substring(0, 500) },
-        completed_at: new Date().toISOString()
+        output_data: { summary: response.substring(0, 500), toolCalls: result.toolCalls.map((t) => ({ name: t.name, error: t.error || null })) },
+        completed_at: new Date().toISOString(),
       });
     } catch (_logErr) {
       console.warn('Failed to log AE agent run:', _logErr);
@@ -174,51 +146,39 @@ exports.handler = async (event, context) => {
 
     await supabase
       .from('contacts')
-      .update({
-        pipeline_stage: 'relationship_building',
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', contactId);
+      .update({ pipeline_stage: 'relationship_building', updated_at: new Date().toISOString() })
+      .eq('id', contactId)
+      .eq('user_id', user.id);
 
     return {
       statusCode: 200,
-      headers,
+      headers: CORS_HEADERS,
       body: JSON.stringify({
         success: true,
         contactId,
-        response: response.substring(0, 500), // Truncate for response
-        executedAt: new Date().toISOString()
-      })
+        response: response.substring(0, 500),
+        actions: result.toolCalls.map((t) => ({ tool: t.name, ok: !t.error, error: t.error || undefined })),
+        executedAt: new Date().toISOString(),
+      }),
     };
-
   } catch (error) {
     console.error('AE Agent execution failed:', error);
-
     try {
-      const parsedBody = JSON.parse(event.body || '{}');
-      if (parsedBody.contactId) {
-        await supabase.from('agent_runs').insert({
-          agent_id: 'ae-agent',
-          contact_id: parsedBody.contactId,
-          status: 'failed',
-          error_message: error.message,
-          completed_at: new Date().toISOString()
-        });
-      }
+      await supabase.from('agent_runs').insert({
+        agent_id: 'ae-agent',
+        contact_id: contactId,
+        user_id: user.id,
+        status: 'failed',
+        error_message: error.message,
+        completed_at: new Date().toISOString(),
+      });
     } catch (_logErr) {
       console.warn('Failed to log AE agent error:', _logErr);
     }
-
-    return {
-      statusCode: 500,
-      headers,
-      body: JSON.stringify({
-        error: 'AE agent execution failed',
-        details: error.message
-      })
-    };
+    const status = error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
+    return errorResponse(status === 401 ? 502 : status, `AE agent execution failed: ${error.message}`);
   }
-};
+});
 
 function buildAEAgentPrompt(contact, deal, memory) {
   let prompt = `You are an Account Executive (AE) agent following up with a qualified lead.

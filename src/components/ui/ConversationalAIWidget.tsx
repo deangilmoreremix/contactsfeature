@@ -74,19 +74,17 @@ export const ConversationalAIWidget: React.FC<ConversationalAIWidgetProps> = ({
         conversationalAIService.startConversation(context.userId, conversationId);
       }
 
-      // Send message to AI service
-      await conversationalAIService.sendUserMessage(
+      // Send message to the AI service and show its actual reply
+      const reply = await conversationalAIService.sendUserMessage(
         conversationId,
         userMessage.content
       );
 
-      // For now, create a simple response since real-time WebSocket handling is complex
       const assistantMessage: Message = {
         id: `msg_${Date.now() + 1}`,
         type: 'assistant',
-        content: `I received your message: "${userMessage.content}". I'm processing this with AI to provide the best response and execute any relevant functions.`,
-        timestamp: new Date(),
-        suggestions: ['Analyze contacts', 'Create new contact', 'Generate email']
+        content: reply || 'The assistant returned an empty response.',
+        timestamp: new Date()
       };
 
       setMessages(prev => [...prev, assistantMessage]);
@@ -96,7 +94,7 @@ export const ConversationalAIWidget: React.FC<ConversationalAIWidgetProps> = ({
       const errorMessage: Message = {
         id: `msg_${Date.now() + 2}`,
         type: 'assistant',
-        content: 'I apologize, but I encountered an error processing your request. Please try again.',
+        content: `Sorry, the assistant could not respond: ${error instanceof Error && error.message ? error.message : 'unknown error'}`,
         timestamp: new Date()
       };
       setMessages(prev => [...prev, errorMessage]);
@@ -554,13 +552,15 @@ export const ConversationalAIWidget: React.FC<ConversationalAIWidgetProps> = ({
           {/* Voice Recording Button */}
           <button
             onClick={isRecording ? stopVoiceRecording : startVoiceRecording}
-            disabled={isProcessing}
+            // Speech-to-text is not implemented; recording would only produce a fake transcript.
+            disabled
+            aria-disabled="true"
             className={`p-2 rounded-lg transition-colors ${
               isRecording
                 ? 'bg-red-500 text-white animate-pulse'
                 : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
             }`}
-            title={isRecording ? 'Stop recording' : 'Start voice recording'}
+            title="Voice input is not supported yet. Please type your message."
           >
             {isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
           </button>

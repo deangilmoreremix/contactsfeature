@@ -74,8 +74,8 @@ Return JSON in this exact format:
   `;
 
   const res = await callOpenAI(prompt, {
-    model: "gpt-4.1",
-    temperature: 0.3
+    tier: "thinking",
+    jsonSchema: { name: "deal_risk", schema: { type: "object", properties: { risk_score: { type: "number" }, reason: { type: "string" }, next_action: { type: "string" } }, required: ["risk_score", "reason", "next_action"] } }
   });
 
   let parsed: any;

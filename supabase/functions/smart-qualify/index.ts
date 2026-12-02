@@ -1,8 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from '../_shared/responses.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
@@ -12,33 +13,135 @@ serve(async (req) => {
   }
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
+    const body = await req.json()
+    // Accept batch { leads, qualificationRules } and single { contactId, contact, businessContext } shapes.
+    const single = !Array.isArray(body.leads) && body.contact && typeof body.contact === 'object'
+    const leads: any[] = Array.isArray(body.leads) ? body.leads : single ? [body.contact] : []
+    const rules = body.qualificationRules ?? {}
+    const businessContext: string | undefined = body.businessContext
 
-    const { leads, qualificationRules } = await req.json()
+    if (leads.length === 0) {
+      return jsonResponse({ error: 'leads (array) or contact is required' }, 400)
+    }
 
-    const qualifiedLeads = await qualifyLeads(leads, qualificationRules)
+    // DEMO path: rule-based heuristic, no API call.
+    const result: any = body.demo === true
+      ? { ...(await qualifyLeads(leads, rules)), model: 'demo', demo: true }
+      : await qualifyLeadsWithAI(leads, rules, businessContext)
 
-    return new Response(JSON.stringify(qualifiedLeads), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    if (single) {
+      const first = Object.values(result.leads).flat()[0] as any
+      return jsonResponse({
+        ...result,
+        contactId: body.contactId ?? body.contact?.id ?? null,
+        ...(first?.qualification ? { qualification: first.qualification, ...first.qualification } : {}),
+      }, 200)
+    }
+    return jsonResponse(result, 200)
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    console.error('smart-qualify failed:', error)
+    const msg = error instanceof Error ? error.message : 'Qualification failed'
+    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
+    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
   }
 })
 
+function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+const CHUNK_SIZE = 25
+
+async function qualifyLeadsWithAI(leads: any[], rules: any, businessContext?: string) {
+  const buckets: Record<string, any[]> = { qualified: [], unqualified: [], needsMoreInfo: [] }
+  const failed: any[] = []
+  let modelUsed = ''
+
+  const instructions = `You are a B2B lead-qualification analyst (BANT-style: budget, authority, need, timeline). Qualify each lead using ONLY the lead data, the qualification rules and the business context supplied.
+- status: "qualified" (enough evidence of fit and intent), "needsMoreInfo" (promising but key facts are missing), or "unqualified" (clear poor fit).
+- Never invent budget, timeline, titles or pain points. Anything not in the data goes in requirements as something to find out.
+- score 0-100; reasons cite the specific supplied facts; requirements list missing information; nextSteps are concrete actions.
+- confidence 0-1 reflects how complete the lead data is. Return one result per input index.`
+
+  for (let start = 0; start < leads.length; start += CHUNK_SIZE) {
+    const chunk = leads.slice(start, start + CHUNK_SIZE)
+    const input = `Qualification rules: ${JSON.stringify(rules ?? {})}\nBusiness context: ${businessContext ?? 'not provided'}\n\nLeads (index = position):\n` +
+      JSON.stringify(chunk.map((c, i) => ({ index: i, ...c })), (_k, v) => typeof v === 'string' ? v.slice(0, 500) : v)
+
+    const { data, model } = await createStructured<{
+      results: Array<{ index: number; status: string; score: number; confidence: number; reasons: string[]; requirements: string[]; nextSteps: string[] }>
+    }>({
+      tier: 'thinking',
+      instructions,
+      input,
+      schemaName: 'smart_qualify',
+      maxOutputTokens: 600 + chunk.length * 250,
+      schema: {
+        type: 'object',
+        properties: {
+          results: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                index: { type: 'integer' },
+                status: { type: 'string', enum: ['qualified', 'unqualified', 'needsMoreInfo'] },
+                score: { type: 'integer' },
+                confidence: { type: 'number' },
+                reasons: { type: 'array', items: { type: 'string' } },
+                requirements: { type: 'array', items: { type: 'string' } },
+                nextSteps: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['index', 'status', 'score', 'confidence', 'reasons', 'requirements', 'nextSteps'],
+            },
+          },
+        },
+        required: ['results'],
+      },
+    })
+    modelUsed = model
+
+    const byIndex = new Map(data.results.map((r) => [r.index, r]))
+    chunk.forEach((lead, i) => {
+      const r = byIndex.get(i)
+      if (!r || !buckets[r.status]) {
+        failed.push({ lead, error: 'Model returned no qualification for this lead' })
+        return
+      }
+      buckets[r.status].push({
+        ...lead,
+        qualification: {
+          score: Math.max(0, Math.min(100, Math.round(r.score))),
+          status: r.status,
+          reasons: r.reasons,
+          requirements: r.requirements,
+          nextSteps: r.nextSteps,
+          confidence: Math.max(0, Math.min(1, r.confidence)),
+        },
+        qualifiedAt: new Date().toISOString(),
+      })
+    })
+  }
+
+  return {
+    leads: buckets,
+    summary: {
+      total: leads.length,
+      qualified: buckets.qualified.length,
+      unqualified: buckets.unqualified.length,
+      needsMoreInfo: buckets.needsMoreInfo.length,
+      failed: failed.length,
+    },
+    failed,
+    model: modelUsed,
+  }
+}
+
 async function qualifyLeads(leads: any[], rules: any = {}) {
-  const qualified = {
+  const qualified: Record<string, any[]> = {
     qualified: [],
     unqualified: [],
     needsMoreInfo: []

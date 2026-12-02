@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * ProductIntel Pro - Roadmap Prioritization Edge Function
@@ -65,6 +66,8 @@ interface RequestBody {
     timeline: string;
   };
   marketInsights?: any;
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
 }
 
 const corsHeaders = {
@@ -90,7 +93,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -104,7 +107,7 @@ serve(async (req) => {
       )
     }
 
-    const { featureRequests, businessObjectives, resourceConstraints, marketInsights }: RequestBody = await req.json()
+    const { featureRequests, businessObjectives, resourceConstraints, marketInsights, demo }: RequestBody = await req.json()
 
     if (!featureRequests || !businessObjectives) {
       return new Response(
@@ -116,77 +119,31 @@ serve(async (req) => {
       )
     }
 
-    // Calculate priority scores for each feature
-    const prioritizedFeatures = featureRequests.map(feature => {
-      const priorityScore = calculatePriorityScore(feature, businessObjectives);
-      return {
-        feature,
-        priorityScore,
-        reasoning: generateReasoning(feature, priorityScore),
-        quarter: assignQuarter(priorityScore, feature.technicalComplexity),
-        estimatedEffort: estimateEffort(feature.technicalComplexity),
-        riskAssessment: assessRisk(feature),
-        expectedROI: estimateROI(feature.businessImpact, feature.customerCount)
-      };
-    }).sort((a, b) => b.priorityScore - a.priorityScore);
+    let result: RoadmapPrioritization;
+    let modelUsed = 'demo-heuristic';
 
-    const result: RoadmapPrioritization = {
-      prioritizedFeatures,
-      strategicThemes: [
-        {
-          theme: "Customer Experience Enhancement",
-          description: "Focus on improving user satisfaction and adoption",
-          features: prioritizedFeatures.filter(f => f.feature.title.toLowerCase().includes('ui') || f.feature.title.toLowerCase().includes('user')).map(f => f.feature.title),
-          impact: "Improved customer retention and satisfaction scores"
-        },
-        {
-          theme: "AI and Automation",
-          description: "Leverage AI to automate manual processes",
-          features: prioritizedFeatures.filter(f => f.feature.title.toLowerCase().includes('ai') || f.feature.title.toLowerCase().includes('automat')).map(f => f.feature.title),
-          impact: "Reduced operational costs and improved efficiency"
-        }
-      ],
-      tradeoffAnalysis: [
-        {
-          decision: "Prioritize high-impact features over nice-to-have additions",
-          rationale: "Limited development resources require focus on features that drive business objectives",
-          alternatives: ["Implement all requested features with extended timeline", "Outsource development of lower-priority features"]
-        }
-      ],
-      resourceAllocation: {
-        quarters: {
-          "Q1 2024": {
-            features: prioritizedFeatures.slice(0, 3).map(f => f.feature.title),
-            totalEffort: "80% of development capacity",
-            teamAllocation: "Full team focus on top 3 features"
-          },
-          "Q2 2024": {
-            features: prioritizedFeatures.slice(3, 6).map(f => f.feature.title),
-            totalEffort: "70% of development capacity",
-            teamAllocation: "Core team + additional resources"
-          }
-        }
-      },
-      riskMitigation: [
-        {
-          risk: "Technical complexity exceeds estimates",
-          mitigation: "Conduct thorough technical discovery before committing to timeline",
-          contingency: "Reduce scope or extend timeline as needed"
-        },
-        {
-          risk: "Market conditions change during development",
-          mitigation: "Regular market validation and customer feedback loops",
-          contingency: "Pivot priorities based on updated market intelligence"
-        }
-      ]
-    };
+    if (demo === true) {
+      result = buildDemoRoadmap(featureRequests, businessObjectives);
+    } else {
+      try {
+        const generated = await generateRoadmapWithModel(featureRequests, businessObjectives, resourceConstraints, marketInsights);
+        result = generated.result;
+        modelUsed = generated.model;
+      } catch (aiError) {
+        console.error('Roadmap model error:', aiError);
+        return new Response(
+          JSON.stringify({ error: 'AI roadmap generation failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     await supabaseClient
       .from('ai_usage_logs')
       .insert({
         user_id: user.user.id,
         feature_used: 'roadmap-prioritization',
-        model_id: 'roadmap-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(result).length,
         success: true
       })
@@ -258,4 +215,195 @@ function assessRisk(feature: any): string {
 
 function estimateROI(businessImpact: number, customerCount: number): number {
   return Math.round((businessImpact * customerCount * 0.1) * 100) / 100;
+}
+
+function buildDemoRoadmap(featureRequests: RequestBody['featureRequests'], businessObjectives: string[]): RoadmapPrioritization {
+    // Calculate priority scores for each feature
+    const prioritizedFeatures = featureRequests.map(feature => {
+      const priorityScore = calculatePriorityScore(feature, businessObjectives);
+      return {
+        feature,
+        priorityScore,
+        reasoning: generateReasoning(feature, priorityScore),
+        quarter: assignQuarter(priorityScore, feature.technicalComplexity),
+        estimatedEffort: estimateEffort(feature.technicalComplexity),
+        riskAssessment: assessRisk(feature),
+        expectedROI: estimateROI(feature.businessImpact, feature.customerCount)
+      };
+    }).sort((a, b) => b.priorityScore - a.priorityScore);
+
+    return {
+      prioritizedFeatures,
+      strategicThemes: [
+        {
+          theme: "Customer Experience Enhancement",
+          description: "Focus on improving user satisfaction and adoption",
+          features: prioritizedFeatures.filter(f => f.feature.title.toLowerCase().includes('ui') || f.feature.title.toLowerCase().includes('user')).map(f => f.feature.title),
+          impact: "Improved customer retention and satisfaction scores"
+        },
+        {
+          theme: "AI and Automation",
+          description: "Leverage AI to automate manual processes",
+          features: prioritizedFeatures.filter(f => f.feature.title.toLowerCase().includes('ai') || f.feature.title.toLowerCase().includes('automat')).map(f => f.feature.title),
+          impact: "Reduced operational costs and improved efficiency"
+        }
+      ],
+      tradeoffAnalysis: [
+        {
+          decision: "Prioritize high-impact features over nice-to-have additions",
+          rationale: "Limited development resources require focus on features that drive business objectives",
+          alternatives: ["Implement all requested features with extended timeline", "Outsource development of lower-priority features"]
+        }
+      ],
+      resourceAllocation: {
+        quarters: {
+          "Q1 2024": {
+            features: prioritizedFeatures.slice(0, 3).map(f => f.feature.title),
+            totalEffort: "80% of development capacity",
+            teamAllocation: "Full team focus on top 3 features"
+          },
+          "Q2 2024": {
+            features: prioritizedFeatures.slice(3, 6).map(f => f.feature.title),
+            totalEffort: "70% of development capacity",
+            teamAllocation: "Core team + additional resources"
+          }
+        }
+      },
+      riskMitigation: [
+        {
+          risk: "Technical complexity exceeds estimates",
+          mitigation: "Conduct thorough technical discovery before committing to timeline",
+          contingency: "Reduce scope or extend timeline as needed"
+        },
+        {
+          risk: "Market conditions change during development",
+          mitigation: "Regular market validation and customer feedback loops",
+          contingency: "Pivot priorities based on updated market intelligence"
+        }
+      ]
+    };
+}
+
+const ROADMAP_SCHEMA = {
+  type: "object",
+  properties: {
+    prioritizedFeatures: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          featureId: { type: "string", description: "id of the feature request, copied exactly" },
+          priorityScore: { type: "number", description: "0-10" },
+          reasoning: { type: "string" },
+          quarter: { type: "string", description: "e.g. 'Q1 2027' or 'Later'" },
+          estimatedEffort: { type: "string" },
+          riskAssessment: { type: "string" },
+          expectedROI: { type: "number", description: "relative ROI index derived from supplied impact and customer counts, not currency" },
+        },
+        required: ["featureId", "priorityScore", "reasoning", "quarter", "estimatedEffort", "riskAssessment", "expectedROI"],
+      },
+    },
+    strategicThemes: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          theme: { type: "string" },
+          description: { type: "string" },
+          features: { type: "array", items: { type: "string" }, description: "feature titles" },
+          impact: { type: "string" },
+        },
+        required: ["theme", "description", "features", "impact"],
+      },
+    },
+    tradeoffAnalysis: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          decision: { type: "string" },
+          rationale: { type: "string" },
+          alternatives: { type: "array", items: { type: "string" } },
+        },
+        required: ["decision", "rationale", "alternatives"],
+      },
+    },
+    quarters: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          quarter: { type: "string" },
+          features: { type: "array", items: { type: "string" }, description: "feature titles" },
+          totalEffort: { type: "string" },
+          teamAllocation: { type: "string" },
+        },
+        required: ["quarter", "features", "totalEffort", "teamAllocation"],
+      },
+    },
+    riskMitigation: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          risk: { type: "string" },
+          mitigation: { type: "string" },
+          contingency: { type: "string" },
+        },
+        required: ["risk", "mitigation", "contingency"],
+      },
+    },
+  },
+  required: ["prioritizedFeatures", "strategicThemes", "tradeoffAnalysis", "quarters", "riskMitigation"],
+};
+
+async function generateRoadmapWithModel(
+  featureRequests: RequestBody['featureRequests'],
+  businessObjectives: string[],
+  resourceConstraints: RequestBody['resourceConstraints'] | undefined,
+  marketInsights: any,
+): Promise<{ result: RoadmapPrioritization; model: string }> {
+  const { data, model } = await createStructured<any>({
+    tier: "thinking",
+    instructions:
+      "You are a product strategy advisor. Prioritize the supplied feature requests against the business objectives and resource constraints. " +
+      "Use ONLY the supplied data. Do not invent customer counts, revenue figures, prices or market facts; expectedROI is a relative index derived from the supplied businessImpact and customerCount values. " +
+      "Include every feature request exactly once in prioritizedFeatures (copy its id into featureId), sorted by priorityScore descending. " +
+      "Respect the team size, budget and timeline when assigning quarters and effort; say so explicitly when constraints are missing or tight. " +
+      "Be concise and concrete.",
+    input: JSON.stringify({ featureRequests, businessObjectives, resourceConstraints: resourceConstraints ?? null, marketInsights: marketInsights ?? null, today: new Date().toISOString().slice(0, 10) }),
+    schema: ROADMAP_SCHEMA,
+    schemaName: "roadmap_prioritization",
+    maxOutputTokens: 4000,
+  });
+
+  const byId = new Map(featureRequests.map((f) => [String(f.id), f]));
+  const prioritizedFeatures = (data.prioritizedFeatures ?? [])
+    .filter((p: any) => byId.has(String(p.featureId)))
+    .map((p: any) => ({
+      feature: byId.get(String(p.featureId)),
+      priorityScore: p.priorityScore,
+      reasoning: p.reasoning,
+      quarter: p.quarter,
+      estimatedEffort: p.estimatedEffort,
+      riskAssessment: p.riskAssessment,
+      expectedROI: p.expectedROI,
+    }))
+    .sort((a: any, b: any) => b.priorityScore - a.priorityScore);
+
+  const quarters: RoadmapPrioritization['resourceAllocation']['quarters'] = {};
+  for (const q of data.quarters ?? []) {
+    quarters[q.quarter] = { features: q.features, totalEffort: q.totalEffort, teamAllocation: q.teamAllocation };
+  }
+
+  return {
+    model,
+    result: {
+      prioritizedFeatures,
+      strategicThemes: data.strategicThemes ?? [],
+      tradeoffAnalysis: data.tradeoffAnalysis ?? [],
+      resourceAllocation: { quarters },
+      riskMitigation: data.riskMitigation ?? [],
+    },
+  };
 }

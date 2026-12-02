@@ -6,6 +6,7 @@ const { createLogger, generateCorrelationId } = require('./_logger');
 const { getGTMPrompt } = require('./_gtmPrompts');
 const { extractPreferences, buildPreferencesPromptBlock, resolveModel, resolveTemperature, resolveMaxTokens } = require('./_sdrPreferences');
 
+const { isDemoRequest, buildDemoResponse } = require('./_demo');
 const log = createLogger('cold-email-sdr');
 
 // Main handler - supports both streaming and non-streaming
@@ -29,6 +30,13 @@ exports.handler = withAuth(async (event, user) => {
       body = event.body;
     }
   }
+
+  if (isDemoRequest(body)) {
+
+    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify(buildDemoResponse('cold-email-sdr', body)) };
+
+  }
+
 
   const { contactId, preferences = {} } = body;
 
@@ -171,6 +179,10 @@ Return ONLY valid JSON with "subject" and "body" fields. Example: {"subject": "Q
         fullContent += chunk.token;
       } else if (chunk.type === 'complete') {
         fullContent = chunk.content;
+      } else if (chunk.type === 'error') {
+        const e = new Error((chunk.error && chunk.error.message) || 'AI request failed');
+        e.statusCode = 502;
+        throw e;
       }
     }
 

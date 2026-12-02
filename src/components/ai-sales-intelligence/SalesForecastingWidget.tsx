@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
+import { invokeEdge, errorMessage } from '../../utils/authedFetch';
+import { demoForecastPipeline } from '../../demo/panelFixtures';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { TrendingUp, TrendingDown, DollarSign, Target, RefreshCw, BarChart3 } from 'lucide-react';
+import { AlertCircle, TrendingUp, TrendingDown, DollarSign, Target, RefreshCw, BarChart3 } from 'lucide-react';
 
 interface ForecastData {
   accuracy: number;
@@ -25,93 +27,95 @@ interface SalesForecastingWidgetProps {
   onViewDetails?: () => void;
   onRefresh?: () => void;
   compact?: boolean;
+  /** Demo mode: forecast a sample pipeline with the backend's demo output. */
+  demo?: boolean;
 }
 
 export const SalesForecastingWidget: React.FC<SalesForecastingWidgetProps> = ({
   onViewDetails,
   onRefresh,
-  compact = false
+  compact = false,
+  demo = false
 }) => {
   const [forecast, setForecast] = useState<ForecastData | null>(null);
   const [loading, setLoading] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
+  const [error, setError] = useState<string | null>(null);
+  const [noDeals, setNoDeals] = useState(false);
+
+  /** Loads the user's open deals (RLS-scoped) in the backend's pipelineData shape. */
+  const loadPipeline = async (): Promise<any[]> => {
+    const { data, error: dbError } = await supabase
+      .from('deals')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(500);
+    if (dbError) throw new Error(`Could not load deals: ${dbError.message}`);
+    const now = Date.now();
+    return (data || [])
+      .filter((d: any) => !d.status || d.status === 'open')
+      .map((d: any) => ({
+        id: d.id,
+        name: d.title || d.name || d.id,
+        value: Number(d.value) || 0,
+        stage: d.stage || d.stage_id || 'lead',
+        probability: Number(d.probability) || 0,
+        age: Math.max(0, Math.round((now - new Date(d.created_at).getTime()) / 86400000)),
+        lastActivity: d.updated_at || d.created_at,
+        owner: d.assigned_to || d.created_by || '',
+        industry: d.industry || '',
+        companySize: Number(d.company_size) || 0,
+        competitors: d.competitors || [],
+        riskFactors: [],
+        nextSteps: [],
+      }));
+  };
+
   const updateForecast = async () => {
     setLoading(true);
+    setError(null);
+    setNoDeals(false);
     try {
-      // Get pipeline data from your existing data source
-      const pipelineData = await getPipelineData();
-      const historicalData = await getHistoricalData();
+      const pipelineData = demo ? demoForecastPipeline() : await loadPipeline();
+      if (pipelineData.length === 0) {
+        setForecast(null);
+        setNoDeals(true);
+        return;
+      }
+      const end = new Date();
+      end.setMonth(end.getMonth() + 6);
 
-      const response = await supabase.functions.invoke('sales-forecasting', {
-        body: {
-          pipeline: pipelineData,
-          historicalData: historicalData,
-          timeRange: '6months',
-          confidenceLevel: 0.85
-        }
+      const response = await invokeEdge<any>('sales-forecasting', {
+        ...(demo ? { demo: true } : {}),
+        forecastType: 'pipeline',
+        pipelineData,
+        timeRange: {
+          startDate: new Date().toISOString().slice(0, 10),
+          endDate: end.toISOString().slice(0, 10),
+          granularity: 'monthly'
+        },
+        confidenceLevel: 0.85
       });
 
-      if (response.data?.forecast) {
-        setForecast(response.data.forecast);
-        setLastUpdated(new Date());
+      if (!response?.forecast) {
+        throw new Error('The forecast service returned no forecast.');
       }
-    } catch (error) {
-      console.error('Failed to update forecast:', error);
+      setForecast(response.forecast);
+      setLastUpdated(new Date());
+    } catch (err) {
+      console.error('Failed to update forecast:', err);
+      setForecast(null);
+      setError(errorMessage(err, 'Failed to update forecast'));
     } finally {
       setLoading(false);
     }
   };
 
-  // Auto-refresh every 5 minutes
+  // Generate once on mount; further refreshes are user-initiated (each run is a model call).
   useEffect(() => {
     updateForecast();
-
-    const interval = setInterval(() => {
-      updateForecast();
-    }, 5 * 60 * 1000); // 5 minutes
-
-    return () => clearInterval(interval);
   }, []);
-
-  const getPipelineData = async () => {
-    // This would integrate with your existing pipeline data
-    // For now, return mock data structure
-    return {
-      totalValue: 2500000,
-      dealCount: 45,
-      averageDealSize: 55555,
-      byStage: {
-        prospecting: { count: 15, value: 500000 },
-        qualification: { count: 12, value: 800000 },
-        proposal: { count: 10, value: 750000 },
-        negotiation: { count: 5, value: 450000 },
-        closed: { count: 3, value: 200000 }
-      }
-    };
-  };
-
-  const getHistoricalData = async () => {
-    // This would integrate with your historical sales data
-    return {
-      monthlyRevenue: [
-        { month: '2024-01', revenue: 180000 },
-        { month: '2024-02', revenue: 220000 },
-        { month: '2024-03', revenue: 195000 },
-        { month: '2024-04', revenue: 240000 },
-        { month: '2024-05', revenue: 210000 },
-        { month: '2024-06', revenue: 280000 }
-      ],
-      winRate: 0.73,
-      averageSalesCycle: 45,
-      conversionRates: {
-        prospectingToQualification: 0.8,
-        qualificationToProposal: 0.65,
-        proposalToNegotiation: 0.75,
-        negotiationToClosed: 0.85
-      }
-    };
-  };
 
   const formatCurrency = (value: number): string => {
     if (value >= 1000000) {
@@ -135,6 +139,22 @@ export const SalesForecastingWidget: React.FC<SalesForecastingWidgetProps> = ({
     return 'text-gray-600';
   };
 
+  const statusBanner = (
+    <>
+      {error && (
+        <div role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+      {noDeals && !error && (
+        <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600">
+          No open deals found. Add deals to your pipeline to generate a forecast.
+        </div>
+      )}
+    </>
+  );
+
   if (compact) {
     return (
       <GlassCard className="p-4">
@@ -152,6 +172,8 @@ export const SalesForecastingWidget: React.FC<SalesForecastingWidgetProps> = ({
             <RefreshCw className="w-4 h-4" />
           </ModernButton>
         </div>
+
+        {statusBanner}
 
         {forecast && (
           <div className="space-y-2">
@@ -201,6 +223,8 @@ export const SalesForecastingWidget: React.FC<SalesForecastingWidgetProps> = ({
           </ModernButton>
         </div>
       </div>
+
+      {statusBanner}
 
       {forecast && (
         <>
@@ -276,7 +300,8 @@ export const SalesForecastingWidget: React.FC<SalesForecastingWidgetProps> = ({
           <div className="flex gap-3">
             <ModernButton
               variant="primary"
-              onClick={onViewDetails || (() => {})}
+              onClick={() => onViewDetails?.()}
+              disabled={!onViewDetails}
               className="flex-1"
             >
               📊 View Details
@@ -292,7 +317,7 @@ export const SalesForecastingWidget: React.FC<SalesForecastingWidgetProps> = ({
         </>
       )}
 
-      {!forecast && !loading && (
+      {!forecast && !loading && !error && !noDeals && (
         <div className="text-center py-12">
           <BarChart3 className="w-16 h-16 text-gray-300 mx-auto mb-4" />
           <h3 className="text-lg font-medium text-gray-900 mb-2">No Forecast Data</h3>

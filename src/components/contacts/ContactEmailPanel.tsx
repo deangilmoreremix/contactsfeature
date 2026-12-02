@@ -17,6 +17,8 @@ import { EmailAnalytics } from '../email/EmailAnalytics';
 import { webSearchService } from '../../services/webSearchService';
 import { gpt5ToolsService } from '../../services/gpt5ToolsService';
 import { ERROR_MESSAGES, LOADING_MESSAGES } from '../../utils/constants';
+import { saveSdrDraft } from '../../utils/sdrDraftUtils';
+import { isDemoContact } from '../../demo/demoFixtures';
 import { isValidEmail, safeClipboardWrite } from '../../utils/validation';
 import { useResearchOperations } from '../../hooks/useResearchOperations';
 import {
@@ -196,6 +198,26 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
     }
   }, [emailSubject, emailBody, contact.email, showToast]);
 
+  const handleSaveDraft = async () => {
+    if (!emailSubject.trim() && !emailBody.trim()) return;
+    if (isDemoContact(contact as any)) {
+      showToast({ type: 'info', title: 'Demo contact', message: 'Drafts are not saved for demo contacts.' });
+      return;
+    }
+    const res = await saveSdrDraft({
+      contactId: contact.id,
+      subject: emailSubject,
+      body: emailBody,
+      agentType: 'contact-email-panel',
+    });
+    if (res.success) {
+      showToast({ type: 'success', title: 'Draft Saved', message: 'Email draft saved.' });
+    } else {
+      setError(res.error || 'Failed to save draft');
+      showToast({ type: 'error', title: 'Save Failed', message: res.error || 'Failed to save draft' });
+    }
+  };
+
   const handleDiscardDraft = () => {
     if (confirm('Are you sure you want to discard this draft?')) {
       setEmailSubject('');
@@ -295,6 +317,16 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
               <span>Copy</span>
             </ModernButton>
             
+            <ModernButton
+              variant="outline"
+              size="sm"
+              onClick={handleSaveDraft}
+              className="flex items-center space-x-1"
+            >
+              <Save className="w-4 h-4" />
+              <span>Save Draft</span>
+            </ModernButton>
+
             <ModernButton
               variant="primary"
               size="sm"

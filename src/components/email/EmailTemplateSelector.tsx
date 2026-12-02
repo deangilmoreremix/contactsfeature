@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { fetchEdge } from '../../utils/authedFetch';
 import { useEmailAI } from '../../hooks/useEmailAI';
-import { supabase } from '../../services/supabaseClient';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { useToast } from '../ui/Toast';
@@ -115,40 +115,17 @@ export const EmailTemplateSelector: React.FC<EmailTemplateSelectorProps> = ({
 
     setIsCreating(true);
     try {
-      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'];
-
-      if (!supabaseUrl) {
-        throw new Error('Supabase configuration is missing. Please check your environment variables.');
-      }
-
-      // Get the user's session
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session) {
-        throw new Error('User not authenticated. Please sign in to use this feature.');
-      }
-
-      const response = await fetch(`${supabaseUrl}/functions/v1/create-email-template`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
+      const result = await fetchEdge<any>('email-templates', {
+        action: 'create',
+        templateData: {
           name: newTemplate.name,
           description: newTemplate.description,
           subject: newTemplate.subject,
           body: newTemplate.body,
           variables: extractVariables(newTemplate.subject + ' ' + newTemplate.body),
           category: newTemplate.category
-        })
+        }
       });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-        throw new Error(errorData.error || 'Failed to create template');
-      }
-
-      const result = await response.json();
 
       // Reset form and close modal
       setNewTemplate({

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Settings, Trophy, Copy, Check, Mail } from "lucide-react";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
+import { callNetlify, isDemoContact } from "../../utils/authedFetch";
 import { saveSdrDraft } from "../../utils/sdrDraftUtils";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
 
@@ -28,6 +29,7 @@ export const WinBackSDRAgent: React.FC<WinBackSDRAgentProps> = ({ contact }) => 
       setContactId(contact.id);
     }
   }, [contact?.id]);
+  const isDemo = isDemoContact(contact);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<WinBackResponse | null>(null);
@@ -43,7 +45,11 @@ export const WinBackSDRAgent: React.FC<WinBackSDRAgentProps> = ({ contact }) => 
       body: result.body,
       agentType: 'win-back-sdr',
     });
-    if (res.success) setDraftSaved(true);
+    if (res.success) {
+      setDraftSaved(true);
+    } else {
+      setError(res.error || "Failed to save draft");
+    }
   };
 
   const handleCopy = () => {
@@ -64,18 +70,11 @@ export const WinBackSDRAgent: React.FC<WinBackSDRAgentProps> = ({ contact }) => 
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/win-back-sdr", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId, preferences: apiPreferences })
+      const json = await callNetlify<WinBackResponse>("win-back-sdr", {
+        ...{ contactId, preferences: apiPreferences },
+        // Demo contacts have no database record: ask the backend for its legacy demo output.
+        ...(isDemo ? { demo: true, contact: { name: contact?.name, email: contact?.email, company: contact?.company, title: contact?.title } } : {}),
       });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Win-back request failed");
-      }
-
-      const json = (await res.json()) as WinBackResponse;
       setResult(json);
     } catch (e: any) {
       console.error("[WinBackSDRAgent] error:", e);

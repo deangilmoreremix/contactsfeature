@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { supabase } from '../../lib/supabase';
+import { invokeEdge, errorMessage } from '../../utils/authedFetch';
+import { downloadTextFile, slugify } from './exportUtils';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { Search, Eye, TrendingUp, Zap, Target, BarChart3, Upload, Image as ImageIcon } from 'lucide-react';
+import { AlertCircle, Zap, Search, Eye, TrendingUp, Target, BarChart3 } from 'lucide-react';
 
 interface FeatureAnalysis {
   productName: string;
@@ -20,7 +21,8 @@ interface FeatureAnalysis {
         name: string;
         strengths: string[];
         weaknesses: string[];
-        marketShare: number;
+        marketShare: number | null;
+        positioning?: string;
       }>;
       indirectCompetitors: string[];
       marketGaps: string[];
@@ -29,7 +31,7 @@ interface FeatureAnalysis {
       totalAddressableMarket: string;
       serviceableAvailableMarket: string;
       serviceableObtainableMarket: string;
-      growthRate: number;
+      growthRate: number | null;
       keyTrends: string[];
     };
     recommendations: Array<{
@@ -59,53 +61,119 @@ interface FeatureAnalysisStudioProps {
   onAnalysisComplete?: (analysis: FeatureAnalysis) => void;
   onGenerateReport?: () => void;
   onCompareFeatures?: () => void;
+  /** Demo mode: backend returns its heuristic demo analysis instead of a live model run. */
+  demo?: boolean;
 }
 
 export const FeatureAnalysisStudio: React.FC<FeatureAnalysisStudioProps> = ({
   onAnalysisComplete,
   onGenerateReport,
-  onCompareFeatures
+  onCompareFeatures,
+  demo = false
 }) => {
   const [analysis, setAnalysis] = useState<FeatureAnalysis | null>(null);
   const [loading, setLoading] = useState(false);
   const [productUrl, setProductUrl] = useState('');
-  const [uploadedImages, setUploadedImages] = useState<File[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [selectedTab, setSelectedTab] = useState<'overview' | 'features' | 'competition' | 'market' | 'recommendations'>('overview');
+
+  /** Maps the feature-analysis edge function's analysis object to the studio's view model. */
+  const mapAnalysis = (a: any, fallbackName: string): FeatureAnalysis => {
+    const rec = a?.recommendations || {};
+    const recommendations: FeatureAnalysis['analysis']['recommendations'] = [
+      ...(rec.immediateActions || []).map((r: string) => ({ type: 'go_to_market' as const, priority: 'high' as const, recommendation: r, rationale: 'Immediate action', expectedImpact: 'Near-term' })),
+      ...(rec.strategicImprovements || []).map((r: string) => ({ type: 'feature' as const, priority: 'medium' as const, recommendation: r, rationale: 'Strategic improvement', expectedImpact: 'Medium-term' })),
+      ...(rec.competitiveResponses || []).map((r: string) => ({ type: 'positioning' as const, priority: 'medium' as const, recommendation: r, rationale: 'Competitive response', expectedImpact: 'Medium-term' })),
+      ...(rec.marketOpportunities || []).map((r: string) => ({ type: 'go_to_market' as const, priority: 'low' as const, recommendation: r, rationale: 'Market opportunity', expectedImpact: 'Long-term' })),
+    ];
+    return {
+      productName: a?.productOverview?.name || fallbackName,
+      analysis: {
+        summary: [a?.productOverview?.coreValueProposition, a?.competitiveAnalysis?.marketPosition].filter(Boolean).join(' '),
+        keyFeatures: (a?.featureAnalysis?.coreFeatures || []).map((f: any) => ({
+          name: f.feature,
+          description: (f.useCases || []).join('; ') || f.category || '',
+          competitiveAdvantage: f.competitiveAdvantage || f.differentiation || '',
+          marketPosition: f.importance || '',
+          adoptionRate: 0,
+        })),
+        competitiveLandscape: {
+          directCompetitors: (a?.competitiveAnalysis?.competitorComparison || []).map((c: any) => ({
+            name: c.competitor,
+            strengths: c.keyDifferences || [],
+            weaknesses: [],
+            marketShare: null,
+            positioning: c.positioning,
+          })),
+          indirectCompetitors: [],
+          marketGaps: a?.featureAnalysis?.featureGaps || [],
+        },
+        marketInsights: {
+          totalAddressableMarket: 'Not available',
+          serviceableAvailableMarket: 'Not available',
+          serviceableObtainableMarket: 'Not available',
+          growthRate: null,
+          keyTrends: [...(a?.featureAnalysis?.innovationOpportunities || []), ...(rec.marketOpportunities || [])],
+        },
+        recommendations,
+      },
+    };
+  };
 
   const analyzeProduct = async () => {
     if (!productUrl.trim()) return;
 
     setLoading(true);
+    setError(null);
     try {
-      const response = await supabase.functions.invoke('feature-analysis', {
-        body: {
-          productUrl,
-          includeVisualAnalysis: uploadedImages.length > 0,
-          analysisDepth: 'comprehensive',
-          competitorResearch: true,
-          marketAnalysis: true
-        }
+      const isUrl = /^(https?:\/\/|www\.)/i.test(productUrl.trim());
+      const response = await invokeEdge<any>('feature-analysis', {
+        ...(demo ? { demo: true } : {}),
+        ...(isUrl && !demo
+          ? { productUrl: productUrl.trim() }
+          : { productData: { name: productUrl.trim().slice(0, 80), description: productUrl.trim(), category: '', targetMarket: '' } }),
+        analysisType: 'comprehensive',
       });
 
-      if (response.data?.analysis) {
-        const result = response.data.analysis;
-        setAnalysis(result);
-        onAnalysisComplete?.(result);
+      if (!response?.analysis) {
+        throw new Error('The analysis service returned no analysis.');
       }
-    } catch (error) {
-      console.error('Failed to analyze product:', error);
+      const result = mapAnalysis(response.analysis, productUrl.trim());
+      setAnalysis(result);
+      onAnalysisComplete?.(result);
+    } catch (err) {
+      console.error('Failed to analyze product:', err);
+      setAnalysis(null);
+      setError(errorMessage(err, 'Failed to analyze product'));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files || []);
-    setUploadedImages(prev => [...prev, ...files]);
+  const handleGenerateReport = () => {
+    if (onGenerateReport) return onGenerateReport();
+    if (!analysis) return;
+    const a = analysis.analysis;
+    const md = [
+      `# Feature analysis - ${analysis.productName}`,
+      '',
+      a.summary,
+      '',
+      '## Key features',
+      ...a.keyFeatures.map(f => `- **${f.name}**: ${f.competitiveAdvantage}`),
+      '',
+      '## Competitors',
+      ...a.competitiveLandscape.directCompetitors.map(c => `- ${c.name}: ${c.strengths.join('; ')}`),
+      '',
+      '## Recommendations',
+      ...a.recommendations.map(r => `- [${r.priority}] ${r.recommendation}`),
+    ].join('\n');
+    downloadTextFile(`feature-analysis-${slugify(analysis.productName)}.md`, md);
   };
 
-  const removeImage = (index: number) => {
-    setUploadedImages(prev => prev.filter((_, i) => i !== index));
+  const handleCompare = () => {
+    if (onCompareFeatures) return onCompareFeatures();
+    setSelectedTab('competition');
   };
 
   const getPriorityColor = (priority: string) => {
@@ -161,48 +229,14 @@ export const FeatureAnalysisStudio: React.FC<FeatureAnalysisStudioProps> = ({
           />
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Screenshots (Optional)
-          </label>
-          <div className="flex items-center gap-4">
-            <label className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50">
-              <Upload className="w-4 h-4" />
-              <span className="text-sm">Upload Images</span>
-              <input
-                type="file"
-                multiple
-                accept="image/*"
-                onChange={handleImageUpload}
-                className="hidden"
-              />
-            </label>
-            {uploadedImages.length > 0 && (
-              <span className="text-sm text-gray-600">
-                {uploadedImages.length} image{uploadedImages.length !== 1 ? 's' : ''} uploaded
-              </span>
-            )}
-          </div>
-
-          {uploadedImages.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {uploadedImages.map((image, index) => (
-                <div key={index} className="relative">
-                  <div className="w-16 h-16 bg-gray-100 rounded-lg flex items-center justify-center">
-                    <ImageIcon className="w-6 h-6 text-gray-400" />
-                  </div>
-                  <button
-                    onClick={() => removeImage(index)}
-                    className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full text-xs hover:bg-red-600"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       </div>
+
+      {error && (
+        <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {analysis && (
         <>
@@ -255,9 +289,9 @@ export const FeatureAnalysisStudio: React.FC<FeatureAnalysisStudioProps> = ({
                 </div>
                 <div className="text-center p-4 bg-gray-50 rounded-lg">
                   <div className="text-2xl font-bold text-purple-600 mb-1">
-                    {Math.round(analysis.analysis.marketInsights.growthRate * 100)}%
+                    {analysis.analysis.recommendations.length}
                   </div>
-                  <div className="text-sm text-gray-600">Market Growth</div>
+                  <div className="text-sm text-gray-600">Recommendations</div>
                 </div>
               </div>
             </div>
@@ -301,9 +335,13 @@ export const FeatureAnalysisStudio: React.FC<FeatureAnalysisStudioProps> = ({
                     <div key={index} className="p-4 border border-gray-200 rounded-lg">
                       <div className="flex items-center justify-between mb-3">
                         <h4 className="text-md font-medium text-gray-900">{competitor.name}</h4>
-                        <div className={`text-sm font-medium ${getMarketShareColor(competitor.marketShare)}`}>
-                          {competitor.marketShare}% market share
-                        </div>
+                        {competitor.marketShare != null ? (
+                          <div className={`text-sm font-medium ${getMarketShareColor(competitor.marketShare)}`}>
+                            {competitor.marketShare}% market share
+                          </div>
+                        ) : competitor.positioning ? (
+                          <div className="text-sm text-gray-600">{competitor.positioning}</div>
+                        ) : null}
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
@@ -421,14 +459,14 @@ export const FeatureAnalysisStudio: React.FC<FeatureAnalysisStudioProps> = ({
           <div className="flex gap-3 mt-6">
             <ModernButton
               variant="primary"
-              onClick={onGenerateReport || (() => {})}
+              onClick={handleGenerateReport}
               className="flex-1"
             >
               📊 Generate Report
             </ModernButton>
             <ModernButton
               variant="outline"
-              onClick={onCompareFeatures || (() => {})}
+              onClick={handleCompare}
               className="flex-1"
             >
               ⚖️ Compare Features
@@ -444,9 +482,6 @@ export const FeatureAnalysisStudio: React.FC<FeatureAnalysisStudioProps> = ({
           <p className="text-gray-600 mb-6">
             Enter a product URL or description to get comprehensive feature analysis, competitive intelligence, and strategic recommendations.
           </p>
-          <div className="text-sm text-gray-500">
-            💡 Tip: Upload screenshots for enhanced visual analysis
-          </div>
         </div>
       )}
     </GlassCard>

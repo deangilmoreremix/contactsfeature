@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Settings } from "lucide-react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 
 interface AutopilotResponse {
@@ -25,22 +26,15 @@ export const AutopilotPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/autopilot-run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId })
+      const isDemo = contactId.includes("demo") || contactId.includes("mock") || contactId.startsWith("sample-");
+      const data = await callNetlify<AutopilotResponse>("autopilot-run", {
+        contactId,
+        ...(isDemo ? { demo: true } : {}),
       });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Request failed");
-      }
-
-      const data = (await res.json()) as AutopilotResponse;
       setResult(data);
     } catch (e: any) {
       console.error("Autopilot error:", e);
-      setError(e.message || "Something went wrong");
+      setError(errorMessage(e, "Something went wrong"));
     } finally {
       setLoading(false);
     }

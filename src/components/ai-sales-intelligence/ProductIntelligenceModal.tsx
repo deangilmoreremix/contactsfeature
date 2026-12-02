@@ -25,6 +25,8 @@ import {
   GeneratedContent,
   AnalysisError
 } from '../../types/productIntelligence';
+import { productIntelligenceService } from '../../services/productIntelligenceService';
+import { aiJson } from '../../services/aiResponsesClient';
 import { ProductIntelligenceInput } from './ProductIntelligenceInput';
 import { ProductIntelligenceResults } from './ProductIntelligenceResults';
 import { ProductIntelligenceContent } from './ProductIntelligenceContent';
@@ -34,6 +36,75 @@ interface ProductIntelligenceModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAnalysisComplete?: (results: AnalysisResults, content: GeneratedContent) => void;
+}
+
+const str = { type: 'string' } as const;
+const strArr = { type: 'array', items: str } as const;
+const obj = (properties: Record<string, unknown>) => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+const CONTENT_SCHEMA = obj({
+  emails: { type: 'array', items: obj({ subject: str, body: str, template: str }) },
+  callScripts: {
+    type: 'array',
+    items: obj({
+      name: str, purpose: str, duration: { type: 'number' }, steps: strArr, talkingPoints: strArr,
+      objectionHandling: { type: 'array', items: obj({ objection: str, response: str }) },
+      successMetrics: strArr,
+    }),
+  },
+  smsMessages: { type: 'array', items: obj({ message: str, purpose: str }) },
+  discoveryQuestions: obj({
+    qualification: strArr, discovery: strArr, technical: strArr, budget: strArr, timeline: strArr, decision: strArr,
+  }),
+  salesPlaybook: obj({
+    name: str,
+    estimatedDuration: { type: 'number' },
+    phases: {
+      type: 'array',
+      items: obj({
+        name: str, duration: { type: 'number' }, successCriteria: strArr,
+        activities: { type: 'array', items: obj({ type: { type: 'string', enum: ['email', 'call', 'meeting', 'demo', 'proposal', 'follow-up'] }, description: str, timing: str, owner: str }) },
+      }),
+    },
+  }),
+});
+
+/** Generates sales content for a real analysis through the server-side Responses proxy (throws on failure). */
+async function generateSalesContent(results: AnalysisResults): Promise<GeneratedContent> {
+  const c = await aiJson<any>({
+    task: 'sdr',
+    instructions: 'You are an expert B2B sales strategist. Using only the analysis provided, produce concise, specific outreach content: 2 emails, 1 call script, 1 SMS, discovery questions in each category, and a phased sales playbook. Do not invent facts that are not supported by the analysis.',
+    input: JSON.stringify({ company: results.company, product: results.product, market: results.market, contacts: results.contacts }),
+    schemaName: 'product_intelligence_content',
+    schema: CONTENT_SCHEMA,
+    maxOutputTokens: 4000,
+  });
+  return {
+    emails: c.emails.map((e: any, i: number) => ({ id: `email_${i + 1}`, subject: e.subject, body: e.body, template: e.template, priority: 'normal' as const })),
+    callScripts: c.callScripts.map((cs: any, i: number) => ({
+      id: `call_${i + 1}`, name: cs.name, purpose: cs.purpose, duration: cs.duration, steps: cs.steps,
+      talkingPoints: cs.talkingPoints, successMetrics: cs.successMetrics,
+      objectionHandling: Object.fromEntries(cs.objectionHandling.map((o: any) => [o.objection, o.response])),
+    })),
+    smsMessages: c.smsMessages.map((m: any, i: number) => ({ id: `sms_${i + 1}`, message: m.message, purpose: m.purpose })),
+    discoveryQuestions: c.discoveryQuestions,
+    salesPlaybook: {
+      id: `playbook_${Date.now()}`,
+      name: c.salesPlaybook.name,
+      estimatedDuration: c.salesPlaybook.estimatedDuration,
+      successRate: 0,
+      targetDealSize: 0,
+      phases: c.salesPlaybook.phases.map((p: any, i: number) => ({ id: `phase_${i + 1}`, order: i + 1, ...p })),
+    },
+    // Not applicable until there is a real draft message / deal to score.
+    communicationOptimization: { originalContent: '', optimizedContent: '', improvements: [], score: 0, suggestions: [] },
+    dealHealthAnalysis: { overallScore: 0, riskLevel: 'medium', recommendations: [], nextSteps: [], warningSigns: [], positiveIndicators: [] },
+  };
 }
 
 type ModalStep = 'input' | 'analyzing' | 'results' | 'content' | 'crm';
@@ -60,222 +131,41 @@ export const ProductIntelligenceModal: React.FC<ProductIntelligenceModalProps> =
     setError(null);
 
     try {
-      // Simulate analysis process
       setAnalysisProgress({
         stage: 'analyzing',
         progress: 10,
         message: 'Initializing analysis...',
         currentStep: 1,
-        totalSteps: 5
+        totalSteps: 4
       });
 
-      // Step 1: Upload/Process documents
-      if (input.documents?.length) {
-        setAnalysisProgress(prev => ({
-          ...prev,
-          progress: 25,
-          message: 'Processing documents...',
-          currentStep: 2
-        }));
-        await new Promise(resolve => setTimeout(resolve, 1000));
+      // Step 1: Analyze the website and/or uploaded documents with the real services.
+      const urls = input.url ? [input.url] : [];
+      const context = input.businessName ? `Business name: ${input.businessName}` : undefined;
+      if (urls.length === 0 && !input.documents?.length) {
+        throw new Error('Provide a URL or upload a document to analyze.');
       }
 
-      // Step 2: Web research
-      if (input.url) {
-        setAnalysisProgress(prev => ({
-          ...prev,
-          progress: 45,
-          message: 'Researching web sources...',
-          currentStep: 3
-        }));
-        await new Promise(resolve => setTimeout(resolve, 1500));
+      setAnalysisProgress(prev => ({ ...prev, progress: 30, message: 'Researching and analyzing...', currentStep: 2 }));
+      const partials: AnalysisResults[] = [];
+      if (urls.length) {
+        partials.push(await productIntelligenceService.analyzeWebContent(urls, context));
       }
-
-      // Step 3: AI analysis
-      setAnalysisProgress(prev => ({
-        ...prev,
-        progress: 70,
-        message: 'AI analysis in progress...',
-        currentStep: 4
-      }));
-      await new Promise(resolve => setTimeout(resolve, 2000));
-
-      // Step 4: Content generation
-      setAnalysisProgress(prev => ({
-        ...prev,
-        progress: 90,
-        message: 'Generating sales content...',
-        currentStep: 5
-      }));
-      await new Promise(resolve => setTimeout(resolve, 1500));
-
-      // Mock results - in real implementation, this would come from AI services
-      const mockResults: AnalysisResults = {
-        company: {
-          name: input.businessName || 'Analyzed Company',
-          industry: 'Technology',
-          size: '50-200 employees',
-          founded: 2020,
-          location: 'San Francisco, CA',
-          description: 'A leading technology company providing innovative solutions.',
-          website: input.url || '',
-          socialProfiles: {
-            linkedin: 'https://linkedin.com/company/analyzed-company',
-            twitter: 'https://twitter.com/analyzedcompany'
-          }
-        },
-        product: {
-          name: 'AI Platform',
-          category: 'SaaS',
-          pricing: {
-            model: 'subscription',
-            ranges: { min: 99, max: 999, currency: 'USD' },
-            examples: ['$99/month', '$499/month', '$999/month']
-          },
-          features: ['AI Automation', 'Analytics Dashboard', 'API Integration'],
-          targetMarket: 'Enterprise SMBs',
-          competitiveAdvantages: ['Advanced AI', 'Easy Integration', 'Scalable'],
-          useCases: ['Process Automation', 'Data Analysis', 'Customer Insights']
-        },
-        contacts: [
-          {
-            name: 'John Smith',
-            title: 'CEO',
-            email: 'john@analyzedcompany.com',
-            confidence: 95,
-            role: 'decision-maker'
-          },
-          {
-            name: 'Sarah Johnson',
-            title: 'CTO',
-            email: 'sarah@analyzedcompany.com',
-            confidence: 92,
-            role: 'decision-maker'
-          }
-        ],
-        market: {
-          size: '$2.5B',
-          growth: '15% YoY',
-          competitors: ['Competitor A', 'Competitor B'],
-          trends: ['AI Adoption', 'Cloud Migration'],
-          opportunities: ['Market Expansion', 'New Verticals'],
-          threats: ['Competition', 'Economic Uncertainty']
-        },
-        financial: {
-          revenue: '$10M+',
-          funding: '$5M Series A',
-          growthMetrics: {
-            revenue: '+150%',
-            users: '+200%',
-            marketShare: '5%'
-          }
-        },
-        sources: [
-          {
-            type: 'web',
-            url: input.url || '',
-            title: 'Company Website',
-            confidence: 95,
-            snippet: 'Leading AI platform for enterprise automation...',
-            timestamp: new Date()
-          }
-        ],
-        confidence: 88,
-        analysisId: `analysis_${Date.now()}`,
-        timestamp: new Date()
+      for (const doc of input.documents ?? []) {
+        partials.push(await productIntelligenceService.analyzeDocument(doc, context));
+      }
+      const results: AnalysisResults = {
+        ...partials[0]!,
+        contacts: partials.flatMap(r => r.contacts || []),
+        sources: partials.flatMap(r => r.sources || []),
       };
 
-      const mockContent: GeneratedContent = {
-        emails: [
-          {
-            id: 'email_1',
-            subject: 'Introduction to Our AI Solutions',
-            body: 'Dear [Contact],\n\nI hope this email finds you well...',
-            template: 'introduction',
-            priority: 'normal',
-            optimalSendTime: new Date(Date.now() + 24 * 60 * 60 * 1000) // Tomorrow
-          }
-        ],
-        callScripts: [
-          {
-            id: 'call_1',
-            name: 'Discovery Call Script',
-            purpose: 'Qualify interest and understand needs',
-            duration: 30,
-            steps: ['Introduction', 'Discovery Questions', 'Value Proposition', 'Next Steps'],
-            talkingPoints: ['Current challenges', 'AI adoption plans', 'Budget considerations'],
-            objectionHandling: {
-              'Too expensive': 'Our ROI typically pays for itself within 6 months...',
-              'Not ready': 'Many companies start small and scale as they see results...'
-            },
-            successMetrics: ['Understanding of needs', 'Budget discussion', 'Next meeting scheduled']
-          }
-        ],
-        smsMessages: [
-          {
-            id: 'sms_1',
-            message: 'Hi [Contact], following up on our AI solutions discussion. Available for a quick call?',
-            purpose: 'follow-up',
-            optimalSendTime: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000) // 3 days later
-          }
-        ],
-        discoveryQuestions: {
-          qualification: ['What is your current tech stack?', 'Who makes purchasing decisions?'],
-          discovery: ['What are your biggest operational challenges?', 'How do you measure success?'],
-          technical: ['What integrations do you need?', 'What is your data infrastructure like?'],
-          budget: ['What is your budget range for this solution?', 'What is your timeline?'],
-          timeline: ['When do you need this implemented?', 'What are your key milestones?'],
-          decision: ['What criteria are most important to you?', 'Who else is involved in the decision?']
-        },
-        salesPlaybook: {
-          id: 'playbook_1',
-          name: 'Enterprise AI Sales Playbook',
-          phases: [
-            {
-              id: 'phase_1',
-              name: 'Initial Outreach',
-              order: 1,
-              activities: [
-                {
-                  type: 'email',
-                  description: 'Send personalized introduction email',
-                  timing: 'Day 1',
-                  owner: 'Sales Rep'
-                },
-                {
-                  type: 'call',
-                  description: 'Schedule discovery call',
-                  timing: 'Day 3-5',
-                  owner: 'Sales Rep'
-                }
-              ],
-              duration: 7,
-              successCriteria: ['Response received', 'Meeting scheduled']
-            }
-          ],
-          estimatedDuration: 90,
-          successRate: 75,
-          targetDealSize: 50000
-        },
-        communicationOptimization: {
-          originalContent: 'We provide AI solutions...',
-          optimizedContent: 'Transform your operations with our enterprise-grade AI platform...',
-          improvements: ['More compelling language', 'Clear value proposition', 'Call to action'],
-          score: 85,
-          suggestions: ['Add social proof', 'Include specific metrics', 'Personalize further']
-        },
-        dealHealthAnalysis: {
-          overallScore: 78,
-          riskLevel: 'medium',
-          recommendations: ['Accelerate timeline', 'Address budget concerns', 'Increase stakeholder engagement'],
-          nextSteps: ['Schedule technical demo', 'Provide ROI calculator', 'Share case studies'],
-          warningSigns: ['Slow response times', 'Budget uncertainty'],
-          positiveIndicators: ['Strong need identified', 'Decision maker engaged', 'Technical fit confirmed']
-        }
-      };
+      // Step 2: Generate sales content from the real analysis.
+      setAnalysisProgress(prev => ({ ...prev, progress: 70, message: 'Generating sales content...', currentStep: 3 }));
+      const content = await generateSalesContent(results);
 
-      setAnalysisResults(mockResults);
-      setGeneratedContent(mockContent);
+      setAnalysisResults(results);
+      setGeneratedContent(content);
       setAnalysisProgress({
         stage: 'complete',
         progress: 100,
@@ -287,7 +177,7 @@ export const ProductIntelligenceModal: React.FC<ProductIntelligenceModalProps> =
     } catch (err) {
       setError({
         type: 'network',
-        message: 'Analysis failed. Please try again.',
+        message: err instanceof Error && err.message ? err.message : 'Analysis failed. Please try again.',
         details: err,
         recoverable: true
       });

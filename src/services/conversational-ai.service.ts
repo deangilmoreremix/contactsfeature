@@ -5,6 +5,7 @@
 
 import { aiOrchestrator } from './ai-orchestrator.service';
 import { logger } from './logger.service';
+import { aiRespond, type AIFunctionTool } from './aiResponsesClient';
 
 export interface ConversationMessage {
   id: string;
@@ -33,17 +34,27 @@ export interface ConversationContext {
 }
 
 export interface RealtimeAIConfig {
-  apiKey: string;
-  model: string;
   voice?: 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer';
   temperature?: number;
   maxTokens?: number;
 }
 
+/** Remove non-JSON-Schema keywords (boolean `required`, `default`) from tool parameter schemas. */
+function stripNonSchemaKeywords(schema: any): any {
+  if (Array.isArray(schema)) return schema.map(stripNonSchemaKeywords);
+  if (!schema || typeof schema !== 'object') return schema;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (k === 'required' && typeof v === 'boolean') continue;
+    if (k === 'default') continue;
+    out[k] = stripNonSchemaKeywords(v);
+  }
+  return out;
+}
+
 class ConversationalAIService {
   private config: RealtimeAIConfig;
   private activeConversations: Map<string, ConversationContext> = new Map();
-  private websocket: WebSocket | null = null;
   private audioContext: AudioContext | null = null;
   private mediaRecorder: MediaRecorder | null = null;
   private audioChunks: Blob[] = [];
@@ -51,187 +62,6 @@ class ConversationalAIService {
   constructor(config: RealtimeAIConfig) {
     this.config = config;
     this.initializeAudioContext();
-  }
-
-  // Initialize WebSocket connection for real-time communication
-  async connectRealtime(sessionId: string): Promise<void> {
-    const wsUrl = `wss://api.openai.com/v1/realtime?model=${this.config.model}`;
-
-    this.websocket = new WebSocket(wsUrl, [], {
-      headers: {
-        'Authorization': `Bearer ${this.config.apiKey}`,
-        'OpenAI-Beta': 'realtime=v1'
-      }
-    });
-
-    this.websocket.onopen = () => {
-      logger.info('Real-time AI connection established', undefined, {
-        service: 'conversational-ai',
-        operation: 'websocket_connected',
-        sessionId
-      });
-
-      // Send session configuration
-      this.sendMessage({
-        type: 'session.update',
-        session: {
-          modalities: ['text', 'audio'],
-          instructions: this.getSystemInstructions(),
-          voice: this.config.voice || 'alloy',
-          input_audio_format: 'pcm16',
-          output_audio_format: 'pcm16',
-          input_audio_transcription: {
-            model: 'whisper-1'
-          },
-          turn_detection: {
-            type: 'server_vad',
-            threshold: 0.5,
-            prefix_padding_ms: 300,
-            silence_duration_ms: 500
-          },
-          tools: this.getAllFunctionDefinitions(),
-          tool_choice: 'auto',
-          temperature: this.config.temperature || 0.8,
-          max_response_output_tokens: this.config.maxTokens || 4096
-        }
-      });
-    };
-
-    this.websocket.onmessage = (event) => {
-      this.handleRealtimeMessage(event.data, sessionId);
-    };
-
-    this.websocket.onerror = (error) => {
-      logger.error('Real-time AI connection error', error as Error, undefined, {
-        service: 'conversational-ai',
-        operation: 'websocket_error',
-        sessionId
-      });
-    };
-
-    this.websocket.onclose = () => {
-      logger.info('Real-time AI connection closed', undefined, {
-        service: 'conversational-ai',
-        operation: 'websocket_closed',
-        sessionId
-      });
-    };
-  }
-
-  // Handle incoming real-time messages
-  private async handleRealtimeMessage(data: any, sessionId: string): Promise<void> {
-    const message = JSON.parse(data);
-
-    switch (message.type) {
-      case 'session.created':
-        logger.info('AI session created', undefined, {
-          service: 'conversational-ai',
-          operation: 'session_created',
-          sessionId
-        });
-        break;
-
-      case 'conversation.item.created':
-        await this.handleConversationItem(message.item, sessionId);
-        break;
-
-      case 'response.output_item.added':
-        await this.handleResponseItem(message.item, sessionId);
-        break;
-
-      case 'response.function_call_arguments.delta':
-        await this.handleFunctionCallDelta(message.delta, message.item_id, sessionId);
-        break;
-
-      case 'response.output_item.done':
-        await this.handleOutputItemDone(message.item, sessionId);
-        break;
-
-      case 'error':
-        logger.error('Real-time AI error', new Error(message.error.message), undefined, {
-          service: 'conversational-ai',
-          operation: 'realtime_error',
-          sessionId,
-          errorCode: message.error.code
-        });
-        break;
-    }
-  }
-
-  // Handle conversation items
-  private async handleConversationItem(item: any, sessionId: string): Promise<void> {
-    const context = this.activeConversations.get(sessionId);
-    if (!context) return;
-
-    const message: ConversationMessage = {
-      id: item.id,
-      role: item.role,
-      content: item.content?.[0]?.text || '',
-      timestamp: new Date().toISOString(),
-      metadata: {
-        intent: item.content?.[0]?.intent,
-        confidence: item.content?.[0]?.confidence
-      }
-    };
-
-    context.conversationHistory.push(message);
-  }
-
-  // Handle response items
-  private async handleResponseItem(item: any, sessionId: string): Promise<void> {
-    if (item.type === 'function_call') {
-      await this.handleFunctionCall(item, sessionId);
-    }
-  }
-
-  // Handle function calls
-  private async handleFunctionCall(functionCall: any, sessionId: string): Promise<void> {
-    const context = this.activeConversations.get(sessionId);
-    if (!context) return;
-
-    try {
-      const result = await this.executeCRMFunction(functionCall, context);
-
-      // Send function result back to real-time API
-      this.sendMessage({
-        type: 'conversation.item.create',
-        item: {
-          type: 'function_call_output',
-          call_id: functionCall.call_id,
-          output: JSON.stringify(result)
-        }
-      });
-
-      // Add function result to conversation history
-      context.conversationHistory.push({
-        id: `func_result_${Date.now()}`,
-        role: 'function',
-        content: JSON.stringify(result),
-        timestamp: new Date().toISOString(),
-        metadata: {
-          functionName: functionCall.name,
-          functionResult: result
-        }
-      });
-
-    } catch (error) {
-      logger.error('Function execution failed', error as Error, undefined, {
-        service: 'conversational-ai',
-        operation: 'function_execution_error',
-        sessionId,
-        functionName: functionCall.name
-      });
-
-      // Send error result back
-      this.sendMessage({
-        type: 'conversation.item.create',
-        item: {
-          type: 'function_call_output',
-          call_id: functionCall.call_id,
-          output: JSON.stringify({ error: (error as Error).message })
-        }
-      });
-    }
   }
 
   // Execute CRM functions
@@ -846,45 +676,6 @@ class ConversationalAIService {
     });
   }
 
-  // Handle function call deltas for streaming
-  private async handleFunctionCallDelta(delta: any, itemId: string, sessionId: string): Promise<void> {
-    // Handle streaming function call arguments
-    logger.debug('Function call delta received', undefined, {
-      service: 'conversational-ai',
-      operation: 'function_call_delta',
-      sessionId,
-      itemId,
-      delta: delta.arguments
-    });
-  }
-
-  // Handle completed output items
-  private async handleOutputItemDone(item: any, sessionId: string): Promise<void> {
-    const context = this.activeConversations.get(sessionId);
-    if (!context) return;
-
-    if (item.type === 'message') {
-      const message: ConversationMessage = {
-        id: item.id,
-        role: 'assistant',
-        content: item.content?.[0]?.text || '',
-        timestamp: new Date().toISOString(),
-        metadata: {
-          functionCalls: item.content?.filter((c: any) => c.type === 'function_call') || []
-        }
-      };
-
-      context.conversationHistory.push(message);
-    }
-  }
-
-  // Send message to real-time API
-  private sendMessage(message: any): void {
-    if (this.websocket && this.websocket.readyState === WebSocket.OPEN) {
-      this.websocket.send(JSON.stringify(message));
-    }
-  }
-
   // Initialize conversation context
   startConversation(userId: string, sessionId: string): ConversationContext {
     const context: ConversationContext = {
@@ -904,14 +695,17 @@ class ConversationalAIService {
     return context;
   }
 
-  // Send user message
-  async sendUserMessage(sessionId: string, message: string, audioData?: Blob): Promise<void> {
+  // Send user message: runs a Responses API turn (with CRM function tools) via the authenticated server proxy.
+  // Returns the assistant's reply text. Errors propagate to the caller.
+  async sendUserMessage(sessionId: string, message: string, audioData?: Blob): Promise<string> {
     const context = this.activeConversations.get(sessionId);
     if (!context) {
       throw new Error('Conversation context not found');
     }
+    if (audioData) {
+      throw new Error('Voice input is not supported yet. Please type your message.');
+    }
 
-    // Add user message to history
     context.conversationHistory.push({
       id: `user_${Date.now()}`,
       role: 'user',
@@ -919,33 +713,70 @@ class ConversationalAIService {
       timestamp: new Date().toISOString()
     });
 
-    // Send to real-time API
-    if (audioData) {
-      // Handle audio input
-      this.sendMessage({
-        type: 'input_audio_buffer.append',
-        audio: await this.blobToBase64(audioData)
+    const functions: AIFunctionTool[] = this.getAllFunctionDefinitions().map((d) => ({
+      name: d.name,
+      description: d.description || '',
+      parameters: stripNonSchemaKeywords(d.parameters) as Record<string, unknown>
+    }));
+
+    // Replay prior user/assistant turns so the model has the conversation context.
+    const history = context.conversationHistory
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    let input: string | Array<Record<string, unknown>> = history;
+    let previousResponseId: string | undefined;
+    let reply = '';
+
+    const maxCalls = Math.max(1, context.userPreferences.maxFunctionCalls);
+    for (let round = 0; round <= maxCalls; round++) {
+      const res = await aiRespond({
+        task: 'communication',
+        instructions: this.getSystemInstructions(),
+        input,
+        functions,
+        ...(previousResponseId ? { previousResponseId } : {})
       });
-    } else {
-      // Handle text input
-      this.sendMessage({
-        type: 'conversation.item.create',
-        item: {
-          type: 'message',
-          role: 'user',
-          content: [{
-            type: 'input_text',
-            text: message
-          }]
+      previousResponseId = res.responseId;
+      reply = res.text;
+
+      if (!res.functionCalls.length || !context.userPreferences.autoExecuteFunctions || round === maxCalls) break;
+
+      const outputs: Array<Record<string, unknown>> = [];
+      for (const call of res.functionCalls) {
+        let output: string;
+        try {
+          const result = await this.executeCRMFunction({ name: call.name, arguments: JSON.stringify(call.arguments) }, context);
+          output = JSON.stringify(result ?? null);
+          context.conversationHistory.push({
+            id: `func_result_${Date.now()}`,
+            role: 'function',
+            content: output,
+            timestamp: new Date().toISOString(),
+            metadata: { functionName: call.name, functionResult: result } as ConversationMessage['metadata']
+          } as ConversationMessage);
+        } catch (error) {
+          logger.error('Function execution failed', error as Error, undefined, {
+            service: 'conversational-ai',
+            operation: `function_execution_error:${call.name}`,
+            sessionId
+          });
+          output = JSON.stringify({ error: (error as Error).message });
         }
-      });
+        outputs.push({ type: 'function_call_output', call_id: call.callId, output });
+      }
+      input = outputs;
     }
 
-    // Trigger response
-    this.sendMessage({
-      type: 'response.create'
+    context.conversationHistory.push({
+      id: `assistant_${Date.now()}`,
+      role: 'assistant',
+      content: reply,
+      timestamp: new Date().toISOString()
     });
+    return reply;
   }
+
 
   // Get conversation history
   getConversationHistory(sessionId: string): ConversationMessage[] {
@@ -1368,8 +1199,6 @@ When using functions, provide clear explanations of what you're doing and why. I
 
 // Export the service instance
 export const conversationalAIService = new ConversationalAIService({
-  apiKey: import.meta.env['VITE_OPENAI_API_KEY'] || '',
-  model: import.meta.env['VITE_OPENAI_MODEL'] || 'gpt-4o-mini',
   voice: 'alloy',
   temperature: 0.7,
   maxTokens: 4096

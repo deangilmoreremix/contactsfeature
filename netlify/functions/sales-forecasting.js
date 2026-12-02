@@ -1,3 +1,4 @@
+const { withAuth } = require('./_auth');
 const { createClient } = require('@supabase/supabase-js');
 const { createResponse } = require('./_responses');
 
@@ -6,7 +7,7 @@ const supabase = createClient(
   process.env.SUPABASE_ANON_KEY
 );
 
-exports.handler = async (event) => {
+exports.handler = withAuth(async (event, user) => {
   if (event.httpMethod !== 'POST') {
     return {
       statusCode: 405,
@@ -85,7 +86,7 @@ exports.handler = async (event) => {
       })
     };
   }
-};
+});
 
 async function forecastWithOpenAI(contact, interactionHistory, timeframe, predictionType, businessContext) {
   try {

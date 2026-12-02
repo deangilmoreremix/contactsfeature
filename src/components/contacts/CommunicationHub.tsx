@@ -9,6 +9,7 @@ import { webSearchService } from '../../services/webSearchService';
 import { aiJson } from '../../services/aiResponsesClient';
 import { contactService } from '../../services/contactService';
 import { channelOf } from '../../utils/contactAnalytics';
+import { isDemoContact, demoCommunications, demoGeneratedContent, demoWebSearch, demoDelay } from '../../demo/demoFixtures';
 import { SDRPersonaSelector } from './SDRPersonaSelector';
 import {
   Mail,
@@ -153,13 +154,17 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
   ];
   const loadCommunications = useCallback(async () => {
     try {
+      if (isDemoContact(contact)) {
+        setCommunications(demoCommunications());
+        return;
+      }
       const rows = await contactService.getContactActivities(contact.id);
       setCommunications(rows.map(mapActivityToRecord).filter((r): r is CommunicationRecord => r !== null));
     } catch (err) {
       console.error('Failed to load communication history:', err);
       setCommunications([]);
     }
-  }, [contact.id]);
+  }, [contact]);
 
   useEffect(() => {
     loadCommunications();
@@ -177,6 +182,21 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
     try {
       setLoading(true);
       setError(null);
+
+      if (isDemoContact(contact)) {
+        // Demo contacts use demo research/content so the demo works with no API key.
+        researchThinking.moveToAnalyzing('🌐 Analyzing company news and context...');
+        await demoDelay(1000);
+        const demoResearch = demoWebSearch(`${contact.company} news`, contact);
+        setResearchSources(demoResearch.sources.map((source) => ({ ...source, type: 'company' as const, confidence: 90, timestamp: new Date(), snippet: demoResearch.content.substring(0, 200) + '...' })));
+        researchThinking.moveToSynthesizing('✨ Writing with the research...');
+        await demoDelay(800);
+        const demo = demoGeneratedContent(kind, contact);
+        setGeneratedContent({ type: kind, content: demo.body, ...(demo.subject ? { subject: demo.subject } : {}), timestamp: new Date() });
+        setShowContentModal(true);
+        researchThinking.complete(`✅ Demo ${spec.label} ready`);
+        return;
+      }
 
       researchThinking.moveToAnalyzing('🌐 Analyzing company news and context...');
       const who = `${contact.firstName || contact.name} ${contact.lastName || ''}`.trim();

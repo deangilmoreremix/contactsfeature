@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,13 +23,29 @@ serve(async (req) => {
       }
     )
 
-    const { contactData, detailType, context } = await req.json()
+    const body = await req.json()
 
-    const enhancedDetails = await enhanceContactDetails(contactData, detailType, context)
+    // Accepts { contactData, detailType, context } or the contact object itself as the body
+    // (edgeFunctionService.enhanceContactDetail sends the latter).
+    const { demo, detailType, context, contactData: wrapped, ...rest } = body ?? {}
+    const contactData = wrapped && typeof wrapped === 'object' ? wrapped : rest
 
-    return new Response(JSON.stringify(enhancedDetails), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    if (!contactData || typeof contactData !== 'object' || Object.keys(contactData).length === 0) {
+      return jsonResponse({ error: 'Missing contact data in request body' }, 400)
+    }
+
+    // Demo contacts keep the original heuristic output; everything else uses the Responses API.
+    if (demo === true) {
+      const enhancedDetails = await enhanceContactDetails(contactData, detailType, context ?? {})
+      return jsonResponse(enhancedDetails)
+    }
+
+    try {
+      const enhancedDetails = await enhanceContactDetailsWithAi(contactData, detailType, context ?? {})
+      return jsonResponse(enhancedDetails)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -673,4 +690,212 @@ async function predictLifetimeValue(contact: any): Promise<number> {
 
 async function calculateChurnProbability(contact: any): Promise<number> {
   return 25
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[contact-detail-ai] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const LEVEL = ['low', 'medium', 'high', 'unknown']
+
+const DETAIL_SCHEMA = {
+  type: 'object',
+  properties: {
+    professional: {
+      type: 'object',
+      properties: {
+        standardizedJobTitle: { type: ['string', 'null'] },
+        seniority: { type: 'string', enum: ['entry', 'mid', 'senior', 'manager', 'director', 'executive', 'founder', 'unknown'] },
+        jobFunction: { type: ['string', 'null'] },
+        influence: { type: ['string', 'null'], description: 'Based only on title/role in the data.' },
+        decisionMaking: { type: ['string', 'null'], description: 'Likely buying role if the title supports it; otherwise null.' },
+        opportunities: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['standardizedJobTitle', 'seniority', 'jobFunction', 'influence', 'decisionMaking', 'opportunities'],
+    },
+    communication: {
+      type: 'object',
+      properties: {
+        bestTime: { type: ['string', 'null'], description: 'Only if the data (timezone, past response times) supports it; otherwise null.' },
+        preferredChannel: { type: ['string', 'null'] },
+        communicationStyle: { type: ['string', 'null'], description: 'Only if past messages in the data show it; otherwise null.' },
+      },
+      required: ['bestTime', 'preferredChannel', 'communicationStyle'],
+    },
+    personal: {
+      type: 'object',
+      properties: {
+        interests: { type: 'array', items: { type: 'string' }, description: 'Interests explicitly stated in the data only.' },
+        motivations: { type: 'array', items: { type: 'string' }, description: 'Motivations explicitly stated in the data only.' },
+      },
+      required: ['interests', 'motivations'],
+    },
+    engagement: {
+      type: 'object',
+      properties: {
+        engagementLevel: { type: 'string', enum: LEVEL },
+        churnRisk: { type: 'string', enum: LEVEL },
+        growthPotential: { type: 'string', enum: LEVEL },
+        advocacyPotential: { type: 'string', enum: LEVEL },
+        patterns: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['engagementLevel', 'churnRisk', 'growthPotential', 'advocacyPotential', 'patterns'],
+    },
+    recommendations: { type: 'array', items: { type: 'string' } },
+    predictive: {
+      type: 'object',
+      properties: {
+        nextInteractionSuggestion: { type: ['string', 'null'], description: 'When/how to reach out next, or null.' },
+        conversionProbability: { type: ['integer', 'null'], description: '0-100, or null if the data cannot support an estimate.' },
+        churnProbability: { type: ['integer', 'null'], description: '0-100, or null if the data cannot support an estimate.' },
+        basis: { type: 'string', description: 'Which supplied facts the estimates rest on.' },
+      },
+      required: ['nextInteractionSuggestion', 'conversionProbability', 'churnProbability', 'basis'],
+    },
+    dataGaps: { type: 'array', items: { type: 'string' } },
+    confidence: { type: 'integer', description: '0-100. Lower when the contact record is sparse.' },
+  },
+  required: ['professional', 'communication', 'personal', 'engagement', 'recommendations', 'predictive', 'dataGaps', 'confidence'],
+}
+
+async function enhanceContactDetailsWithAi(contactData: any, detailType: string, context: any) {
+  const type = detailType || 'comprehensive'
+
+  const { data: ai, model, citations } = await createStructured<any>({
+    tier: 'default',
+    instructions: [
+      'You enrich the detail view of a CRM contact for a solopreneur.',
+      `Detail focus: ${type}. Still fill every field, using null / empty arrays / "unknown" when the data does not support an answer.`,
+      'Use ONLY the contact data and context supplied. Never invent facts: no made-up revenue, company size, founding year, skills, education, follower counts, carriers or locations.',
+      'Do NOT infer sensitive personal attributes (gender, ethnicity, cultural background, age, income, household, personality, health, religion).',
+      'Probabilities are rough estimates: give them only when supplied activity/engagement data supports it, explain the basis, and lower confidence when data is thin.',
+      `Today's date is ${todayIso()}.`,
+    ].join('\n'),
+    input: `Contact (JSON):\n${compact(contactData, 20000)}\n\nContext (JSON):\n${compact(context, 4000)}`,
+    schema: DETAIL_SCHEMA,
+    schemaName: 'contact_detail',
+    maxOutputTokens: 2200,
+  })
+
+  // Deterministic fields derived straight from the record.
+  const communicationFields: Record<string, any> = {}
+  if (contactData.email) {
+    const email = String(contactData.email)
+    const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    communicationFields.email = {
+      original: email,
+      validated: valid,
+      ...(valid ? { domain: extractEmailDomain(email), provider: getEmailProvider(email) } : {}),
+    }
+  }
+  if (contactData.phone) {
+    communicationFields.phone = { original: contactData.phone, formatted: formatPhoneNumber(String(contactData.phone)) }
+  }
+  if (contactData.address) communicationFields.address = { original: contactData.address }
+  if (contactData.socialProfiles && typeof contactData.socialProfiles === 'object') {
+    communicationFields.social = {}
+    for (const [platform, profile] of Object.entries(contactData.socialProfiles)) {
+      communicationFields.social[platform] = { original: profile }
+    }
+  }
+
+  const professionalFields: Record<string, any> = {}
+  if (contactData.jobTitle) {
+    professionalFields.jobTitle = {
+      original: contactData.jobTitle,
+      standardized: ai.professional.standardizedJobTitle ?? contactData.jobTitle,
+      seniority: ai.professional.seniority,
+      function: ai.professional.jobFunction,
+    }
+  }
+  if (contactData.company) professionalFields.company = { original: contactData.company }
+  if (contactData.experience) professionalFields.experience = { original: contactData.experience }
+  if (contactData.education) professionalFields.education = { original: contactData.education }
+
+  const personalFields: Record<string, any> = {}
+  if (contactData.name) {
+    personalFields.name = { original: contactData.name, formatted: String(contactData.name).trim(), components: parseNameComponents(String(contactData.name)) }
+  }
+  if (contactData.location) personalFields.demographics = { location: { original: contactData.location } }
+  if (contactData.preferences) personalFields.preferences = { original: contactData.preferences }
+
+  const engagementFields: Record<string, any> = {
+    metrics: {
+      overallScore: contactData.engagementScore ?? null,
+      emailEngagement: contactData.emailEngagement ?? null,
+      socialEngagement: contactData.socialEngagement ?? null,
+      websiteEngagement: contactData.websiteEngagement ?? null,
+    },
+    channels: { preferred: contactData.preferredChannel ?? ai.communication.preferredChannel },
+  }
+  if (contactData.interactions) engagementFields.interactions = { original: contactData.interactions }
+
+  const fieldsBySection: Record<string, any> = {
+    communication: communicationFields,
+    professional: professionalFields,
+    personal: personalFields,
+    engagement: engagementFields,
+  }
+  const insightsBySection: Record<string, any> = {
+    communication: ai.communication,
+    professional: {
+      influence: ai.professional.influence,
+      decisionMaking: ai.professional.decisionMaking,
+      opportunities: ai.professional.opportunities,
+    },
+    personal: ai.personal,
+    engagement: ai.engagement,
+  }
+
+  const specific = ['communication', 'professional', 'personal', 'engagement'].includes(type)
+
+  return {
+    originalData: contactData,
+    detailType: type,
+    enhancedFields: specific ? fieldsBySection[type] : fieldsBySection,
+    aiInsights: specific ? insightsBySection[type] : insightsBySection,
+    recommendations: ai.recommendations,
+    predictiveMetrics: {
+      nextInteraction: ai.predictive.nextInteractionSuggestion,
+      conversionProbability: ai.predictive.conversionProbability,
+      lifetimeValue: contactData.lifetimeValue ?? null,
+      churnProbability: ai.predictive.churnProbability,
+      basis: ai.predictive.basis,
+    },
+    dataGaps: ai.dataGaps,
+    confidence: ai.confidence,
+    model,
+    citations,
+    lastEnhanced: new Date().toISOString(),
+  }
 }

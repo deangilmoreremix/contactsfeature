@@ -7,6 +7,7 @@
 
 import { aiRespond } from './aiResponsesClient';
 import { logger } from './logger.service';
+import { isDemoContact, demoWebSearch, demoDelay, type DemoContactLike } from '../demo/demoFixtures';
 import type { SmartCRMTask } from '../config/ai';
 
 export interface WebSearchOptions {
@@ -22,6 +23,11 @@ export interface WebSearchOptions {
   includeSources?: boolean;
   task?: SmartCRMTask;
   maxOutputTokens?: number;
+  /**
+   * Pass the contact being researched. Demo/sample contacts get demo research (works offline);
+   * real contacts always use live web search and throw on failure.
+   */
+  demoContact?: DemoContactLike;
 }
 
 export interface WebSearchCitation {
@@ -71,6 +77,11 @@ class WebSearchService {
     options: WebSearchOptions = {}
   ): Promise<WebSearchResult> {
     const startTime = Date.now();
+
+    if (options.demoContact && isDemoContact(options.demoContact)) {
+      await demoDelay(800);
+      return demoWebSearch(query, options.demoContact);
+    }
 
     const result = await aiRespond({
       task: options.task ?? 'research',

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Settings, RotateCcw, Copy, Check, Mail } from "lucide-react";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
+import { callNetlify, isDemoContact } from "../../utils/authedFetch";
 import { saveSdrDraft } from "../../utils/sdrDraftUtils";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
 
@@ -27,6 +28,7 @@ export const ReactivationSDRAgent: React.FC<ReactivationSDRAgentProps> = ({ cont
       setContactId(contact.id);
     }
   }, [contact?.id]);
+  const isDemo = isDemoContact(contact);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ReactivationResponse | null>(null);
@@ -42,7 +44,11 @@ export const ReactivationSDRAgent: React.FC<ReactivationSDRAgentProps> = ({ cont
       body: result.body,
       agentType: 'reactivation-sdr',
     });
-    if (res.success) setDraftSaved(true);
+    if (res.success) {
+      setDraftSaved(true);
+    } else {
+      setError(res.error || "Failed to save draft");
+    }
   };
 
   const handleCopy = () => {
@@ -63,18 +69,11 @@ export const ReactivationSDRAgent: React.FC<ReactivationSDRAgentProps> = ({ cont
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/reactivation-sdr", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId, preferences: apiPreferences })
+      const json = await callNetlify<ReactivationResponse>("reactivation-sdr", {
+        ...{ contactId, preferences: apiPreferences },
+        // Demo contacts have no database record: ask the backend for its legacy demo output.
+        ...(isDemo ? { demo: true, contact: { name: contact?.name, email: contact?.email, company: contact?.company, title: contact?.title } } : {}),
       });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Reactivation request failed");
-      }
-
-      const json = (await res.json()) as ReactivationResponse;
       setResult(json);
     } catch (e: any) {
       console.error("[ReactivationSDRAgent] error:", e);

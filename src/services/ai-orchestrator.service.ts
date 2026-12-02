@@ -4,6 +4,7 @@
  */
 
 import { aiRespond } from './aiResponsesClient';
+import { isDemoContact, demoOrchestratorResult } from '../demo/demoFixtures';
 import { logger } from './logger.service';
 import { cacheService } from './cache.service';
 import { rateLimiter } from './rate-limiter.service';
@@ -88,6 +89,60 @@ export interface FunctionHandler {
   validate?: (params: any) => boolean;
   fallback?: (params: any, context: FunctionCall['context']) => Promise<any>;
 }
+
+const levelEnum = { type: 'string', enum: ['low', 'medium', 'high'] } as const;
+const nullableStr = { type: 'string' } as const; // optional props are made nullable server-side
+
+/** Strict JSON schemas for requests whose results the app consumes structurally. */
+const ORCHESTRATOR_SCHEMAS: Record<string, Record<string, unknown>> = {
+  contact_scoring: {
+    type: 'object',
+    required: ['score', 'breakdown', 'reasoning', 'recommendations', 'nextBestActions'],
+    properties: {
+      score: { type: 'number' },
+      breakdown: {
+        type: 'object',
+        required: ['fitScore', 'engagementScore', 'conversionProbability', 'urgencyScore'],
+        properties: { fitScore: { type: 'number' }, engagementScore: { type: 'number' }, conversionProbability: { type: 'number' }, urgencyScore: { type: 'number' } },
+      },
+      reasoning: { type: 'array', items: { type: 'string' } },
+      recommendations: { type: 'array', items: { type: 'string' } },
+      nextBestActions: { type: 'array', items: { type: 'string' } },
+    },
+  },
+  insights_generation: {
+    type: 'object',
+    required: ['insights'],
+    properties: {
+      insights: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['type', 'title', 'description', 'confidence', 'impact', 'category', 'actionable', 'suggestedActions', 'dataPoints'],
+          properties: {
+            type: { type: 'string', enum: ['opportunity', 'recommendation', 'risk', 'prediction', 'pattern'] },
+            title: nullableStr, description: nullableStr, confidence: { type: 'number' }, impact: levelEnum,
+            category: nullableStr, actionable: { type: 'boolean' },
+            suggestedActions: { type: 'array', items: { type: 'string' } },
+            dataPoints: { type: 'array', items: { type: 'string' } },
+          },
+        },
+      },
+    },
+  },
+  contact_enrichment: {
+    type: 'object',
+    required: ['phone', 'socialProfiles', 'industry', 'location', 'bio', 'notes'],
+    properties: {
+      phone: nullableStr,
+      socialProfiles: { type: 'object', properties: { linkedin: nullableStr, twitter: nullableStr, facebook: nullableStr, website: nullableStr } },
+      industry: nullableStr,
+      location: { type: 'object', properties: { city: nullableStr, state: nullableStr, country: nullableStr } },
+      bio: nullableStr,
+      notes: nullableStr,
+    },
+  },
+};
 
 class AIOrchestrator {
   private requestQueue: AIRequest[] = [];
@@ -579,8 +634,15 @@ class AIOrchestrator {
   }
 
   private async callOpenAI(request: AIRequest): Promise<any> {
+    // Demo/sample contacts use demo results (works offline, no API key). Real contacts always hit the API.
+    const demoContact = request.data?.contact;
+    if (demoContact && isDemoContact(demoContact)) {
+      return { result: demoOrchestratorResult(request.type, demoContact), model: 'demo', confidence: 80 };
+    }
+
     const task = request.type.includes('scoring') || request.type.includes('analytics') ? 'analysis' : 'communication';
     const { instructions, input } = this.createPromptForRequest(request);
+    const schema = ORCHESTRATOR_SCHEMAS[request.type];
 
     try {
       // Responses API via the authenticated server proxy; model tier + reasoning effort are chosen server-side.
@@ -589,9 +651,17 @@ class AIOrchestrator {
         instructions,
         input,
         ...(request.type === 'contact_enrichment' ? { webSearch: true } : {}),
+        ...(schema ? { jsonSchema: { name: request.type, schema, strict: true } } : {}),
         maxOutputTokens: 6000,
       });
-      return this.parseOpenAIResponse(request.type, { output_text: result.text });
+
+      let parsed = result.json;
+      if (parsed === undefined) {
+        const match = result.text.match(/\{[\s\S]*\}/);
+        if (!match) throw new Error(`The AI did not return structured data for ${request.type}`);
+        parsed = JSON.parse(match[0]);
+      }
+      return { result: parsed, model: result.model, confidence: 85 };
     } catch (error) {
       logger.error('OpenAI Responses API call failed', error as Error, undefined, {
         requestType: request.type,
@@ -726,30 +796,7 @@ Return JSON with: phone, socialProfiles, industry, location, bio, notes.`
     // Create structured responses based on request type
     switch (requestType) {
       case 'contact_scoring':
-        return {
-          score: Math.floor(Math.random() * 40) + 60, // 60-100
-          breakdown: {
-            fitScore: Math.floor(Math.random() * 30) + 70,
-            engagementScore: Math.floor(Math.random() * 40) + 60,
-            conversionProbability: Math.floor(Math.random() * 30) + 70,
-            urgencyScore: Math.floor(Math.random() * 40) + 60
-          },
-          reasoning: [
-            'Strong professional background in target industry',
-            'Recent company growth indicates opportunity',
-            'High engagement potential based on role'
-          ],
-          recommendations: [
-            'Schedule discovery call within 48 hours',
-            'Prepare customized value proposition',
-            'Research recent company developments'
-          ],
-          nextBestActions: [
-            'Send personalized introduction email',
-            'Connect on LinkedIn',
-            'Schedule 15-minute discovery call'
-          ]
-        };
+        throw new Error('The AI returned text instead of a structured score. Please try again.');
 
       case 'insights_generation':
         return {
@@ -1305,25 +1352,9 @@ Return JSON with: phone, socialProfiles, industry, location, bio, notes.`
     };
   }
 
-  private async updateScoreFallback(params: any, context: FunctionCall['context']): Promise<any> {
-    logger.warn('Using fallback for score update', undefined, {
-      
-      service: 'ai-orchestrator',
-      operation: 'fallback_used'
-    });
-
-    return {
-      score: Math.floor(Math.random() * 40) + 60, // 60-100
-      breakdown: {
-        fitScore: Math.floor(Math.random() * 30) + 70,
-        engagementScore: Math.floor(Math.random() * 40) + 60,
-        conversionProbability: Math.floor(Math.random() * 30) + 70,
-        urgencyScore: Math.floor(Math.random() * 40) + 60
-      },
-      reasoning: ['Basic scoring applied - AI service unavailable'],
-      recommendations: ['Review contact details', 'Schedule follow-up'],
-      nextBestActions: ['Send introduction email', 'Schedule discovery call']
-    };
+  private async updateScoreFallback(_params: any, _context: FunctionCall['context']): Promise<any> {
+    // Never fabricate a score: if the AI service is unavailable the caller should see the failure.
+    throw new Error('AI scoring is unavailable right now. The score was not changed.');
   }
 
   private async generateEmailFallback(params: any, context: FunctionCall['context']): Promise<any> {
@@ -1582,6 +1613,20 @@ Best regards,
     };
   }
 
+  private isPlausibleProfileUrl(platform: string, url: string): boolean {
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
+      const hosts: Record<string, string[]> = {
+        linkedin: ['linkedin.com'], twitter: ['twitter.com', 'x.com'], facebook: ['facebook.com'],
+        instagram: ['instagram.com'], github: ['github.com'],
+      };
+      const allowed = hosts[String(platform).toLowerCase()];
+      return allowed ? allowed.some(h => host === h || host.endsWith(`.${h}`)) : true;
+    } catch {
+      return false;
+    }
+  }
+
   private async verifySocialProfiles(params: any, context: FunctionCall['context']): Promise<any> {
     const { contactId, profiles } = params;
 
@@ -1589,17 +1634,17 @@ Best regards,
 
     for (const profile of profiles) {
       try {
-        // This would typically make actual API calls to verify profiles
-        // For now, we'll simulate verification
-        const isValid = Math.random() > 0.2; // 80% success rate
+        // Browsers cannot reliably probe third-party profile URLs (CORS), so this validates the URL
+        // format and platform host only. It never claims a profile is "active".
+        const isValid = this.isPlausibleProfileUrl(profile.platform, profile.url);
 
         verificationResults.push({
           platform: profile.platform,
           url: profile.url,
           isValid,
-          status: isValid ? 'active' : 'inactive',
+          status: isValid ? 'format_valid' : 'invalid_format',
           lastVerified: new Date().toISOString(),
-          confidence: isValid ? 90 : 30
+          confidence: isValid ? 50 : 10
         });
       } catch (error) {
         verificationResults.push({

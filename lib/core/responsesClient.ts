@@ -1,263 +1,243 @@
 /**
- * GPT-5.2 Responses API Client
- * Advanced client supporting reasoning, verbosity, custom tools, and context management
+ * OpenAI Responses API client (server-side).
+ * - snake_case request body as the API expects; never sends temperature / max_tokens
+ * - reads output by concatenating every output_text part (never output[0])
+ * - runToolLoop executes function_call items and feeds back function_call_output
  */
 
-import { openai } from "./openaiClient";
+import { getOpenAI } from "./openaiClient";
 import { logger } from "./logger";
+import { getTier, resolveModelTier, ModelTier, ReasoningEffort } from "./modelConfig";
 
-export interface ReasoningConfig {
-  effort: "none" | "low" | "medium" | "high" | "xhigh";
-  generateSummary?: "auto" | "never";
-  summary?: any[];
-}
-
-export interface VerbosityConfig {
-  level: "low" | "medium" | "high";
-}
-
-export interface CustomTool {
-  type: "custom" | "function";
+export interface FunctionTool {
+  type: "function";
   name: string;
-  description: string;
-  parameters?: any;
-  grammar?: string; // For constrained outputs
+  description?: string;
+  parameters: any;
+  strict?: boolean;
 }
 
-export interface ToolChoice {
-  type: "allowed_tools";
-  mode: "auto" | "required";
-  tools: string[]; // Tool names
-}
+export type ResponsesTool = FunctionTool | { type: "web_search"; [k: string]: any } | { type: string; [k: string]: any };
 
 export interface ResponsesAPIRequest {
-  model: string;
+  model?: string;
+  tier?: ModelTier;
+  effort?: ReasoningEffort;
   input: any[] | string;
   instructions?: string;
-  reasoning?: ReasoningConfig;
-  text?: {
-    format?: any;
-    verbosity?: "low" | "medium" | "high";
-  };
-  tools?: CustomTool[];
-  toolChoice?: ToolChoice | "auto" | "required";
+  tools?: ResponsesTool[];
+  toolChoice?: "auto" | "required" | "none" | { type: string; name?: string };
+  jsonSchema?: { name?: string; schema: any; strict?: boolean };
+  verbosity?: "low" | "medium" | "high";
   previousResponseId?: string;
-  include?: string[];
+  conversationId?: string;
   store?: boolean;
-  temperature?: number;
   maxOutputTokens?: number;
 }
 
-export interface ReasoningItem {
-  id: string;
-  type: "reasoning";
-  summary?: any[];
-  encryptedContent?: string;
-}
-
-export interface MessageItem {
-  id: string;
-  type: "message";
-  role: "user" | "assistant";
-  content: Array<{
-    type: "input_text" | "output_text";
-    text: string;
-    annotations?: any[];
-  }>;
-  status: "completed" | "incomplete";
-}
-
-export interface FunctionCallItem {
-  id: string;
-  type: "function_call";
-  name: string;
-  arguments: string;
+export interface FunctionCall {
   callId: string;
-  status: "completed" | "failed";
+  name: string;
+  arguments: any;
 }
 
-export type ResponseOutputItem = ReasoningItem | MessageItem | FunctionCallItem;
-
-export interface ResponsesAPIResponse {
+export interface NormalizedResponse {
   id: string;
-  createdAt: number;
   model: string;
-  output: ResponseOutputItem[];
-  usage: {
-    inputTokens: number;
-    inputTokensDetails: {
-      cachedTokens: number;
-    };
-    outputTokens: number;
-    outputTokensDetails: {
-      reasoningTokens: number;
-    };
-    totalTokens: number;
-  };
-  reasoning?: {
-    effort: string;
-    generateSummary?: string;
-    summary?: any[];
-  };
-  incompleteDetails?: any;
-  error?: any;
-  status: "completed" | "incomplete" | "failed";
+  status: string;
+  output: any[];
+  text: string;
+  functionCalls: FunctionCall[];
+  usage: any;
 }
 
-/**
- * Enhanced GPT-5.2 Responses API client with full feature support
- */
+export type ToolHandler = (args: any, ctx: { callId: string; turn: number }) => Promise<any> | any;
+
+/** Accept chat-style tool definitions ({type:'function', function:{...}}) and Responses-style ones. */
+export function toResponsesTool(tool: any): ResponsesTool {
+  if (tool?.type === "function" && tool.function) {
+    const f = tool.function;
+    return { type: "function", name: f.name, description: f.description || "", parameters: f.parameters || { type: "object", properties: {} }, strict: false };
+  }
+  return tool;
+}
+
+export function extractText(output: any[] = []): string {
+  const parts: string[] = [];
+  for (const item of output) {
+    if (item?.type !== "message") continue;
+    for (const c of item.content || []) {
+      if (c.type === "output_text" && typeof c.text === "string") parts.push(c.text);
+    }
+  }
+  return parts.join("");
+}
+
+export function extractFunctionCalls(output: any[] = []): FunctionCall[] {
+  return output
+    .filter((i) => i?.type === "function_call")
+    .map((i) => {
+      let args: any = {};
+      try {
+        args = JSON.parse(i.arguments || "{}");
+      } catch {
+        /* keep {} */
+      }
+      return { callId: i.call_id, name: i.name, arguments: args };
+    });
+}
+
+function strictify(schema: any): any {
+  if (Array.isArray(schema)) return schema.map(strictify);
+  if (!schema || typeof schema !== "object") return schema;
+  const out: any = { ...schema };
+  if (out.items) out.items = strictify(out.items);
+  for (const k of ["anyOf", "oneOf", "allOf"]) if (out[k]) out[k] = out[k].map(strictify);
+  if (out.properties) {
+    const required = new Set<string>(out.required || []);
+    const props: any = {};
+    for (const [name, value] of Object.entries(out.properties)) {
+      let p: any = strictify(value);
+      if (!required.has(name) && p?.type) {
+        const types = Array.isArray(p.type) ? p.type : [p.type];
+        if (!types.includes("null")) p = { ...p, type: [...types, "null"], ...(p.enum ? { enum: [...p.enum, null] } : {}) };
+      }
+      props[name] = p;
+    }
+    out.properties = props;
+    out.required = Object.keys(props);
+    out.additionalProperties = false;
+  }
+  return out;
+}
+
+function buildBody(request: ResponsesAPIRequest): any {
+  const { tier, model } = resolveModelTier(request.model, request.tier);
+  const cfg = getTier(tier || "default");
+  const body: any = {
+    model: model || cfg.model,
+    input: request.input,
+    reasoning: { effort: request.effort || cfg.effort },
+    store: request.store === true || !!request.previousResponseId || !!request.conversationId
+  };
+  if (cfg.mode && !model) body.reasoning.mode = cfg.mode;
+  if (request.instructions) body.instructions = request.instructions;
+  if (request.tools?.length) body.tools = request.tools.map(toResponsesTool);
+  if (request.toolChoice) body.tool_choice = request.toolChoice;
+  if (request.maxOutputTokens) body.max_output_tokens = request.maxOutputTokens;
+  if (request.previousResponseId) body.previous_response_id = request.previousResponseId;
+  if (request.conversationId) body.conversation = request.conversationId;
+  const text: any = {};
+  if (request.verbosity) text.verbosity = request.verbosity;
+  if (request.jsonSchema) {
+    const strict = request.jsonSchema.strict !== false;
+    text.format = {
+      type: "json_schema",
+      name: request.jsonSchema.name || "result",
+      schema: strict ? strictify(request.jsonSchema.schema) : request.jsonSchema.schema,
+      strict
+    };
+  }
+  if (Object.keys(text).length) body.text = text;
+  return body;
+}
+
 export class ResponsesClient {
-  private reasoningItems: Map<string, ReasoningItem> = new Map();
-
-  /**
-   * Make a request to GPT-5.2 using the Responses API
-   */
-  async createResponse(request: ResponsesAPIRequest): Promise<ResponsesAPIResponse> {
-    const startTime = Date.now();
-
+  async createResponse(request: ResponsesAPIRequest): Promise<NormalizedResponse> {
+    const started = Date.now();
+    const body = buildBody(request);
     try {
-      logger.debug("Making GPT-5.2 Responses API request", {
-        model: request.model,
-        hasTools: !!request.tools?.length,
-        reasoningEffort: request.reasoning?.effort,
-        verbosity: request.text?.verbosity
-      });
+      const response: any = await getOpenAI().responses.create(body);
 
-      // Add reasoning items from previous responses if available
-      if (request.previousResponseId) {
-        const previousItems = this.getReasoningItemsForResponse(request.previousResponseId);
-        if (previousItems.length > 0) {
-          request.input = Array.isArray(request.input)
-            ? [...previousItems, ...request.input]
-            : [request.input];
-        }
+      if (response.status === "incomplete") {
+        const reason = response.incomplete_details?.reason;
+        throw new Error(`Response incomplete${reason ? `: ${reason}` : ""}. Increase maxOutputTokens.`);
+      }
+      if (response.status === "failed") {
+        throw new Error(response.error?.message || "OpenAI response failed");
       }
 
-      const response = await openai.responses.create(request as any);
-
-      const result: ResponsesAPIResponse = {
+      const result: NormalizedResponse = {
         id: response.id,
-        createdAt: response.created_at,
         model: response.model,
-        output: response.output,
-        usage: response.usage,
-        reasoning: response.reasoning,
-        incompleteDetails: response.incomplete_details,
-        error: response.error,
-        status: response.status
+        status: response.status,
+        output: response.output || [],
+        text: extractText(response.output),
+        functionCalls: extractFunctionCalls(response.output),
+        usage: response.usage
       };
-
-      // Store reasoning items for future use
-      this.storeReasoningItems(result.id, result.output);
-
-      logger.info("GPT-5.2 Responses API request completed", {
+      logger.info("Responses API request completed", {
         responseId: result.id,
         model: result.model,
-        inputTokens: result.usage.inputTokens,
-        outputTokens: result.usage.outputTokens,
-        reasoningTokens: result.usage.outputTokensDetails.reasoningTokens,
-        processingTime: Date.now() - startTime
+        inputTokens: result.usage?.input_tokens,
+        outputTokens: result.usage?.output_tokens,
+        reasoningTokens: result.usage?.output_tokens_details?.reasoning_tokens,
+        processingTime: Date.now() - started
       });
-
       return result;
-
     } catch (error) {
-      logger.error("GPT-5.2 Responses API request failed", error as Error, {
-        model: request.model,
-        processingTime: Date.now() - startTime
-      });
+      logger.error("Responses API request failed", { error: (error as Error).message, model: body.model, processingTime: Date.now() - started });
       throw error;
     }
   }
 
   /**
-   * Extract text content from response output
+   * Runs the model until it stops requesting tools or maxTurns is reached.
+   * Handler errors are returned to the model as {"error": "..."} instead of aborting the loop.
+   * The final allowed turn forces tool_choice "none"; if the model still wants tools the loop throws.
    */
-  extractTextContent(output: ResponseOutputItem[]): string {
-    const messageItem = output.find(
-      item => item.type === "message" && item.role === "assistant"
-    ) as MessageItem;
+  async runToolLoop(
+    request: ResponsesAPIRequest & { handlers: Record<string, ToolHandler>; maxTurns?: number }
+  ): Promise<{ text: string; json?: any; toolCalls: Array<{ name: string; arguments: any; output: any; error?: string; turn: number }>; turns: number; responseId: string; usage: any }> {
+    const { handlers, maxTurns = 6, ...base } = request;
+    let input: any[] = typeof base.input === "string" ? [{ role: "user", content: base.input }] : [...base.input];
+    const toolCalls: Array<{ name: string; arguments: any; output: any; error?: string; turn: number }> = [];
+    const turns = Math.max(1, maxTurns);
 
-    if (!messageItem?.content) return "";
+    for (let turn = 1; turn <= turns; turn++) {
+      const last = turn === turns;
+      const response = await this.createResponse({
+        ...base,
+        input,
+        toolChoice: last && base.tools?.length ? "none" : base.toolChoice
+      });
 
-    return messageItem.content
-      .filter(content => content.type === "output_text")
-      .map(content => content.text)
-      .join("");
-  }
-
-  /**
-   * Extract reasoning summaries from response
-   */
-  extractReasoningSummaries(output: ResponseOutputItem[]): any[] {
-    const reasoningItem = output.find(item => item.type === "reasoning") as ReasoningItem;
-    return reasoningItem?.summary || [];
-  }
-
-  /**
-   * Extract function calls from response
-   */
-  extractFunctionCalls(output: ResponseOutputItem[]): FunctionCallItem[] {
-    return output.filter(item => item.type === "function_call") as FunctionCallItem[];
-  }
-
-  /**
-   * Store reasoning items for future responses
-   */
-  private storeReasoningItems(responseId: string, output: ResponseOutputItem[]): void {
-    const reasoningItems = output.filter(item => item.type === "reasoning") as ReasoningItem[];
-    reasoningItems.forEach(item => {
-      this.reasoningItems.set(`${responseId}_${item.id}`, item);
-    });
-  }
-
-  /**
-   * Get reasoning items for a previous response
-   */
-  private getReasoningItemsForResponse(responseId: string): ReasoningItem[] {
-    const items: ReasoningItem[] = [];
-    for (const [key, item] of this.reasoningItems) {
-      if (key.startsWith(`${responseId}_`)) {
-        items.push(item);
-      }
-    }
-    return items;
-  }
-
-  /**
-   * Clear stored reasoning items (for memory management)
-   */
-  clearReasoningItems(responseId?: string): void {
-    if (responseId) {
-      // Clear items for specific response
-      for (const key of this.reasoningItems.keys()) {
-        if (key.startsWith(`${responseId}_`)) {
-          this.reasoningItems.delete(key);
+      if (!response.functionCalls.length) {
+        const result: any = { text: response.text, toolCalls, turns: turn, responseId: response.id, usage: response.usage };
+        if (base.jsonSchema) {
+          try {
+            result.json = JSON.parse(response.text);
+          } catch {
+            throw new Error("Model did not return valid JSON for the requested schema");
+          }
         }
+        return result;
       }
-    } else {
-      // Clear all items
-      this.reasoningItems.clear();
-    }
-  }
+      if (last) throw new Error(`Tool loop exceeded maxTurns (${maxTurns})`);
 
-  /**
-   * Get usage statistics
-   */
-  getUsageStats(): {
-    totalReasoningItems: number;
-    cacheHitRate: number;
-    averageReasoningTokens: number;
-  } {
-    // This would be enhanced with actual metrics tracking
-    return {
-      totalReasoningItems: this.reasoningItems.size,
-      cacheHitRate: 0, // To be implemented
-      averageReasoningTokens: 0 // To be implemented
-    };
+      const outputs: any[] = [];
+      for (const call of response.functionCalls) {
+        const handler = handlers[call.name];
+        let output: any;
+        let error: string | undefined;
+        if (!handler) {
+          error = `Unknown tool: ${call.name}`;
+          output = { error };
+        } else {
+          try {
+            output = await handler(call.arguments, { callId: call.callId, turn });
+          } catch (e: any) {
+            error = e?.message || "Tool failed";
+            output = { error };
+          }
+        }
+        toolCalls.push({ name: call.name, arguments: call.arguments, output, error, turn });
+        outputs.push({ type: "function_call_output", call_id: call.callId, output: typeof output === "string" ? output : JSON.stringify(output ?? null) });
+      }
+      input = [...input, ...response.output, ...outputs];
+    }
+    throw new Error("Tool loop ended unexpectedly");
   }
 }
 
-// Export singleton instance
 export const responsesClient = new ResponsesClient();

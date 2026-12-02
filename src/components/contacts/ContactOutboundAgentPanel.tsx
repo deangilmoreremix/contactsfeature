@@ -4,6 +4,7 @@ import { SmartTooltip } from '../ui/SmartTooltip';
 import { OUTBOUND_PERSONAS, getPersonaById, OutboundPersonaId } from '../../agents/personas';
 import { Contact } from '../../types/contact';
 import { supabase } from '../../lib/supabase';
+import { isDemoContact } from '../../demo/demoFixtures';
 import {
   startSdrAutopilot,
   pauseSdrAutopilot,
@@ -78,14 +79,20 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
   const [showPersonaDropdown, setShowPersonaDropdown] = useState(false);
   const [showModeDropdown, setShowModeDropdown] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const isDemo = isDemoContact(contact as any);
 
   useEffect(() => {
     const loadSettings = async () => {
-      const { data } = await supabase
+      if (isDemo) return; // demo contacts have no stored agent settings
+      const { data, error: settingsError } = await supabase
         .from('contact_agent_settings')
         .select('*')
         .eq('contact_id', contact.id)
         .maybeSingle();
+      if (settingsError) {
+        setActionError(`Could not load agent settings: ${settingsError.message}`);
+        return;
+      }
       if (data) {
         setSettings({
           personaId: data.persona_id || data.agent_key || 'cold_saas_founder',
@@ -109,7 +116,7 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
         setAutopilotStatus(stateData.status);
       }
     };
-    loadSettings();
+    loadSettings().catch(e => setActionError(e instanceof Error ? e.message : 'Could not load agent settings'));
   }, [contact.id]);
 
   const handleSettingChange = (key: keyof ContactAgentSettings, value: any) => {
@@ -118,9 +125,14 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
     onSettingsChange?.(newSettings);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (): Promise<boolean> => {
     setIsLoading(true);
     setActionError(null);
+    if (isDemo) {
+      setLastActivity(`Demo contact: settings kept locally - ${new Date().toLocaleTimeString()}`);
+      setIsLoading(false);
+      return true;
+    }
     try {
       const { error } = await supabase
         .from('contact_agent_settings')
@@ -138,9 +150,11 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
         }, { onConflict: 'contact_id' });
       if (error) throw error;
       setLastActivity(`Settings saved - ${new Date().toLocaleTimeString()}`);
+      return true;
     } catch (error) {
       console.error('Failed to save agent settings:', error);
-      setActionError('Failed to save settings');
+      setActionError(`Failed to save settings: ${(error as any)?.message || 'unknown error'}`);
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -150,7 +164,13 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
     setIsLoading(true);
     setActionError(null);
     try {
-      await handleSave();
+      if (!(await handleSave())) return;
+      if (isDemo) {
+        setAutopilotStatus('active');
+        setSettings(prev => ({ ...prev, autopilotEnabled: true, isEnabled: true }));
+        setLastActivity(`Demo autopilot started (simulated, nothing is sent) - ${new Date().toLocaleTimeString()}`);
+        return;
+      }
       const result = await startSdrAutopilot({
         contactId: contact.id,
         personaId: settings.personaId,
@@ -171,6 +191,11 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
     setIsLoading(true);
     setActionError(null);
     try {
+      if (isDemo) {
+        setAutopilotStatus('paused');
+        setLastActivity(`Demo autopilot paused (simulated) - ${new Date().toLocaleTimeString()}`);
+        return;
+      }
       const result = await pauseSdrAutopilot(contact.id);
       if (!result.success) throw new Error(result.error || 'Failed to pause');
       setAutopilotStatus('paused');
@@ -186,6 +211,11 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
     setIsLoading(true);
     setActionError(null);
     try {
+      if (isDemo) {
+        setAutopilotStatus('active');
+        setLastActivity(`Demo autopilot resumed (simulated) - ${new Date().toLocaleTimeString()}`);
+        return;
+      }
       const result = await resumeSdrAutopilot(contact.id);
       if (!result.success) throw new Error(result.error || 'Failed to resume');
       setAutopilotStatus('active');
@@ -201,6 +231,11 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
     setIsLoading(true);
     setActionError(null);
     try {
+      if (isDemo) {
+        setAutopilotStatus('stopped');
+        setLastActivity(`Demo autopilot stopped (simulated) - ${new Date().toLocaleTimeString()}`);
+        return;
+      }
       const result = await stopSdrAutopilot(contact.id);
       if (!result.success) throw new Error(result.error || 'Failed to stop');
       setAutopilotStatus('stopped');
@@ -214,9 +249,19 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
   };
 
   const handleLoadLogs = async () => {
-    const result = await getAutopilotLogs(contact.id);
-    setLogs(result.logs as AutopilotLog[]);
-    setShowLogs(true);
+    setActionError(null);
+    if (isDemo) {
+      setLogs([]);
+      setShowLogs(true);
+      return;
+    }
+    try {
+      const result = await getAutopilotLogs(contact.id);
+      setLogs(result.logs as AutopilotLog[]);
+      setShowLogs(true);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Failed to load autopilot logs');
+    }
   };
 
   const selectedPersona = getPersonaById(settings.personaId as OutboundPersonaId);

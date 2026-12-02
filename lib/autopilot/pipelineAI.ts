@@ -35,8 +35,8 @@ Return JSON in this format:
   `;
 
   const res = await callOpenAI(prompt, {
-    model: "gpt-4.1",
-    temperature: 0.3
+    tier: "thinking",
+    jsonSchema: { name: "pipeline_ai", schema: { type: "object", properties: { summary: { type: "string" }, next_action: { type: "string" }, risk_score: { type: "number" }, reason: { type: "string" } }, required: ["summary", "next_action", "risk_score", "reason"] } }
   });
 
   let parsed: any;

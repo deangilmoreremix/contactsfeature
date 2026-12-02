@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Value Propositions Edge Function - ProductIntel Pro
@@ -18,6 +19,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface ValuePropositionRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
   audienceProfile: {
     persona: string;
     role: string;
@@ -172,7 +175,6 @@ interface ValueProposition {
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
@@ -194,7 +196,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -220,8 +222,24 @@ serve(async (req) => {
       )
     }
 
-    // Generate value proposition
-    const valueProposition = await generateValueProposition(requestData)
+    let valueProposition: any
+    let modelUsed = 'demo-heuristic'
+
+    if (requestData.demo === true) {
+      valueProposition = await generateValueProposition(requestData)
+    } else {
+      try {
+        const generated = await generateValuePropositionWithModel(requestData)
+        valueProposition = generated.valueProposition
+        modelUsed = generated.model
+      } catch (aiError) {
+        console.error('Value proposition model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI value proposition generation failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the value proposition generation
     await supabaseClient
@@ -229,13 +247,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'value-propositions',
-        model_id: 'value-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(valueProposition).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ valueProposition }),
+      JSON.stringify({ valueProposition, model: modelUsed }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -1058,4 +1076,203 @@ function generateCompanySizeAdjustments(companySize: number, category: string): 
   }
 
   return adjustments
+}
+
+const VP_STR_ARR = { type: "array", items: { type: "string" } };
+const VP_PAIRS = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: { key: { type: "string" }, value: { type: "string" } },
+    required: ["key", "value"],
+  },
+};
+
+const VALUE_PROP_SCHEMA = {
+  type: "object",
+  properties: {
+    headline: { type: "string" },
+    subheadline: { type: "string" },
+    keyMessage: { type: "string" },
+    valueStatement: { type: "string" },
+    rationalBenefits: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          benefit: { type: "string" },
+          impact: { type: "string" },
+          quantification: { type: "string", description: "Only a supplied provenResults figure, else 'To be quantified with the customer'" },
+          timeframe: { type: "string" },
+        },
+        required: ["benefit", "impact", "quantification", "timeframe"],
+      },
+    },
+    emotionalBenefits: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { benefit: { type: "string" }, connection: { type: "string" }, psychologicalDriver: { type: "string" } },
+        required: ["benefit", "connection", "psychologicalDriver"],
+      },
+    },
+    riskReduction: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { risk: { type: "string" }, mitigation: { type: "string" }, assurance: { type: "string" } },
+        required: ["risk", "mitigation", "assurance"],
+      },
+    },
+    differentiation: VP_STR_ARR,
+    competitiveAdvantages: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { advantage: { type: "string" }, competitorWeakness: { type: "string" }, customerBenefit: { type: "string" } },
+        required: ["advantage", "competitorWeakness", "customerBenefit"],
+      },
+    },
+    uniqueValueProposition: { type: "string" },
+    positioningStatement: { type: "string" },
+    primaryAction: {
+      type: "object",
+      properties: { action: { type: "string" }, reason: { type: "string" }, urgency: { type: "string" }, nextStep: { type: "string" } },
+      required: ["action", "reason", "urgency", "nextStep"],
+    },
+    secondaryActions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { action: { type: "string" }, purpose: { type: "string" }, timing: { type: "string" } },
+        required: ["action", "purpose", "timing"],
+      },
+    },
+    objectionHandling: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { objection: { type: "string" }, response: { type: "string" } },
+        required: ["objection", "response"],
+      },
+    },
+    emailTemplates: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { subject: { type: "string" }, body: { type: "string" }, purpose: { type: "string" }, tone: { type: "string" } },
+        required: ["subject", "body", "purpose", "tone"],
+      },
+    },
+    talkingPoints: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { point: { type: "string" }, supportingData: { type: "string" }, transition: { type: "string" } },
+        required: ["point", "supportingData", "transition"],
+      },
+    },
+    presentationSlides: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { title: { type: "string" }, content: { type: "string" }, visualSuggestion: { type: "string" }, keyTakeaway: { type: "string" } },
+        required: ["title", "content", "visualSuggestion", "keyTakeaway"],
+      },
+    },
+    oneLiner: { type: "string" },
+    elevatorPitch: { type: "string" },
+    dynamicElements: VP_PAIRS,
+    industrySpecificContent: VP_STR_ARR,
+    roleSpecificMessaging: VP_STR_ARR,
+    companySizeAdjustments: VP_STR_ARR,
+  },
+  required: [
+    "headline", "subheadline", "keyMessage", "valueStatement", "rationalBenefits", "emotionalBenefits", "riskReduction", "differentiation",
+    "competitiveAdvantages", "uniqueValueProposition", "positioningStatement", "primaryAction", "secondaryActions", "objectionHandling",
+    "emailTemplates", "talkingPoints", "presentationSlides", "oneLiner", "elevatorPitch", "dynamicElements", "industrySpecificContent",
+    "roleSpecificMessaging", "companySizeAdjustments",
+  ],
+};
+
+async function generateValuePropositionWithModel(
+  request: ValuePropositionRequest,
+): Promise<{ valueProposition: ValueProposition; model: string }> {
+  const { audienceProfile, productContext, competitiveContext, situationalContext, customization } = request
+  const proven = productContext.provenResults ?? []
+
+  const { data, model } = await createStructured<any>({
+    tier: "default",
+    instructions:
+      "You are a B2B messaging strategist crafting a persona-specific value proposition and ready-to-use sales assets. " +
+      "Use ONLY the supplied audience, product, competitive and situational data. NEVER invent metrics, percentages, customer names, testimonials, case studies, awards or competitor weaknesses that are not supplied. " +
+      "Quantified claims may only repeat the supplied provenResults (exactly as given); otherwise use qualitative language or 'To be quantified with the customer'. " +
+      "Competitor weaknesses must come from the supplied competitive context; if none are supplied, state the customer benefit and set competitorWeakness to 'Not specified'. " +
+      "Match tone '" + (customization?.tone ?? 'professional') + "', emphasize '" + (customization?.focus ?? 'roi') + "', length '" + (customization?.length ?? 'standard') + "'. " +
+      (customization?.includeMetrics === false ? "Do not include metrics. " : "") +
+      "Email templates must be complete and ready to send, using placeholders like {{first_name}} for unknown personal details. " +
+      "Keep industrySpecificContent, roleSpecificMessaging and companySizeAdjustments to short bullet strings.",
+    input: JSON.stringify({ audienceProfile, productContext, competitiveContext: competitiveContext ?? null, situationalContext: situationalContext ?? null, customization: customization ?? null }),
+    schema: VALUE_PROP_SCHEMA,
+    schemaName: "value_proposition",
+    maxOutputTokens: 6000,
+  })
+
+  const objectionHandling: Record<string, string> = {}
+  for (const o of data.objectionHandling ?? []) objectionHandling[o.objection] = o.response
+  const dynamicElements: Record<string, string> = {}
+  for (const d of data.dynamicElements ?? []) dynamicElements[d.key] = d.value
+
+  const valueProposition: ValueProposition = {
+    propositionId: `valueprop_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+    coreProposition: {
+      headline: data.headline,
+      subheadline: data.subheadline,
+      keyMessage: data.keyMessage,
+      valueStatement: data.valueStatement,
+    },
+    audienceSpecificValue: {
+      rationalBenefits: data.rationalBenefits,
+      emotionalBenefits: data.emotionalBenefits,
+      riskReduction: data.riskReduction,
+    },
+    competitivePositioning: {
+      differentiation: data.differentiation,
+      competitiveAdvantages: data.competitiveAdvantages,
+      uniqueValueProposition: data.uniqueValueProposition,
+      positioningStatement: data.positioningStatement,
+    },
+    proofPoints: {
+      // Quantitative proof is passed through from the supplied provenResults; nothing is generated.
+      quantitativeProof: customization?.includeMetrics === false ? [] : proven.map((r) => ({
+        metric: r.metric,
+        result: r.improvement,
+        context: [r.industry, r.timeframe].filter(Boolean).join(', '),
+        source: 'Supplied by seller',
+      })),
+      // No testimonials or case studies were supplied, so none are generated.
+      qualitativeProof: [],
+      caseStudies: [],
+    },
+    callToAction: {
+      primaryAction: data.primaryAction,
+      secondaryActions: data.secondaryActions,
+      objectionHandling,
+    },
+    communicationAssets: {
+      emailTemplates: data.emailTemplates,
+      talkingPoints: data.talkingPoints,
+      presentationSlides: data.presentationSlides,
+      oneLiner: data.oneLiner,
+      elevatorPitch: data.elevatorPitch,
+    },
+    personalization: {
+      dynamicElements,
+      industrySpecificContent: { notes: data.industrySpecificContent },
+      roleSpecificMessaging: { notes: data.roleSpecificMessaging },
+      companySizeAdjustments: { notes: data.companySizeAdjustments },
+    },
+  }
+
+  return { valueProposition, model }
 }

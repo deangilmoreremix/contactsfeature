@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Sales Training Edge Function - ProductIntel Pro
@@ -18,6 +19,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface SalesTrainingRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
   salesRepProfile: {
     name: string;
     experience: number; // years
@@ -264,7 +267,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -291,7 +294,24 @@ serve(async (req) => {
     }
 
     // Generate personalized sales training
-    const training = await generateSalesTraining(requestData)
+    let training: any
+    let modelUsed = 'demo-heuristic'
+
+    if (requestData.demo === true) {
+      training = await generateSalesTraining(requestData)
+    } else {
+      try {
+        const generated = await generateSalesTrainingWithModel(requestData)
+        training = generated.training
+        modelUsed = generated.model
+      } catch (aiError) {
+        console.error('Sales training model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI sales training generation failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the training generation
     await supabaseClient
@@ -299,13 +319,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'sales-training',
-        model_id: 'training-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(training).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ training }),
+      JSON.stringify({ training, model: modelUsed }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -1307,4 +1327,309 @@ function createAdvancedTraining(salesRepProfile: any): any {
     prerequisites,
     expectedOutcomes
   }
+}
+
+const ST_STR_ARR = { type: "array", items: { type: "string" } };
+
+const SALES_TRAINING_SCHEMA = {
+  type: "object",
+  properties: {
+    skillGaps: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          skill: { type: "string", description: "A key from the supplied skillAssessment" },
+          targetLevel: { type: "number", description: "1-10" },
+          priority: { type: "string", enum: ["high", "medium", "low"] },
+        },
+        required: ["skill", "targetLevel", "priority"],
+      },
+    },
+    strengths: ST_STR_ARR,
+    developmentAreas: ST_STR_ARR,
+    modules: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          moduleId: { type: "string" },
+          title: { type: "string" },
+          description: { type: "string" },
+          duration: { type: "string" },
+          difficulty: { type: "string" },
+          skills: ST_STR_ARR,
+          prerequisites: ST_STR_ARR,
+          learningObjectives: ST_STR_ARR,
+          content: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                type: { type: "string", enum: ["video", "interactive", "reading", "exercise", "assessment"] },
+                title: { type: "string" },
+                duration: { type: "string" },
+                content: { type: "string", description: "The actual lesson text, exercise instructions or assessment prompt" },
+                keyTakeaways: ST_STR_ARR,
+              },
+              required: ["type", "title", "duration", "content", "keyTakeaways"],
+            },
+          },
+        },
+        required: ["moduleId", "title", "description", "duration", "difficulty", "skills", "prerequisites", "learningObjectives", "content"],
+      },
+    },
+    estimatedCompletion: { type: "string" },
+    learningMilestones: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { milestone: { type: "string" }, skills: ST_STR_ARR, assessment: { type: "string" } },
+        required: ["milestone", "skills", "assessment"],
+      },
+    },
+    dealSpecificTraining: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          company: { type: "string", description: "Company name copied from upcomingDeals" },
+          focusAreas: ST_STR_ARR,
+          preparationMaterials: ST_STR_ARR,
+          practiceScenarios: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { scenario: { type: "string" }, objectives: ST_STR_ARR, preparation: { type: "string" } },
+              required: ["scenario", "objectives", "preparation"],
+            },
+          },
+        },
+        required: ["company", "focusAreas", "preparationMaterials", "practiceScenarios"],
+      },
+    },
+    rolePlayingExercises: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          scenario: { type: "string" },
+          buyerPersona: { type: "string" },
+          keyChallenges: ST_STR_ARR,
+          successCriteria: ST_STR_ARR,
+          debriefQuestions: ST_STR_ARR,
+        },
+        required: ["scenario", "buyerPersona", "keyChallenges", "successCriteria", "debriefQuestions"],
+      },
+    },
+    objectionPractice: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          objection: { type: "string", description: "One of the supplied commonObjections or objectionLibrary keys" },
+          recommendedResponse: { type: "string", description: "Grounded in the supplied objectionLibrary/product facts" },
+          practiceScript: { type: "string" },
+          followUp: { type: "string" },
+        },
+        required: ["objection", "recommendedResponse", "practiceScript", "followUp"],
+      },
+    },
+    productTraining: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          product: { type: "string" },
+          modules: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { topic: { type: "string" }, content: { type: "string" }, assessment: { type: "string" } },
+              required: ["topic", "content", "assessment"],
+            },
+          },
+          certificationRequirements: ST_STR_ARR,
+          certificationAssessment: { type: "string" },
+        },
+        required: ["product", "modules", "certificationRequirements", "certificationAssessment"],
+      },
+    },
+    differentiationTraining: ST_STR_ARR,
+    presentationModules: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { skill: { type: "string" }, exercises: ST_STR_ARR, assessment: { type: "string" } },
+        required: ["skill", "exercises", "assessment"],
+      },
+    },
+    deliveryTips: ST_STR_ARR,
+    audienceAnalysis: ST_STR_ARR,
+    discoveryQuestions: ST_STR_ARR,
+    qualificationQuestions: ST_STR_ARR,
+    objectionQuestions: ST_STR_ARR,
+    questioningScenarios: ST_STR_ARR,
+    listeningTechniques: ST_STR_ARR,
+    listeningExercises: ST_STR_ARR,
+    listeningFeedback: ST_STR_ARR,
+    metricTargets: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          metric: { type: "string", enum: ["quotaAttainment", "winRate", "averageDealSize", "salesCycleLength"] },
+          targetValue: { type: "number" },
+        },
+        required: ["metric", "targetValue"],
+      },
+    },
+    selfAssessment: ST_STR_ARR,
+    peerReview: ST_STR_ARR,
+    managerFeedback: ST_STR_ARR,
+    customerFeedback: ST_STR_ARR,
+    adaptationStrategies: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { trigger: { type: "string" }, adjustment: { type: "string" }, rationale: { type: "string" } },
+        required: ["trigger", "adjustment", "rationale"],
+      },
+    },
+    advancedRecommendations: ST_STR_ARR,
+    advancedPrerequisites: ST_STR_ARR,
+    advancedOutcomes: ST_STR_ARR,
+  },
+  required: [
+    "skillGaps", "strengths", "developmentAreas", "modules", "estimatedCompletion", "learningMilestones", "dealSpecificTraining",
+    "rolePlayingExercises", "objectionPractice", "productTraining", "differentiationTraining", "presentationModules", "deliveryTips",
+    "audienceAnalysis", "discoveryQuestions", "qualificationQuestions", "objectionQuestions", "questioningScenarios", "listeningTechniques",
+    "listeningExercises", "listeningFeedback", "metricTargets", "selfAssessment", "peerReview", "managerFeedback", "customerFeedback",
+    "adaptationStrategies", "advancedRecommendations", "advancedPrerequisites", "advancedOutcomes",
+  ],
+};
+
+async function generateSalesTrainingWithModel(request: SalesTrainingRequest): Promise<{ training: SalesTraining; model: string }> {
+  const { salesRepProfile, trainingContext, productKnowledge, customization } = request
+  const skills: Record<string, number> = { ...(salesRepProfile.skillAssessment ?? {}) }
+  const metrics: Record<string, number> = { ...(salesRepProfile.performanceMetrics ?? {}) }
+
+  const { data, model } = await createStructured<any>({
+    tier: "thinking",
+    instructions:
+      "You are a sales enablement coach building a personalized training plan for one sales rep. " +
+      "Use ONLY the supplied rep profile (skill scores are 1-10 self/manager assessments), performance metrics, upcoming deals, product knowledge and objection library. " +
+      "Never invent product features, competitor facts, certifications, statistics or customer references: product training must restate only the supplied features, use cases and advantages; " +
+      "objection responses must build on the supplied objectionLibrary and product facts. If competitor information is not supplied, keep differentiationTraining to the supplied competitiveAdvantages. " +
+      "Prioritize the weakest skills and the rep's stated immediate needs and upcoming deals. Honor learningPreferences (format, time per session, frequency, style) and customization " +
+      "(focus '" + (customization?.focus ?? 'comprehensive') + "', difficulty '" + (customization?.difficulty ?? 'intermediate') + "', duration '" + (customization?.duration ?? 'medium') + "'" +
+      (customization?.includeAssessments === false ? ", no assessments" : "") + (customization?.includePractice === false ? ", no practice exercises" : "") + "). " +
+      "Module content must be real, usable lesson text or exercise instructions, not placeholders. Skill names in skillGaps must exactly match keys of skillAssessment. " +
+      "Metric targets should be realistic stretch goals relative to the supplied current values.",
+    input: JSON.stringify({ salesRepProfile, trainingContext: trainingContext ?? null, productKnowledge: productKnowledge ?? null, customization: customization ?? null }),
+    schema: SALES_TRAINING_SCHEMA,
+    schemaName: "sales_training_plan",
+    maxOutputTokens: 9000,
+  })
+
+  const gaps = (data.skillGaps ?? [])
+    .filter((g: any) => g.skill in skills)
+    .map((g: any) => ({ skill: g.skill, currentLevel: skills[g.skill], targetLevel: g.targetLevel, priority: g.priority }))
+  const targetBySkill = new Map<string, number>(gaps.map((g: any) => [g.skill, g.targetLevel]))
+
+  const skillDevelopment: Record<string, { baseline: number; current: number; target: number; progress: number }> = {}
+  for (const [skill, level] of Object.entries(skills)) {
+    skillDevelopment[skill] = { baseline: level, current: level, target: targetBySkill.get(skill) ?? level, progress: 0 }
+  }
+
+  const supplied = new Set<string>(trainingContext?.recentPerformance?.commonObjections ?? [])
+
+  const training: SalesTraining = {
+    trainingPlanId: `training_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+    skillAssessment: {
+      currentLevel: skills,
+      skillGaps: gaps,
+      strengths: data.strengths,
+      developmentAreas: data.developmentAreas,
+    },
+    personalizedCurriculum: {
+      modules: data.modules,
+      learningPath: {
+        sequence: (data.modules ?? []).map((m: any) => m.moduleId),
+        estimatedCompletion: data.estimatedCompletion,
+        milestones: data.learningMilestones,
+      },
+    },
+    practicalApplication: {
+      dealSpecificTraining: (data.dealSpecificTraining ?? []).map((d: any, i: number) => ({
+        dealId: `deal_${i + 1}`,
+        company: d.company,
+        focusAreas: d.focusAreas,
+        preparationMaterials: d.preparationMaterials,
+        practiceScenarios: d.practiceScenarios,
+      })),
+      rolePlayingExercises: data.rolePlayingExercises,
+      objectionHandling: {
+        commonObjections: (data.objectionPractice ?? []).map((o: any) => ({ ...o, frequency: supplied.has(o.objection) ? 1 : 0 })),
+        industrySpecific: {},
+      },
+    },
+    productMastery: {
+      productTraining: (data.productTraining ?? []).map((p: any) => ({
+        product: p.product,
+        modules: (p.modules ?? []).map((m: any) => ({ ...m, proficiency: 0 })),
+        certification: {
+          requirements: p.certificationRequirements,
+          assessment: p.certificationAssessment,
+          validity: 'Not specified',
+        },
+      })),
+      competitiveIntelligence: {
+        competitorProfiles: [],
+        differentiationTraining: data.differentiationTraining,
+      },
+    },
+    communicationSkills: {
+      presentationTraining: {
+        modules: data.presentationModules,
+        deliveryTips: data.deliveryTips,
+        audienceAnalysis: data.audienceAnalysis,
+      },
+      questioningTechniques: {
+        discoveryQuestions: data.discoveryQuestions,
+        qualificationQuestions: data.qualificationQuestions,
+        objectionQuestions: data.objectionQuestions,
+        practiceScenarios: data.questioningScenarios,
+      },
+      activeListening: {
+        techniques: data.listeningTechniques,
+        exercises: data.listeningExercises,
+        feedback: data.listeningFeedback,
+      },
+    },
+    performanceTracking: {
+      // Current values come from the supplied metrics; targets from the model. No trend data exists yet.
+      progressMetrics: (data.metricTargets ?? [])
+        .filter((t: any) => t.metric in metrics)
+        .map((t: any) => ({ metric: t.metric, currentValue: metrics[t.metric], targetValue: t.targetValue, trend: 'stable' as const })),
+      skillDevelopment,
+      certificationTracking: [],
+    },
+    continuousImprovement: {
+      feedbackLoop: {
+        selfAssessment: data.selfAssessment,
+        peerReview: data.peerReview,
+        managerFeedback: data.managerFeedback,
+        customerFeedback: data.customerFeedback,
+      },
+      adaptationStrategies: data.adaptationStrategies,
+      advancedTraining: {
+        recommendations: data.advancedRecommendations,
+        prerequisites: data.advancedPrerequisites,
+        expectedOutcomes: data.advancedOutcomes,
+      },
+    },
+  }
+
+  return { training, model }
 }

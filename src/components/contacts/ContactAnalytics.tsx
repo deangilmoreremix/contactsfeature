@@ -4,6 +4,7 @@ import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types';
 import { contactService } from '../../services/contactService';
 import { aiJson } from '../../services/aiResponsesClient';
+import { isDemoContact, demoActivities, demoPredictions, demoDelay } from '../../demo/demoFixtures';
 import {
   deriveAnalytics, formatChange, CHANNEL_COLORS,
   type ActivityRow, type TimeRange,
@@ -123,7 +124,8 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
     setLoadingData(true);
     setDataError(null);
     try {
-      setActivities(await contactService.getContactActivities(contact.id));
+      // Demo contacts show sample activity so the charts are populated; real contacts load logged activity.
+      setActivities(isDemoContact(contact) ? demoActivities(contact) : await contactService.getContactActivities(contact.id));
     } catch (err) {
       console.error('Failed to load contact activities:', err);
       setActivities([]);
@@ -131,7 +133,7 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
     } finally {
       setLoadingData(false);
     }
-  }, [contact.id]);
+  }, [contact]);
 
   useEffect(() => {
     setAnalysis(null);
@@ -144,6 +146,11 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
     setAnalyzing(true);
     setAnalysisError(null);
     try {
+      if (isDemoContact(contact)) {
+        await demoDelay(1200);
+        setAnalysis(demoPredictions());
+        return;
+      }
       const summary = {
         contact: {
           name: contact.name, title: contact.title, company: contact.company, industry: contact.industry,

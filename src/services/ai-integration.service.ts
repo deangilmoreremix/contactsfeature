@@ -3,14 +3,17 @@
  * Enhanced with proper Gemma and Gemini 2.5 Flash model support
  */
 
-import { httpClient } from './http-client.service';
+import { aiJson } from './aiResponsesClient';
+import { aiEnrichmentService } from './aiEnrichmentService';
+import { supabase } from '../lib/supabase';
+import { isMockContact } from '../utils/mockDataDetection';
+import { getDemoAnalysis } from '../demo/aiIntegrationFixtures';
 import { validationService } from './validation.service';
 import { cacheService } from './cache.service';
 import { logger } from './logger.service';
 import { rateLimiter } from './rate-limiter.service';
 import { Contact } from '../types';
 import { ContactEnrichmentData } from './aiEnrichmentService';
-import apiConfig, { getDefaultModel, getBestModelForTask } from '../config/api.config';
 
 export interface AIAnalysisRequest {
   contactId: string;
@@ -19,6 +22,7 @@ export interface AIAnalysisRequest {
   options?: {
     forceRefresh?: boolean;
     provider?: 'openai' | 'gemini' | 'anthropic';
+    /** @deprecated Ignored: model tiers are chosen server-side. */
     model?: string;
     includeConfidence?: boolean;
   };
@@ -67,23 +71,39 @@ export interface BulkAnalysisResponse {
   };
 }
 
+const ANALYSIS_SCHEMA = {
+  type: 'object',
+  properties: {
+    score: { type: 'number' },
+    confidence: { type: 'number' },
+    insights: { type: 'array', items: { type: 'string' } },
+    recommendations: { type: 'array', items: { type: 'string' } },
+    categories: { type: 'array', items: { type: 'string' } },
+    tags: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['score', 'confidence', 'insights', 'recommendations', 'categories', 'tags'],
+  additionalProperties: false,
+} as const;
+
+type RawAnalysis = Pick<AIAnalysisResponse, 'score' | 'confidence' | 'insights' | 'recommendations' | 'categories' | 'tags'>;
+
 class AIIntegrationService {
-  private apiUrl = apiConfig.dataProcessing.enrichment.baseURL;
-  
   async analyzeContact(request: AIAnalysisRequest): Promise<AIAnalysisResponse> {
     const startTime = Date.now();
-    
-    // Validate request
+
     if (!request.contactId || !request.contact) {
       throw new Error('Contact ID and contact data are required');
     }
-    
     if (!request.analysisTypes || request.analysisTypes.length === 0) {
       throw new Error('At least one analysis type is required');
     }
-    
-    // Check cache first (unless force refresh)
-    const cacheKey = `${request.contactId}_${request.analysisTypes.join('_')}_${request.options?.model || 'default'}`;
+
+    // Demo contacts keep their canned analysis; real contacts always hit the API.
+    if (isMockContact(request.contact).isMockData) {
+      return getDemoAnalysis(request.contactId, request.contact);
+    }
+
+    const cacheKey = `${request.contactId}_${request.analysisTypes.join('_')}`;
     if (!request.options?.forceRefresh) {
       const cached = cacheService.getAIAnalysis(cacheKey);
       if (cached) {
@@ -91,182 +111,101 @@ class AIIntegrationService {
         return cached;
       }
     }
-    
+
     try {
-      logger.info(`Starting AI analysis for contact ${request.contactId}`, {
-        analysisTypes: request.analysisTypes,
-        provider: request.options?.provider,
-        model: request.options?.model
+      logger.info(`Starting AI analysis for contact ${request.contactId}`, { analysisTypes: request.analysisTypes });
+
+      const raw = await aiJson<RawAnalysis>({
+        task: 'analysis',
+        instructions:
+          'You are a B2B sales analyst. Evaluate the contact using ONLY the data provided; do not invent facts. ' +
+          'score is a 0-100 lead quality score, confidence is 0-100 reflecting how much data you had. ' +
+          'Only include categories/tags when "categorization"/"tagging" is requested, otherwise return empty arrays.',
+        input: `Requested analysis: ${request.analysisTypes.join(', ')}\nContact: ${JSON.stringify(request.contact)}`,
+        schemaName: 'contact_analysis',
+        schema: ANALYSIS_SCHEMA as unknown as Record<string, unknown>,
       });
-      
-      const response = await httpClient.post<AIAnalysisResponse>(
-        `${this.apiUrl}/analyze`,
-        request,
-        {
-          timeout: 60000, // 1 minute for analysis
-          retries: 2
-        }
-      );
-      
-      const result = response.data;
-      
-      // Cache the result
-      cacheService.setAIAnalysis(cacheKey, result, 3600000); // Cache for 1 hour
-      
-      logger.info('AI analysis completed successfully', {
+
+      const result: AIAnalysisResponse = {
         contactId: request.contactId,
-        provider: result.provider,
-        model: result.model,
+        score: Math.max(0, Math.min(100, Math.round(raw.score ?? 0))),
+        confidence: Math.max(0, Math.min(100, Math.round(raw.confidence ?? 0))),
+        insights: raw.insights,
+        recommendations: raw.recommendations,
+        categories: raw.categories,
+        tags: raw.tags,
+        provider: 'openai',
+        model: 'server',
+        timestamp: new Date().toISOString(),
         processingTime: Date.now() - startTime,
-        score: result.score
-      });
-      
+      };
+
+      cacheService.setAIAnalysis(cacheKey, result, 3600000);
       return result;
-      
     } catch (error) {
       logger.error('AI analysis failed', error as Error, {
         contactId: request.contactId,
         analysisTypes: request.analysisTypes,
-        processingTime: Date.now() - startTime
+        processingTime: Date.now() - startTime,
       });
-      
-      // Development fallback
-      if (import.meta.env.DEV || import.meta.env.VITE_ENV === 'development') {
-        logger.warn('Using fallback AI analysis in development mode');
-        
-        // Create a fallback analysis response
-        const fallbackAnalysis: AIAnalysisResponse = {
-          contactId: request.contactId,
-          score: Math.floor(Math.random() * 40) + 60, // Random score between 60-100
-          confidence: 70,
-          insights: [
-            'Based on profile and engagement data, shows strong interest in your solutions',
-            'Professional background suggests decision-making authority',
-            'Company size and industry align well with your target market'
-          ],
-          recommendations: [
-            'Schedule a follow-up call within 48 hours',
-            'Share case studies relevant to their industry',
-            'Connect on LinkedIn to strengthen the relationship'
-          ],
-          categories: ['Qualified Lead', 'Decision Maker'],
-          tags: ['follow-up', 'high-potential'],
-          provider: request.options?.provider || 'fallback',
-          model: request.options?.model || 'development-fallback',
-          timestamp: new Date().toISOString(),
-          processingTime: Date.now() - startTime
-        };
-        
-        return fallbackAnalysis;
-      }
-      
       throw error;
     }
   }
-  
+
   async analyzeBulk(request: BulkAnalysisRequest): Promise<BulkAnalysisResponse> {
     const startTime = Date.now();
-    
+
     if (!request.contactIds || request.contactIds.length === 0) {
       throw new Error('Contact IDs are required');
     }
-    
     if (request.contactIds.length > 50) {
       throw new Error('Bulk analysis is limited to 50 contacts at a time');
     }
-    
-    logger.info('Starting bulk AI analysis', {
-      contactCount: request.contactIds.length,
-      analysisTypes: request.analysisTypes
-    });
-    
-    try {
-      const response = await httpClient.post<BulkAnalysisResponse>(
-        `${this.apiUrl}/analyze/bulk`,
-        request,
-        {
-          timeout: 300000, // 5 minutes for bulk operations
-          retries: 1
-        }
-      );
-      
-      const result = response.data;
-      
-      logger.info('Bulk AI analysis completed successfully', {
-        total: result.summary.total,
-        successful: result.summary.successful,
-        failed: result.summary.failed,
-        averageScore: result.summary.averageScore,
-        processingTime: Date.now() - startTime
-      });
-      
-      return result;
-      
-    } catch (error) {
-      logger.error('Bulk AI analysis failed', error as Error, {
-        contactCount: request.contactIds.length,
-        processingTime: Date.now() - startTime
-      });
-      
-      // Development fallback
-      if (import.meta.env.DEV || import.meta.env.VITE_ENV === 'development') {
-        logger.warn('Using fallback bulk AI analysis in development mode');
-        
-        // Generate mock results for each contact
-        const results: AIAnalysisResponse[] = [];
-        const failed: Array<{ contactId: string; error: string }> = [];
-        
-        for (const contactId of request.contactIds) {
-          // Randomly fail some analyses to simulate real-world behavior
-          if (Math.random() < 0.1) {
-            failed.push({ contactId, error: 'Analysis failed due to insufficient data' });
-            continue;
-          }
-          
-          const score = Math.floor(Math.random() * 40) + 60; // Random score between 60-100
-          
-          results.push({
+
+    const { data: rows, error: loadError } = await supabase
+      .from('contacts')
+      .select('*')
+      .in('id', request.contactIds);
+    if (loadError) throw new Error(`Could not load contacts: ${loadError.message}`);
+
+    const byId = new Map<string, Contact>((rows || []).map((r: any) => [r.id, r as Contact]));
+    const results: AIAnalysisResponse[] = [];
+    const failed: Array<{ contactId: string; error: string }> = [];
+
+    const BATCH = 5;
+    for (let i = 0; i < request.contactIds.length; i += BATCH) {
+      const slice = request.contactIds.slice(i, i + BATCH);
+      const settled = await Promise.allSettled(
+        slice.map(async (contactId) => {
+          const contact = byId.get(contactId);
+          if (!contact) throw new Error('Contact not found');
+          return this.analyzeContact({
             contactId,
-            score,
-            confidence: Math.floor(Math.random() * 20) + 70,
-            insights: [
-              'Shows engagement with marketing materials',
-              'Professional background indicates decision-making capacity',
-              'Industry alignment suggests good fit for our solutions'
-            ],
-            recommendations: [
-              'Schedule follow-up',
-              'Send targeted content',
-              'Connect on social platforms'
-            ],
-            categories: ['Potential Client', 'Decision Maker'],
-            tags: ['follow-up', 'qualified'],
-            provider: 'fallback',
-            model: 'development-fallback',
-            timestamp: new Date().toISOString(),
-            processingTime: Math.floor(Math.random() * 2000) + 500
+            contact,
+            analysisTypes: request.analysisTypes,
+            ...(request.options ? { options: request.options } : {}),
           });
-        }
-        
-        const totalProcessingTime = Date.now() - startTime;
-        
-        return {
-          results,
-          failed,
-          summary: {
-            total: request.contactIds.length,
-            successful: results.length,
-            failed: failed.length,
-            averageScore: results.reduce((sum, r) => sum + (r.score || 0), 0) / (results.length || 1),
-            processingTime: totalProcessingTime
-          }
-        };
-      }
-      
-      throw error;
+        })
+      );
+      settled.forEach((r, idx) => {
+        if (r.status === 'fulfilled') results.push(r.value);
+        else failed.push({ contactId: slice[idx]!, error: r.reason instanceof Error ? r.reason.message : String(r.reason) });
+      });
     }
+
+    return {
+      results,
+      failed,
+      summary: {
+        total: request.contactIds.length,
+        successful: results.length,
+        failed: failed.length,
+        averageScore: results.reduce((sum, r) => sum + (r.score || 0), 0) / (results.length || 1),
+        processingTime: Date.now() - startTime,
+      },
+    };
   }
-  
+
   async enrichContact(
     contactId: string,
     enrichmentRequest: Partial<ContactEnrichmentData>
@@ -275,134 +214,35 @@ class AIIntegrationService {
     if (!validation.isValid) {
       throw new Error(`Enrichment request validation failed: ${Object.values(validation.errors).flat().join(', ')}`);
     }
-    
-    // Check cache first
+
     const cacheKey = `enrichment_${JSON.stringify(enrichmentRequest)}`;
     const cached = cacheService.get<ContactEnrichmentData>('enrichment', cacheKey);
-    if (cached) {
-      return cached;
-    }
-    
+    if (cached) return cached;
+
     try {
       logger.info(`Starting contact enrichment for ${contactId}`);
-      
-      const response = await httpClient.post<ContactEnrichmentData>(
-        `${this.apiUrl}/enrich`,
-        {
-          contactId,
-          enrichmentRequest
-        },
-        {
-          timeout: 45000,
-          retries: 2
-        }
-      );
-      
-      const result = response.data;
-      
-      // Cache the result
-      cacheService.set('enrichment', cacheKey, result, 86400000); // Cache for 24 hours
-      
-      logger.info('Contact enrichment completed successfully', {
-        contactId,
-        confidence: result.confidence
+      const result = await aiEnrichmentService.enrichContact({
+        ...(enrichmentRequest.email ? { email: enrichmentRequest.email } : {}),
+        ...(enrichmentRequest.firstName ? { firstName: enrichmentRequest.firstName } : {}),
+        ...(enrichmentRequest.lastName ? { lastName: enrichmentRequest.lastName } : {}),
+        ...(enrichmentRequest.company ? { company: enrichmentRequest.company } : {}),
+        ...(enrichmentRequest.title ? { title: enrichmentRequest.title } : {}),
+        ...(enrichmentRequest.socialProfiles?.linkedin ? { linkedinUrl: enrichmentRequest.socialProfiles.linkedin } : {}),
       });
-      
+      cacheService.set('enrichment', cacheKey, result, 86400000);
       return result;
-      
     } catch (error) {
-      logger.error('Contact enrichment failed', error as Error, {
-        contactId,
-        enrichmentRequest
-      });
-      
-      // Development fallback
-      if (import.meta.env.DEV || import.meta.env.VITE_ENV === 'development') {
-        logger.warn('Using fallback contact enrichment in development mode');
-        
-        // Create fallback enrichment data
-        let fallbackData: ContactEnrichmentData = {
-          confidence: 60,
-          notes: 'API enrichment unavailable, showing estimated data'
-        };
-        
-        if (enrichmentRequest.email) {
-          // Extract data from email
-          const [username, domain] = enrichmentRequest.email.split('@');
-          const [firstName, lastName] = username.split('.');
-          
-          fallbackData = {
-            ...fallbackData,
-            firstName: firstName ? firstName.charAt(0).toUpperCase() + firstName.slice(1) : '',
-            lastName: lastName ? lastName.charAt(0).toUpperCase() + lastName.slice(1) : '',
-            email: enrichmentRequest.email,
-            company: domain.split('.')[0].charAt(0).toUpperCase() + domain.split('.')[0].slice(1),
-            socialProfiles: {
-              linkedin: `https://linkedin.com/in/${username}`,
-              website: `https://${domain}`
-            }
-          };
-        } else if (enrichmentRequest.firstName) {
-          // Use provided name data
-          fallbackData = {
-            ...fallbackData,
-            firstName: enrichmentRequest.firstName,
-            lastName: enrichmentRequest.lastName || '',
-            company: enrichmentRequest.company || 'Unknown Company',
-            socialProfiles: {
-              linkedin: `https://linkedin.com/in/${enrichmentRequest.firstName.toLowerCase()}${enrichmentRequest.lastName ? `-${enrichmentRequest.lastName.toLowerCase()}` : ''}`,
-            }
-          };
-        }
-        
-        return fallbackData;
-      }
-      
+      logger.error('Contact enrichment failed', error as Error, { contactId });
       throw error;
     }
   }
-  
-  // Utility methods
+
+  /** The AI proxy only needs a signed-in user. */
   async getProviderStatus(): Promise<Array<{ name: string; status: 'available' | 'rate_limited' | 'error'; remaining?: number }>> {
-    try {
-      const response = await httpClient.get<any>(
-        `${this.apiUrl}/providers/status`,
-        undefined,
-        {
-          timeout: 10000,
-          retries: 1,
-          cache: {
-            key: 'ai_provider_status',
-            ttl: 60000, // Cache for 1 minute
-            tags: ['ai', 'status']
-          }
-        }
-      );
-      
-      return response.data;
-    } catch (error) {
-      logger.error('Failed to get AI provider status', error as Error);
-      
-      // Development fallback
-      if (import.meta.env.DEV || import.meta.env.VITE_ENV === 'development') {
-        return [
-          { 
-            name: 'openai', 
-            status: import.meta.env.VITE_OPENAI_API_KEY ? 'available' : 'error',
-            remaining: 45 
-          },
-          { 
-            name: 'gemini', 
-            status: import.meta.env.VITE_GEMINI_API_KEY ? 'available' : 'error',
-            remaining: 50 
-          }
-        ];
-      }
-      
-      throw error;
-    }
+    const { data: { session } } = await supabase.auth.getSession();
+    return [{ name: 'openai', status: session?.access_token ? 'available' : 'error' }];
   }
-  
+
   async clearCache(contactId?: string): Promise<void> {
     if (contactId) {
       cacheService.deleteByTag('ai');
@@ -411,7 +251,6 @@ class AIIntegrationService {
       cacheService.deleteByTag('ai');
       cacheService.deleteByTag('enrichment');
     }
-    
     logger.info('AI cache cleared', { contactId });
   }
 }

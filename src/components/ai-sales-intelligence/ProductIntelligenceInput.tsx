@@ -23,6 +23,7 @@ export const ProductIntelligenceInput: React.FC<ProductIntelligenceInputProps> =
   const [input, setInput] = useState<AnalysisInput>(initialInput);
   const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [inputError, setInputError] = useState<string | null>(null);
 
   const handleUrlChange = useCallback((url: string) => {
     setInput(prev => ({ ...prev, url: url.trim() || undefined }));
@@ -69,22 +70,22 @@ export const ProductIntelligenceInput: React.FC<ProductIntelligenceInputProps> =
       'text/plain'
     ];
 
+    const problems: string[] = [];
     const validFiles = files.filter(file => {
       if (!allowedTypes.includes(file.type)) {
-        alert(`File type not supported: ${file.name}`);
+        problems.push(`File type not supported: ${file.name}`);
         return false;
       }
       if (file.size > 50 * 1024 * 1024) { // 50MB limit
-        alert(`File too large: ${file.name} (max 50MB)`);
+        problems.push(`File too large: ${file.name} (max 50MB)`);
         return false;
       }
       return true;
     });
+    setInputError(problems.length ? problems.join('. ') : null);
 
     if (validFiles.length > 0) {
       setUploading(true);
-      // Simulate upload delay
-      await new Promise(resolve => setTimeout(resolve, 1000));
       setInput(prev => ({
         ...prev,
         documents: [...(prev.documents || []), ...validFiles]
@@ -102,9 +103,10 @@ export const ProductIntelligenceInput: React.FC<ProductIntelligenceInputProps> =
 
   const handleSubmit = useCallback(() => {
     if (!input.url && !input.documents?.length) {
-      alert('Please provide a URL or upload documents to analyze.');
+      setInputError('Please provide a URL or upload documents to analyze.');
       return;
     }
+    setInputError(null);
 
     onSubmit(input);
   }, [input, onSubmit]);
@@ -275,6 +277,10 @@ export const ProductIntelligenceInput: React.FC<ProductIntelligenceInputProps> =
             </div>
           </div>
         </div>
+      )}
+
+      {inputError && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{inputError}</div>
       )}
 
       {/* Submit Button */}

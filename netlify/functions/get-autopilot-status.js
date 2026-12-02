@@ -1,3 +1,4 @@
+const { withAuth } = require('./_auth');
 const { supabase } = require('./_supabaseClient');
 
 const corsHeaders = {
@@ -7,7 +8,7 @@ const corsHeaders = {
   'Content-Type': 'application/json'
 };
 
-exports.handler = async (event) => {
+exports.handler = withAuth(async (event, user) => {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers: corsHeaders, body: '' };
   }
@@ -35,6 +36,7 @@ exports.handler = async (event) => {
       .from('contacts')
       .select('id, name, email, company, lead_status, pipeline_stage')
       .eq('id', contactId)
+      .eq('user_id', user.id)
       .maybeSingle();
 
     if (contactError || !contact) {
@@ -109,4 +111,4 @@ exports.handler = async (event) => {
       })
     };
   }
-};
+});

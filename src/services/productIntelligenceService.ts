@@ -92,73 +92,10 @@ export class ProductIntelligenceService {
   /**
    * Generate content based on analysis results using GPT-5.1
    */
-  async generateContent(analysisId: string, context?: string): Promise<GeneratedContent> {
-    try {
-      logger.info('Generating content with GPT-5.1', { analysisId, context });
-
-      // For now, return mock content - in production, you'd retrieve the analysis first
-      // and then use GPT-5.1 to generate content based on it
-      const mockAnalysis = {
-        company: { name: 'Example Corp', industry: 'Technology' },
-        product: { name: 'Sample Product', features: ['Feature 1', 'Feature 2'] },
-        market: { competitors: ['Competitor A', 'Competitor B'] }
-      };
-
-      const content = await gpt51ResponsesService.generateContent(mockAnalysis, 'email');
-
-      const result: GeneratedContent = {
-        emails: [{
-          id: `email_${Date.now()}`,
-          subject: 'Generated Subject',
-          body: content,
-          template: 'ai_generated',
-          priority: 'normal' as const
-        }],
-        callScripts: [],
-        smsMessages: [],
-        discoveryQuestions: {
-          qualification: [],
-          discovery: [],
-          technical: [],
-          budget: [],
-          timeline: [],
-          decision: []
-        },
-        salesPlaybook: {
-          id: `playbook_${Date.now()}`,
-          name: 'AI Generated Sales Playbook',
-          phases: [],
-          estimatedDuration: 90,
-          successRate: 75,
-          targetDealSize: 50000
-        },
-        communicationOptimization: {
-          originalContent: '',
-          optimizedContent: content,
-          improvements: ['AI optimized content'],
-          score: 85,
-          suggestions: ['Use personalized messaging']
-        },
-        dealHealthAnalysis: {
-          overallScore: 75,
-          riskLevel: 'medium' as const,
-          recommendations: ['Follow up within 3 days'],
-          nextSteps: ['Schedule discovery call'],
-          warningSigns: [],
-          positiveIndicators: ['High engagement score']
-        }
-      };
-
-      logger.info('Content generation completed', {
-        emailsGenerated: result.emails.length,
-        playbookCreated: !!result.salesPlaybook.id
-      });
-
-      return result;
-    } catch (error) {
-      logger.error('Content generation failed:', error instanceof Error ? error : new Error(String(error)));
-      throw new Error('Failed to generate content. Please try again.');
-    }
+  async generateContent(analysisId: string, _context?: string): Promise<GeneratedContent> {
+    // Stored analyses are not retrievable client-side; never generate from placeholder data.
+    logger.warn('generateContent called without retrievable analysis', { analysisId });
+    throw new Error('Content generation requires analysis results that are not available for this analysis ID.');
   }
 
   /**

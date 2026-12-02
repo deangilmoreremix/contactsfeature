@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 
@@ -27,18 +28,11 @@ export const MoodPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const res = await fetch(
-        `/.netlify/functions/mood-preview?contactId=${encodeURIComponent(contactId)}`
-      );
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Request failed");
-      }
-      const json = (await res.json()) as MoodResponse;
+      const json = await callNetlify<MoodResponse>("mood-preview", { contactId });
       setData(json);
     } catch (e: any) {
       console.error("Mood preview error:", e);
-      setError(e.message || "Failed to load mood");
+      setError(errorMessage(e, "Failed to load mood"));
     } finally {
       setLoading(false);
     }

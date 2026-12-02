@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,15 +23,44 @@ serve(async (req) => {
       }
     )
 
-    const { message, conversationId, context, stream } = await req.json()
+    const { message, conversationId, context, stream, demo, history } = await req.json()
+
+    if (typeof message !== 'string' || !message.trim()) {
+      return jsonResponse({ error: 'Missing "message" in request body' }, 400)
+    }
+
+    // Demo contacts keep the original canned replies; everything else uses the Responses API.
+    if (demo === true) {
+      if (stream) {
+        return await handleStreamingChat(message, conversationId, context ?? {}, supabaseClient)
+      }
+      const response = await generateChatResponse(message, conversationId, context ?? {})
+      return jsonResponse(response)
+    }
+
+    if (!req.headers.get('Authorization')) {
+      return jsonResponse({ error: 'Missing Authorization header' }, 401)
+    }
+    const { data: authData, error: authError } = await supabaseClient.auth.getUser()
+    if (authError || !authData?.user) {
+      return jsonResponse({ error: 'Unauthorized' }, 401)
+    }
+
+    const chatContext = context && typeof context === 'object' ? context : {}
+    // Chat history is not persisted server-side; the client may pass it as `history` (or `context.history`).
+    const priorMessages = sanitizeHistory(history ?? chatContext.history)
+    const crmContext = await loadChatContext(supabaseClient, chatContext.contactId)
+    const instructions = buildChatInstructions(crmContext, chatContext)
 
     if (stream) {
-      return await handleStreamingChat(message, conversationId, context, supabaseClient)
-    } else {
-      const response = await generateChatResponse(message, conversationId, context)
-      return new Response(JSON.stringify(response), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      return await streamAiChat(message, priorMessages, instructions)
+    }
+
+    try {
+      const response = await generateAiChatResponse(message, priorMessages, instructions)
+      return jsonResponse(response)
+    } catch (aiError) {
+      return aiFailure(aiError)
     }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
@@ -358,4 +388,309 @@ async function getContactContext(contactId: string) {
 async function saveMessage(conversationId: string, role: string, content: string, supabaseClient?: any) {
   // In production, this would save to database
   console.log(`Saving ${role} message to conversation ${conversationId}: ${content}`)
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[streaming-chat] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const RESPONSES_URL = 'https://api.openai.com/v1/responses'
+
+// Mirrors the "default" tier of ../_shared/responses.ts (that module does not export its tier table
+// or a streaming helper). Chat uses low reasoning effort for latency.
+const CHAT_MODEL = Deno.env.get('SMARTCRM_MODEL') || 'gpt-6.2-astra'
+const CHAT_EFFORT = 'low'
+const CHAT_OUTPUT_TOKENS = 1200
+const REASONING_HEADROOM = 8000
+
+const ALLOWED_ACTIONS = [
+  'create_task', 'schedule_followup', 'send_email', 'schedule_meeting',
+  'update_contact', 'add_note', 'view_contact_details', 'view_recent_activity',
+]
+
+const CHAT_SCHEMA = {
+  type: 'object',
+  properties: {
+    content: { type: 'string', description: 'The assistant reply shown to the user.' },
+    suggestions: { type: 'array', items: { type: 'string' }, description: 'Up to 3 short follow-up prompts the user could click.' },
+    actions: {
+      type: 'array',
+      items: { type: 'string', enum: ALLOWED_ACTIONS },
+      description: 'Actions the user could take next. These are proposals only; nothing has been executed.',
+    },
+    intent: { type: 'string', enum: ['question', 'request', 'information', 'action', 'greeting', 'gratitude', 'follow_up', 'general'] },
+    confidence: { type: 'integer', description: '0-100. Lower when the answer depends on data that was not available.' },
+  },
+  required: ['content', 'suggestions', 'actions', 'intent', 'confidence'],
+}
+
+function sanitizeHistory(raw: any): Array<{ role: 'user' | 'assistant'; content: string }> {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+    .slice(-20)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }))
+}
+
+function slimRecord(row: any): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(row ?? {})) {
+    if (value === null || value === undefined || value === '') continue
+    if (/embedding|password|token|secret/i.test(key)) continue
+    const text = typeof value === 'string' ? value : JSON.stringify(value)
+    if (text.length > 1500) {
+      out[key] = text.slice(0, 1500) + '...[truncated]'
+    } else {
+      out[key] = value
+    }
+  }
+  return out
+}
+
+/** Loads the contact the chat is about (RLS applies: the client carries the caller's JWT). */
+async function loadChatContext(supabaseClient: any, contactId: unknown) {
+  if (!contactId || typeof contactId !== 'string') return { requested: false }
+  try {
+    const { data: contact, error } = await supabaseClient
+      .from('contacts')
+      .select('*')
+      .eq('id', contactId)
+      .maybeSingle()
+    if (error) throw new Error(error.message)
+    if (!contact) return { requested: true, found: false }
+
+    const [events, notes] = await Promise.all([
+      supabaseClient
+        .from('contact_journey_events')
+        .select('event_type, title, description, status, event_timestamp, channel, sentiment')
+        .eq('contact_id', contactId)
+        .order('event_timestamp', { ascending: false })
+        .limit(10),
+      supabaseClient
+        .from('notes')
+        .select('content, note_type, created_at')
+        .eq('contact_id', contactId)
+        .order('created_at', { ascending: false })
+        .limit(5),
+    ])
+
+    return {
+      requested: true,
+      found: true,
+      contact: slimRecord(contact),
+      recentEvents: events.data ?? [],
+      notes: (notes.data ?? []).map((n: any) => ({ ...n, content: String(n.content ?? '').slice(0, 500) })),
+    }
+  } catch (err) {
+    console.error('[streaming-chat] failed to load contact context:', err instanceof Error ? err.message : err)
+    return { requested: true, found: false, loadError: true }
+  }
+}
+
+function buildChatInstructions(crm: any, context: any): string {
+  const lines = [
+    'You are the in-app assistant of SmartCRM, a CRM for solopreneurs. Be concise, practical and friendly.',
+    'Answer ONLY from the CRM data below, the conversation so far and general sales know-how. Never invent contact details, interactions, deal values, dates, emails or results.',
+    'If the user asks about something that is not in the data, say you do not have it and suggest how to get it.',
+    'You cannot execute actions (send email, create tasks, book meetings, edit records). You may propose them; never claim they were done.',
+    `Today's date is ${todayIso()}.`,
+  ]
+  if (!crm.requested) {
+    lines.push('No contact is selected for this chat, so you have no contact data.')
+  } else if (!crm.found) {
+    lines.push(crm.loadError
+      ? 'A contact was referenced but its data could not be loaded; say so if the user asks about it.'
+      : 'A contact was referenced but no matching record is accessible; say so if the user asks about it.')
+  } else {
+    lines.push(`CRM data for the selected contact (JSON):\n${compact({ contact: crm.contact, recentEvents: crm.recentEvents, notes: crm.notes }, 12000)}`)
+  }
+  const extra = { page: context?.page, view: context?.view, task: context?.task }
+  if (Object.values(extra).some((v) => v !== undefined)) lines.push(`UI context (JSON): ${compact(extra, 1000)}`)
+  return lines.join('\n\n')
+}
+
+async function generateAiChatResponse(message: string, history: Array<{ role: string; content: string }>, instructions: string) {
+  const { data: result, model } = await createStructured<any>({
+    tier: 'default',
+    instructions: `${instructions}\n\nReturn the reply in "content", up to 3 short follow-up suggestions, and proposed actions from the allowed list.`,
+    input: [...history, { role: 'user', content: message.slice(0, 8000) }],
+    schema: CHAT_SCHEMA,
+    schemaName: 'chat_reply',
+    maxOutputTokens: CHAT_OUTPUT_TOKENS,
+  })
+
+  return {
+    content: result.content,
+    suggestions: result.suggestions,
+    actions: result.actions,
+    metadata: {
+      intent: result.intent,
+      confidence: result.confidence / 100,
+      responseType: `${result.intent}_response`,
+      model,
+      generatedAt: new Date().toISOString(),
+    },
+  }
+}
+
+/**
+ * Streams a reply using the Responses API (stream: true) and relays `response.output_text.delta`
+ * events in the wire format this function has always used:
+ *   data: {"type":"chunk","content":"...","done":false}
+ *   data: {"type":"done","content":"","done":true,"metadata":{...}}
+ *   data: {"type":"error","content":"...","done":true}
+ */
+async function streamAiChat(message: string, history: Array<{ role: string; content: string }>, instructions: string) {
+  const apiKey = Deno.env.get('OPENAI_API_KEY')
+  if (!apiKey) return jsonResponse({ error: 'AI request failed', details: 'OpenAI API key not configured' }, 500)
+
+  const abort = new AbortController()
+  let upstream: Response
+  try {
+    upstream = await fetch(RESPONSES_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      signal: abort.signal,
+      body: JSON.stringify({
+        model: CHAT_MODEL,
+        instructions,
+        input: [...history, { role: 'user', content: message.slice(0, 8000) }],
+        reasoning: { effort: CHAT_EFFORT },
+        max_output_tokens: CHAT_OUTPUT_TOKENS + REASONING_HEADROOM,
+        store: false,
+        stream: true,
+      }),
+    })
+  } catch (err) {
+    return aiFailure(err)
+  }
+
+  if (!upstream.ok || !upstream.body) {
+    return aiFailure(new Error(`OpenAI API error: ${await upstream.text().catch(() => upstream.statusText)}`))
+  }
+
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+  const send = (controller: ReadableStreamDefaultController, payload: unknown) =>
+    controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
+
+  const body = new ReadableStream({
+    async start(controller) {
+      const reader = upstream.body!.getReader()
+      let buffer = ''
+      let responseId: string | undefined
+      let model: string | undefined
+      let finished = false
+      let emitted = false
+
+      const handleBlock = (block: string) => {
+        const dataLines = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim())
+        if (dataLines.length === 0) return
+        const raw = dataLines.join('\n')
+        if (raw === '[DONE]') return
+        let event: any
+        try {
+          event = JSON.parse(raw)
+        } catch {
+          return
+        }
+        switch (event.type) {
+          case 'response.output_text.delta':
+            if (typeof event.delta === 'string' && event.delta) {
+              emitted = true
+              send(controller, { type: 'chunk', content: event.delta, done: false })
+            }
+            break
+          case 'response.completed':
+            responseId = event.response?.id
+            model = event.response?.model
+            finished = true
+            break
+          case 'response.incomplete':
+            throw new Error('OpenAI response incomplete (token limit reached)')
+          case 'response.failed':
+            throw new Error(event.response?.error?.message || 'OpenAI response failed')
+          case 'response.refusal.delta':
+            throw new Error('The model declined to answer this request')
+          case 'error':
+            throw new Error(event.message || 'OpenAI stream error')
+        }
+      }
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          let idx: number
+          while ((idx = buffer.indexOf('\n\n')) !== -1) {
+            const block = buffer.slice(0, idx)
+            buffer = buffer.slice(idx + 2)
+            handleBlock(block)
+          }
+        }
+        if (buffer.trim()) handleBlock(buffer)
+        if (!finished && !emitted) throw new Error('OpenAI returned no text output')
+
+        send(controller, {
+          type: 'done',
+          content: '',
+          done: true,
+          metadata: {
+            responseType: 'ai_text',
+            model,
+            responseId,
+            generatedAt: new Date().toISOString(),
+          },
+        })
+      } catch (err) {
+        console.error('[streaming-chat] stream failed:', err instanceof Error ? err.message : err)
+        send(controller, { type: 'error', content: err instanceof Error ? err.message : String(err), done: true })
+      } finally {
+        controller.close()
+      }
+    },
+    cancel() {
+      abort.abort()
+    },
+  })
+
+  return new Response(body, {
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+    },
+  })
 }

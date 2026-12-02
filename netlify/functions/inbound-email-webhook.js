@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
 const { CORS_HEADERS, errorResponse } = require('./_auth');
+const { verifyWebhook } = require('./_webhookAuth');
 const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
@@ -53,7 +54,7 @@ Return JSON with "subject" and "body" fields.`;
         { role: 'system', content: 'You are a skilled SDR handling inbound replies. Be helpful, concise, and human. Return valid JSON.' },
         { role: 'user', content: prompt },
       ],
-      { temperature: 0.6, maxTokens: 800 }
+      { tier: 'default', maxTokens: 800 }
     );
 
     return parseJSONResponse(content, null);
@@ -70,6 +71,10 @@ exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return errorResponse(405, 'Method not allowed');
   }
+
+  // Public endpoint: it can trigger AI replies, so the provider must prove it knows the secret.
+  const verified = verifyWebhook(event, ['INBOUND_EMAIL_WEBHOOK_SECRET', 'AGENTMAIL_WEBHOOK_SECRET']);
+  if (!verified.ok) return errorResponse(verified.statusCode, verified.error);
 
   log.setCorrelationId(generateCorrelationId());
 

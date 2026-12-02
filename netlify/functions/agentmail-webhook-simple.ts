@@ -1,4 +1,6 @@
 import type { Handler } from '@netlify/functions';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { verifyWebhook } = require('./_webhookAuth');
 import { runOutboundAgent } from '../../src/agents/runOutboundAgent';
 import { getContactAgentSettings } from '../../src/server/contactAgentSettings';
 import { OUTBOUND_PERSONAS } from '../../src/agents/personas';
@@ -6,6 +8,11 @@ import { OUTBOUND_PERSONAS } from '../../src/agents/personas';
 export const handler: Handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
+  }
+
+  const verified = verifyWebhook(event, ['AGENTMAIL_WEBHOOK_SECRET', 'INBOUND_EMAIL_WEBHOOK_SECRET']);
+  if (!verified.ok) {
+    return { statusCode: verified.statusCode, body: verified.error };
   }
 
   try {

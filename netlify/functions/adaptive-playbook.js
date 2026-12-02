@@ -1,3 +1,4 @@
+const { withAuth } = require('./_auth');
 const { createClient } = require('@supabase/supabase-js');
 const { createResponse } = require('./_responses');
 
@@ -69,7 +70,7 @@ function validateInput(contact, currentStage, businessGoals, automationType, pla
   }
 }
 
-exports.handler = async (event) => {
+exports.handler = withAuth(async (event, user) => {
   if (event.httpMethod !== 'POST') {
     return {
       statusCode: 405,
@@ -154,7 +155,7 @@ exports.handler = async (event) => {
       })
     };
   }
-};
+});
 
 async function generateWithOpenAI(contact, currentStage, businessGoals, automationType, playbookType) {
   try {

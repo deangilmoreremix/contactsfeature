@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 /**
  * Deal Health Analysis Edge Function - ProductIntel Pro
@@ -18,6 +19,10 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
  */
 
 interface DealHealthAnalysisRequest {
+  /** When true, use the built-in heuristic demo generator instead of the model. */
+  demo?: boolean;
+  /** Loose deal object sent by DealHealthPanel; used when dealId/dealData are absent (non-demo only). */
+  deal?: any;
   dealId: string;
   dealData: {
     name: string;
@@ -237,7 +242,7 @@ serve(async (req) => {
       }
     )
 
-    const authHeader = req.headers.get('Authorization')!
+    const authHeader = req.headers.get('Authorization') ?? ''
     const token = authHeader.replace('Bearer ', '')
     const { data: user } = await supabaseClient.auth.getUser(token)
 
@@ -253,6 +258,11 @@ serve(async (req) => {
 
     const requestData: DealHealthAnalysisRequest = await req.json()
 
+    if (requestData.demo !== true && (!requestData.dealId || !requestData.dealData) && requestData.deal) {
+      requestData.dealId = requestData.deal.id ?? requestData.deal.dealId ?? 'unknown'
+      requestData.dealData = requestData.deal
+    }
+
     if (!requestData.dealId || !requestData.dealData) {
       return new Response(
         JSON.stringify({ error: 'Deal ID and deal data are required' }),
@@ -263,8 +273,26 @@ serve(async (req) => {
       )
     }
 
-    // Generate comprehensive deal health analysis
-    const healthAnalysis = await generateDealHealthAnalysis(requestData)
+    let healthAnalysis: any
+    let modelUsed = 'demo-heuristic'
+    let uiData: any = undefined
+
+    if (requestData.demo === true) {
+      healthAnalysis = await generateDealHealthAnalysis(requestData)
+    } else {
+      try {
+        const generated = await generateDealHealthAnalysisWithModel(requestData)
+        healthAnalysis = generated.healthAnalysis
+        modelUsed = generated.model
+        uiData = generated.uiData
+      } catch (aiError) {
+        console.error('Deal health model error:', aiError)
+        return new Response(
+          JSON.stringify({ error: 'AI deal health analysis failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     // Log the health analysis
     await supabaseClient
@@ -272,13 +300,13 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'deal-health-analysis',
-        model_id: 'health-ai',
+        model_id: modelUsed,
         tokens_used: JSON.stringify(healthAnalysis).length,
         success: true
       })
 
     return new Response(
-      JSON.stringify({ healthAnalysis }),
+      JSON.stringify({ healthAnalysis, ...(uiData ? { data: uiData, provider: 'openai', model: modelUsed } : {}) }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       }
@@ -1153,4 +1181,188 @@ function calculatePercentile(current: number, benchmark: number): number {
   if (current >= benchmark) return 60
   if (current >= benchmark * 0.8) return 40
   return 10
+}
+
+const DH_STR_ARR = { type: "array", items: { type: "string" } };
+const DH_ITEMS = (props: Record<string, unknown>) => ({
+  type: "array",
+  items: { type: "object", properties: props, required: Object.keys(props) },
+});
+const DH_DIMENSION = {
+  type: "object",
+  properties: {
+    score: { type: "number", description: "0-100" },
+    metrics: DH_ITEMS({ name: { type: "string" }, value: { type: "number" } }),
+    trend: { type: "string" },
+    recommendations: DH_STR_ARR,
+  },
+  required: ["score", "metrics", "trend", "recommendations"],
+};
+const SEVERITY = ["low", "medium", "high", "critical"];
+
+const DEAL_HEALTH_SCHEMA = {
+  type: "object",
+  properties: {
+    overallHealth: {
+      type: "object",
+      properties: {
+        currentScore: { type: "number", description: "0-100" },
+        trend: { type: "string", enum: ["improving", "stable", "declining", "critical"] },
+        grade: { type: "string", enum: ["A+", "A", "B+", "B", "C+", "C", "D", "F"] },
+        riskLevel: { type: "string", enum: SEVERITY },
+        confidence: { type: "number", description: "0-100; low when data is thin" },
+      },
+      required: ["currentScore", "trend", "grade", "riskLevel", "confidence"],
+    },
+    dimensions: {
+      type: "object",
+      properties: {
+        engagement: DH_DIMENSION,
+        momentum: DH_DIMENSION,
+        competition: DH_DIMENSION,
+        stakeholder: DH_DIMENSION,
+        qualification: DH_DIMENSION,
+        risk: DH_DIMENSION,
+      },
+      required: ["engagement", "momentum", "competition", "stakeholder", "qualification", "risk"],
+    },
+    healthTrajectory: DH_ITEMS({
+      period: { type: "string" },
+      predictedScore: { type: "number" },
+      confidence: { type: "number" },
+      keyFactors: DH_STR_ARR,
+    }),
+    earlyWarningSignals: DH_ITEMS({
+      signal: { type: "string" },
+      severity: { type: "string", enum: SEVERITY },
+      probability: { type: "number", description: "0-100" },
+      timeToImpact: { type: "string" },
+      mitigationSteps: DH_STR_ARR,
+    }),
+    criticalMilestones: DH_ITEMS({
+      milestone: { type: "string" },
+      dueDate: { type: "string", description: "ISO date or 'TBD' when not supplied" },
+      importance: { type: "string", enum: SEVERITY },
+      status: { type: "string", enum: ["upcoming", "overdue", "completed"] },
+      impact: { type: "string" },
+    }),
+    immediateActions: DH_ITEMS({
+      action: { type: "string" },
+      priority: { type: "string", enum: ["high", "medium", "low"] },
+      timeframe: { type: "string" },
+      expectedImpact: { type: "number", description: "0-100" },
+      owner: { type: "string" },
+      successMetrics: DH_STR_ARR,
+    }),
+    shortTermPlan: DH_ITEMS({
+      objective: { type: "string" },
+      actions: DH_STR_ARR,
+      timeline: { type: "string" },
+      successCriteria: DH_STR_ARR,
+      dependencies: DH_STR_ARR,
+    }),
+    longTermStrategy: {
+      type: "object",
+      properties: {
+        strategicObjectives: DH_STR_ARR,
+        capabilityBuilding: DH_STR_ARR,
+        processImprovements: DH_STR_ARR,
+        riskMitigation: DH_STR_ARR,
+      },
+      required: ["strategicObjectives", "capabilityBuilding", "processImprovements", "riskMitigation"],
+    },
+    keyMetrics: DH_ITEMS({
+      metric: { type: "string" },
+      currentValue: { type: "number" },
+      targetValue: { type: "number" },
+      trend: { type: "string", enum: ["improving", "stable", "declining"] },
+      frequency: { type: "string" },
+    }),
+    healthCheckpoints: DH_ITEMS({
+      checkpoint: { type: "string" },
+      date: { type: "string" },
+      criteria: DH_STR_ARR,
+      actions: DH_STR_ARR,
+    }),
+    escalationTriggers: DH_ITEMS({
+      trigger: { type: "string" },
+      threshold: { type: "string" },
+      action: { type: "string" },
+      responsibleParty: { type: "string" },
+    }),
+  },
+  required: [
+    "overallHealth", "dimensions", "healthTrajectory", "earlyWarningSignals", "criticalMilestones", "immediateActions",
+    "shortTermPlan", "longTermStrategy", "keyMetrics", "healthCheckpoints", "escalationTriggers",
+  ],
+};
+
+async function generateDealHealthAnalysisWithModel(
+  request: DealHealthAnalysisRequest,
+): Promise<{ healthAnalysis: any; model: string; uiData: any }> {
+  const { dealId, dealData, benchmarkData, analysisPreferences } = request
+
+  const { data, model } = await createStructured<any>({
+    tier: "thinking",
+    instructions:
+      "You are a deal health analyst for B2B sales. Score the deal's health across engagement, momentum, competition, stakeholder, qualification and risk (0-100 each, higher is healthier; for 'risk' a higher score means lower risk). " +
+      "Use ONLY the supplied deal data and benchmarks. Never invent contacts, activities, competitors, dates, statistics or benchmark values. " +
+      "When a dimension has little or no data (e.g. no engagement history, no stakeholder map), keep its score near neutral (about 50), say what is missing in its recommendations, and lower overallHealth.confidence. " +
+      "Metrics must be numbers derivable from the supplied data; use an empty metrics array if none. " +
+      "Early warning signals, milestones and actions must be specific to this deal. Today's date is " + new Date().toISOString().slice(0, 10) + ".",
+    input: JSON.stringify({ dealId, dealData, benchmarkData: benchmarkData ?? null, analysisPreferences: analysisPreferences ?? null }),
+    schema: DEAL_HEALTH_SCHEMA,
+    schemaName: "deal_health_analysis",
+    maxOutputTokens: 6000,
+  })
+
+  const dims: Record<string, any> = {}
+  for (const key of Object.keys(data.dimensions)) {
+    const d = data.dimensions[key]
+    const metrics: Record<string, number> = {}
+    for (const m of d.metrics ?? []) metrics[m.name] = m.value
+    dims[key] = { score: d.score, metrics, trend: d.trend, recommendations: d.recommendations }
+  }
+
+  const healthAnalysis = {
+    dealId,
+    overallHealth: data.overallHealth,
+    healthDimensions: dims,
+    predictiveInsights: {
+      healthTrajectory: data.healthTrajectory,
+      earlyWarningSignals: data.earlyWarningSignals,
+      criticalMilestones: data.criticalMilestones,
+    },
+    comparativeAnalysis: performComparativeAnalysis(
+      dealData,
+      benchmarkData && benchmarkData.industryAverages ? benchmarkData : undefined,
+      analysisPreferences,
+    ),
+    actionPlan: {
+      immediateActions: data.immediateActions,
+      shortTermPlan: data.shortTermPlan,
+      longTermStrategy: data.longTermStrategy,
+    },
+    healthMonitoring: {
+      keyMetrics: data.keyMetrics,
+      healthCheckpoints: data.healthCheckpoints,
+      escalationTriggers: data.escalationTriggers,
+    },
+  }
+
+  const statusFor = (score: number) => (score >= 70 ? 'good' : score >= 45 ? 'warning' : 'critical')
+  // Shape consumed by DealHealthPanel (response.data.data.*), added alongside healthAnalysis.
+  const uiData = {
+    healthScore: data.overallHealth.currentScore,
+    healthIndicators: Object.entries(dims).map(([name, d]: [string, any]) => ({
+      metric: name.charAt(0).toUpperCase() + name.slice(1),
+      value: d.score,
+      status: statusFor(d.score),
+    })),
+    recommendations: Object.values(dims).flatMap((d: any) => d.recommendations).slice(0, 6),
+    riskLevel: data.overallHealth.riskLevel,
+    nextActions: (data.immediateActions ?? []).map((a: any) => ({ action: a.action, priority: a.priority, timeframe: a.timeframe })),
+  }
+
+  return { healthAnalysis, model, uiData }
 }

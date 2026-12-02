@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,13 +23,30 @@ serve(async (req) => {
       }
     )
 
-    const { meetingData, optimizationType } = await req.json()
+    const body = await req.json()
 
-    const optimizedMeeting = await optimizeMeeting(meetingData, optimizationType)
+    // Accepts { meetingData, optimizationType } or the meeting object itself as the body
+    // (edgeFunctionService.optimizeMeeting sends the latter).
+    const { demo, optimizationType: typeFromBody, meetingData: wrapped, ...rest } = body ?? {}
+    const meetingData = wrapped && typeof wrapped === 'object' ? wrapped : rest
+    const optimizationType = typeFromBody ?? (wrapped ? undefined : rest.optimizationType)
 
-    return new Response(JSON.stringify(optimizedMeeting), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    if (!meetingData || typeof meetingData !== 'object' || Object.keys(meetingData).length === 0) {
+      return jsonResponse({ error: 'Missing meeting data in request body' }, 400)
+    }
+
+    // Demo contacts keep the original heuristic optimizer; everything else uses the Responses API.
+    if (demo === true) {
+      const optimizedMeeting = await optimizeMeeting(meetingData, optimizationType)
+      return jsonResponse(optimizedMeeting)
+    }
+
+    try {
+      const optimizedMeeting = await optimizeMeetingWithAi(meetingData, optimizationType)
+      return jsonResponse(optimizedMeeting)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -424,4 +442,184 @@ async function optimizeParticipantCommunication(participants: any[]) {
   ]
 
   return communication
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[meeting-optimizer] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const MEETING_SCHEMA = {
+  type: 'object',
+  properties: {
+    schedule: {
+      type: 'object',
+      properties: {
+        recommendedDate: { type: ['string', 'null'], description: 'YYYY-MM-DD, only if supplied availability or preferred times allow it; otherwise null.' },
+        recommendedTime: { type: ['string', 'null'], description: 'HH:MM 24h in the meeting time zone, same rule.' },
+        duration: { type: 'integer', description: 'Minutes.' },
+        timeZone: { type: ['string', 'null'] },
+        alternatives: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { date: { type: 'string' }, time: { type: 'string' } },
+            required: ['date', 'time'],
+          },
+          description: 'Alternative slots taken only from supplied availability / preferred times.',
+        },
+        reasoning: { type: 'string' },
+        confidence: { type: 'integer', description: '0-100. Low (or 0) when no availability was supplied.' },
+      },
+      required: ['recommendedDate', 'recommendedTime', 'duration', 'timeZone', 'alternatives', 'reasoning', 'confidence'],
+    },
+    agenda: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          item: { type: 'string' },
+          duration: { type: 'integer', description: 'Minutes; all items together must fit within the meeting duration.' },
+          presenter: { type: 'string', description: 'A supplied participant name or role such as "Organizer"; never invent people.' },
+          purpose: { type: 'string' },
+        },
+        required: ['item', 'duration', 'presenter', 'purpose'],
+      },
+    },
+    participants: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: ['string', 'null'] },
+          name: { type: ['string', 'null'] },
+          necessity: { type: 'string', enum: ['required', 'optional'] },
+          role: { type: 'string' },
+          preparation: { type: 'string' },
+        },
+        required: ['id', 'name', 'necessity', 'role', 'preparation'],
+      },
+    },
+    communicationPlan: { type: 'string', description: 'How to coordinate the participants before and after the meeting.' },
+    recommendations: { type: 'array', items: { type: 'string' } },
+    predictedOutcomes: {
+      type: 'object',
+      properties: {
+        successProbability: { type: ['integer', 'null'], description: '0-100 rough estimate, null if data is too thin.' },
+        expectedEngagement: { type: 'string', enum: ['Low', 'Medium', 'High', 'Unknown'] },
+        likelyOutcomes: { type: 'array', items: { type: 'string' } },
+        potentialChallenges: { type: 'array', items: { type: 'string' } },
+        followUpNeeded: { type: 'boolean' },
+      },
+      required: ['successProbability', 'expectedEngagement', 'likelyOutcomes', 'potentialChallenges', 'followUpNeeded'],
+    },
+    riskFactors: { type: 'array', items: { type: 'string' } },
+    dataGaps: { type: 'array', items: { type: 'string' } },
+    confidence: { type: 'integer', description: '0-100 overall. Lower when the meeting details are sparse.' },
+  },
+  required: [
+    'schedule', 'agenda', 'participants', 'communicationPlan', 'recommendations',
+    'predictedOutcomes', 'riskFactors', 'dataGaps', 'confidence',
+  ],
+}
+
+async function optimizeMeetingWithAi(meetingData: any, optimizationType: string) {
+  const type = optimizationType || 'comprehensive'
+  const participants: any[] = Array.isArray(meetingData.participants) ? meetingData.participants : []
+  const duration = Number(meetingData.duration) > 0 ? Number(meetingData.duration) : 60
+
+  const { data: ai, model, citations } = await createStructured<any>({
+    tier: 'default',
+    instructions: [
+      'You help a solopreneur plan an effective business meeting.',
+      `Requested optimization: ${type} (schedule, agenda, participants, or comprehensive). Still fill every field of the schema.`,
+      'Use ONLY the meeting details supplied. Never invent participants, availability, calendar conflicts, topics or objectives.',
+      'Scheduling: you have no calendar access. Recommend a date/time ONLY if the supplied availability or preferred times allow it; otherwise return null for date and time, no alternatives, confidence 0 and explain in reasoning that availability is needed. Never fabricate free slots.',
+      `Agenda: build it from the supplied topic and objectives; item durations must sum to at most ${duration} minutes (leave a short buffer). Presenters must be supplied participants or generic roles.`,
+      'Participants: classify each supplied participant as required or optional with a role and short preparation note. Return every supplied participant exactly once and copy their id/name as given.',
+      'Predicted outcomes are rough judgments; give a success probability only if the details support it and lower the confidence when they are sparse.',
+      `Today's date is ${todayIso()}.`,
+    ].join('\n'),
+    input: `Meeting details (JSON):\n${compact(meetingData, 20000)}`,
+    schema: MEETING_SCHEMA,
+    schemaName: 'meeting_optimization',
+    maxOutputTokens: 2500,
+  })
+
+  const findParticipant = (p: any) =>
+    participants.find((orig) => (p.id && String(orig.id) === String(p.id)) || (p.name && orig.name === p.name)) || {}
+
+  const required: any[] = []
+  const optional: any[] = []
+  const roles: Record<string, string> = {}
+  const preparation: Record<string, string> = {}
+  for (const p of ai.participants) {
+    const original = findParticipant(p)
+    const entry = { ...original, ...(p.id ? { id: p.id } : {}), ...(p.name ? { name: p.name } : {}), role: p.role, preparation: p.preparation }
+    ;(p.necessity === 'required' ? required : optional).push(entry)
+    const key = String(p.id ?? p.name ?? `participant_${required.length + optional.length}`)
+    roles[key] = p.role
+    preparation[key] = p.preparation
+  }
+
+  const useSchedule = type === 'comprehensive' || type === 'schedule' || !['agenda', 'participants'].includes(type)
+  const useAgenda = type === 'comprehensive' || type === 'agenda' || !['schedule', 'participants'].includes(type)
+  const useParticipants = type === 'comprehensive' || type === 'participants' || !['schedule', 'agenda'].includes(type)
+
+  return {
+    originalData: meetingData,
+    optimizationType: type,
+    optimizedSchedule: useSchedule
+      ? {
+          recommendedTime: ai.schedule.recommendedTime ?? '',
+          recommendedDate: ai.schedule.recommendedDate ?? '',
+          duration: ai.schedule.duration || duration,
+          timeZone: ai.schedule.timeZone || meetingData.timeZone || 'UTC',
+          alternatives: ai.schedule.alternatives,
+          reasoning: ai.schedule.reasoning,
+          confidence: ai.schedule.confidence,
+        }
+      : {},
+    optimizedAgenda: useAgenda ? ai.agenda : [],
+    participantOptimization: useParticipants
+      ? { required, optional, roles, preparation, communication: ai.communicationPlan }
+      : {},
+    recommendations: ai.recommendations,
+    predictedOutcomes: ai.predictedOutcomes,
+    riskFactors: ai.riskFactors,
+    dataGaps: ai.dataGaps,
+    confidence: ai.confidence,
+    model,
+    citations,
+    optimizedAt: new Date().toISOString(),
+  }
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { callNetlify, errorMessage } from "../utils/authedFetch";
 
 interface Agent {
   id: string;
@@ -63,54 +64,52 @@ export const AgentControlPanel = () => {
     loadPersonas();
   }, []);
 
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+
   const loadAgents = async () => {
     try {
-      const res = await fetch("/.netlify/functions/get-agents");
-      const json = await res.json();
+      const json = await callNetlify<{ agents?: any[] }>("get-agents", {});
       setAgents(json.agents || []);
-    } catch (error) {
-      console.error("Failed to load agents:", error);
+    } catch (e) {
+      console.error("Failed to load agents:", e);
       setAgents([]);
+      setError(errorMessage(e, "Failed to load agents"));
     }
   };
 
   const loadPersonas = async () => {
     try {
-      const res = await fetch("/.netlify/functions/get-personas");
-      const json = await res.json();
+      const json = await callNetlify<{ personas?: any[] }>("get-personas", {});
       setPersonas(json.personas || []);
-    } catch (error) {
-      console.error("Failed to load personas:", error);
+    } catch (e) {
+      console.error("Failed to load personas:", e);
       setPersonas([]);
+      setError(errorMessage(e, "Failed to load personas"));
     }
   };
 
   const saveSettings = async () => {
     setLoading(true);
+    setError(null);
+    setStatus(null);
 
     try {
-      await fetch("/.netlify/functions/save-agent-settings", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          contactId,
-          autopilotEnabled,
-          selectedAgent,
-          selectedPersona,
-          sequenceLength,
-          channels,
-          skills,
-          inbox,
-          quietHours,
-        }),
+      await callNetlify("save-agent-settings", {
+        contactId,
+        autopilotEnabled,
+        selectedAgent,
+        selectedPersona,
+        sequenceLength,
+        channels,
+        skills,
+        inbox,
+        quietHours,
       });
-
-      alert("Settings saved!");
-    } catch (error) {
-      console.error("Failed to save settings:", error);
-      alert("Failed to save settings. Please try again.");
+      setStatus("Settings saved.");
+    } catch (e) {
+      console.error("Failed to save settings:", e);
+      setError(errorMessage(e, "Failed to save settings. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -118,20 +117,25 @@ export const AgentControlPanel = () => {
 
   const loadLogs = async () => {
     try {
-      const res = await fetch(
-        `/.netlify/functions/get-agent-logs?contactId=${contactId}`
-      );
-      const json = await res.json();
+      const json = await callNetlify<{ logs?: LogEntry[] }>("get-agent-logs", { contactId });
       setLogs(json.logs || []);
-    } catch (error) {
-      console.error("Failed to load logs:", error);
+    } catch (e) {
+      console.error("Failed to load logs:", e);
       setLogs([]);
+      setError(errorMessage(e, "Failed to load logs"));
     }
   };
 
   return (
     <div className="p-6 space-y-8">
       <h1 className="text-3xl font-bold">AI Agent Control Panel</h1>
+
+      {error && (
+        <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>
+      )}
+      {status && !error && (
+        <div role="status" className="rounded border border-green-200 bg-green-50 p-3 text-sm text-green-700">{status}</div>
+      )}
 
       {/* Contact ID */}
       <div>

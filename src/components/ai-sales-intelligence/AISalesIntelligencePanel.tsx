@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { supabase } from '../../lib/supabase';
+import { invokeEdge, isDemoContact, errorMessage } from '../../utils/authedFetch';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { Loader2, TrendingUp, MessageSquare, Target, Zap } from 'lucide-react';
+import { AlertCircle, Loader2, TrendingUp, MessageSquare, Target, Zap } from 'lucide-react';
 
 interface Contact {
   id: string;
@@ -18,6 +18,10 @@ interface Contact {
   painPoints?: string[];
   budget?: string;
   timeline?: string;
+  isMockData?: boolean;
+  dataSource?: string;
+  createdBy?: string;
+  isExample?: boolean;
 }
 
 interface AISalesIntelligencePanelProps {
@@ -44,14 +48,17 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
 }) => {
   const [nurtureStatus, setNurtureStatus] = useState<NurtureStatus | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'nurture' | 'insights'>('overview');
 
   const analyzeContact = async () => {
     setLoading(true);
+    setError(null);
     try {
       // Get nurture status from lead-nurturing function
-      const nurtureResponse = await supabase.functions.invoke('lead-nurturing', {
-        body: {
+      const nurtureResponse = await invokeEdge<any>('lead-nurturing', {
+        ...(isDemoContact(contact as any) ? { demo: true } : {}),
+        ...{
           leadId: contact.id,
           leadData: {
             name: contact.name,
@@ -80,17 +87,22 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
         }
       });
 
-      if (nurtureResponse.data?.nurtureStrategy) {
-        const strategy = nurtureResponse.data.nurtureStrategy;
+      if (!nurtureResponse?.nurtureStrategy) {
+        throw new Error('The analysis returned no nurture strategy.');
+      }
+      {
+        const strategy = nurtureResponse.nurtureStrategy;
         setNurtureStatus({
           sequenceProgress: `${strategy.contentSequence?.length || 0}/5 completed`,
-          nextTouch: strategy.contentSequence?.[0]?.sendDate || 'Tomorrow 10 AM',
+          nextTouch: strategy.contentSequence?.[0]?.sendDate || 'Not scheduled',
           conversionProbability: strategy.conversionPrediction?.probability || 0.5,
           status: 'active'
         });
       }
     } catch (error) {
       console.error('Failed to analyze contact:', error);
+      setNurtureStatus(null);
+      setError(errorMessage(error, 'Failed to analyze contact'));
     } finally {
       setLoading(false);
     }
@@ -129,6 +141,13 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
           {loading ? 'Analyzing...' : '🔍 Analyze'}
         </ModernButton>
       </div>
+
+      {error && (
+        <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Tab Navigation */}
       <div className="flex gap-1 mb-6 p-1 bg-gray-100 rounded-lg">
@@ -188,7 +207,8 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
             <ModernButton
               variant="primary"
               size="sm"
-              onClick={onNurturePlan || (() => {})}
+              onClick={() => onNurturePlan?.()}
+              disabled={!onNurturePlan}
               className="flex-1"
             >
               🚀 Generate Nurture Plan
@@ -196,7 +216,8 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
             <ModernButton
               variant="outline"
               size="sm"
-              onClick={onOptimizeMessage || (() => {})}
+              onClick={() => onOptimizeMessage?.()}
+              disabled={!onOptimizeMessage}
               className="flex-1"
             >
               💬 Optimize Message
@@ -241,7 +262,8 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
               <p className="text-gray-600 mb-4">No nurture sequence active</p>
               <ModernButton
                 variant="primary"
-                onClick={onNurturePlan || (() => {})}
+                onClick={() => onNurturePlan?.()}
+              disabled={!onNurturePlan}
               >
                 🚀 Create Nurture Plan
               </ModernButton>
@@ -252,7 +274,8 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
             <ModernButton
               variant="outline"
               size="sm"
-              onClick={onGenerateDiscovery || (() => {})}
+              onClick={() => onGenerateDiscovery?.()}
+              disabled={!onGenerateDiscovery}
               className="flex-1"
             >
               🔍 Discovery Questions
@@ -260,7 +283,8 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
             <ModernButton
               variant="outline"
               size="sm"
-              onClick={onAnalyzeHealth || (() => {})}
+              onClick={() => onAnalyzeHealth?.()}
+              disabled={!onAnalyzeHealth}
               className="flex-1"
             >
               ❤️ Health Analysis
@@ -296,7 +320,8 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
             <ModernButton
               variant="outline"
               size="sm"
-              onClick={onOptimizeMessage || (() => {})}
+              onClick={() => onOptimizeMessage?.()}
+              disabled={!onOptimizeMessage}
               className="flex-1"
             >
               💬 Message Optimization
@@ -304,7 +329,8 @@ export const AISalesIntelligencePanel: React.FC<AISalesIntelligencePanelProps> =
             <ModernButton
               variant="outline"
               size="sm"
-              onClick={onGenerateDiscovery || (() => {})}
+              onClick={() => onGenerateDiscovery?.()}
+              disabled={!onGenerateDiscovery}
               className="flex-1"
             >
               🔍 Generate Questions

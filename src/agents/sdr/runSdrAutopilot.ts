@@ -87,8 +87,8 @@ export async function getAutopilotStatus(): Promise<{ states: any[] }> {
   try {
     const result = await callEdgeFunction("sdr-autopilot", { action: "status" });
     return { states: result.states || [] };
-  } catch {
-    return { states: [] };
+  } catch (error) {
+    throw error instanceof Error ? error : new Error(String(error));
   }
 }
 
@@ -99,8 +99,9 @@ export async function getAutopilotLogs(contactId?: string): Promise<{ logs: any[
       contactId,
     });
     return { logs: result.logs || [] };
-  } catch {
-    return { logs: [] };
+  } catch (error) {
+    // Surface the real failure so the UI can show it instead of an empty log list.
+    throw error instanceof Error ? error : new Error(String(error));
   }
 }
 

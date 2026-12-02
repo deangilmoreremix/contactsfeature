@@ -97,14 +97,15 @@ const config: ApiConfig = {
   },
   
   aiProviders: {
+    // OpenAI is reached only through the authenticated server proxy (netlify/functions/ai-respond.js).
+    // No key exists in the browser; model tiers and reasoning effort are chosen server-side.
     openai: {
-      name: 'OpenAI',
-      enabled: !!import.meta.env.VITE_OPENAI_API_KEY,
-      apiKey: import.meta.env.VITE_OPENAI_API_KEY,
+      name: 'OpenAI (server proxy)',
+      enabled: true,
       endpoint: {
-        baseURL: 'https://api.openai.com/v1',
-        timeout: 45000,
-        retries: 2,
+        baseURL: '/.netlify/functions/ai-respond',
+        timeout: 180000,
+        retries: 0,
         rateLimit: {
           maxRequests: 50,
           windowMs: 60000,
@@ -112,49 +113,38 @@ const config: ApiConfig = {
       },
       capabilities: ['enrichment', 'analysis', 'categorization', 'tagging', 'chat', 'completion'],
       priority: 1,
-      defaultModel: 'gpt-4o',
+      defaultModel: 'default',
       models: [
         {
-          id: 'gpt-4o',
-          name: 'GPT-4 Omni',
+          id: 'default',
+          name: 'Balanced',
           capabilities: ['chat', 'completion', 'analysis', 'enrichment'],
           maxTokens: 128000,
-          costPer1kTokens: 0.005,
-          description: 'Most capable GPT-4 model with vision and advanced reasoning'
+          description: 'Default tier for balanced tasks'
         },
         {
-          id: 'gpt-4o-mini',
-          name: 'GPT-4 Omni Mini',
+          id: 'thinking',
+          name: 'Deep reasoning',
+          capabilities: ['chat', 'completion', 'analysis', 'enrichment'],
+          maxTokens: 128000,
+          description: 'High reasoning effort for research, SDR and analysis'
+        },
+        {
+          id: 'fast',
+          name: 'Fast',
           capabilities: ['chat', 'completion', 'analysis'],
           maxTokens: 128000,
-          costPer1kTokens: 0.00015,
-          description: 'Faster and cheaper GPT-4 model for most tasks'
-        },
-        {
-          id: 'gpt-4-turbo',
-          name: 'GPT-4 Turbo',
-          capabilities: ['chat', 'completion', 'analysis'],
-          maxTokens: 128000,
-          costPer1kTokens: 0.01,
-          description: 'High-performance GPT-4 model with latest training data'
-        },
-        {
-          id: 'gpt-3.5-turbo',
-          name: 'GPT-3.5 Turbo',
-          capabilities: ['chat', 'completion'],
-          maxTokens: 16385,
-          costPer1kTokens: 0.0005,
-          description: 'Fast and efficient model for simple tasks'
+          description: 'Low-latency tier for summaries and UI helpers'
         }
       ],
     },
     
     gemini: {
       name: 'Google Gemini & Gemma',
-      enabled: !!import.meta.env.VITE_GEMINI_API_KEY,
-      apiKey: import.meta.env.VITE_GEMINI_API_KEY,
+      // Disabled: no browser-side Gemini key. Re-enable only behind a server proxy.
+      enabled: false,
       endpoint: {
-        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        baseURL: '', // no browser-side Gemini access
         timeout: 45000,
         retries: 2,
         rateLimit: {
@@ -254,7 +244,6 @@ const config: ApiConfig = {
     anthropic: {
       name: 'Anthropic Claude',
       enabled: false,
-      apiKey: import.meta.env.VITE_ANTHROPIC_API_KEY,
       endpoint: {
         baseURL: 'https://api.anthropic.com/v1',
         timeout: 45000,
@@ -359,18 +348,6 @@ export default config;
 // Environment validation
 export const validateConfig = (): string[] => {
   const errors: string[] = [];
-  
-  if (!config.aiProviders.openai.apiKey && config.aiProviders.openai.enabled) {
-    errors.push('OpenAI API key is required when OpenAI is enabled');
-  }
-  
-  if (!config.aiProviders.gemini.apiKey && config.aiProviders.gemini.enabled) {
-    errors.push('Gemini API key is required when Gemini is enabled');
-  }
-  
-  if (!config.aiProviders.anthropic.apiKey && config.aiProviders.anthropic.enabled) {
-    errors.push('Anthropic API key is required when Anthropic is enabled');
-  }
   
   // Validate model configurations
   Object.entries(config.aiProviders).forEach(([providerName, provider]) => {

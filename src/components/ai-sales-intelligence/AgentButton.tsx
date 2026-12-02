@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { callNetlify, invokeEdge, errorMessage } from '../../utils/authedFetch';
 import { AgentConfig, AgentExecutionRequest, AgentExecutionResult } from '../../types/agent';
 import { ModernButton } from '../ui/ModernButton';
 import { AgentModal } from './AgentModal';
@@ -10,6 +11,8 @@ interface AgentButtonProps {
   functionName?: string;
   contactId?: string;
   dealId?: string;
+  /** Demo contact/deal: ask the backend for its demo output. */
+  demo?: boolean;
   variant?: 'primary' | 'outline' | 'glass' | 'ghost';
   size?: 'sm' | 'md' | 'lg';
   className?: string;
@@ -23,6 +26,7 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
   functionName,
   contactId,
   dealId,
+  demo = false,
   variant = 'outline',
   size = 'sm',
   className = '',
@@ -55,13 +59,14 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
         .from('agent_metadata')
         .select('*')
         .eq('id', agentId)
-        .single();
+        .maybeSingle();
 
       if (error) throw error;
+      if (!data) throw new Error(`Agent "${agentId}" was not found`);
       setAgent(data);
     } catch (err) {
       console.error('Failed to load agent metadata:', err);
-      setError('Failed to load agent');
+      setError(`Failed to load agent: ${errorMessage(err, 'unknown error')}`);
     }
   };
 
@@ -76,38 +81,26 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
       let result: AgentExecutionResult;
 
       if (functionName) {
-        // Call Netlify function directly
-        const response = await fetch(`/.netlify/functions/${functionName}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...(contactId && { contactId }),
-            ...(dealId && { dealId }),
-            ...(input && { input })
-          })
-        });
-
-        if (!response.ok) {
-          throw new Error(`Function ${functionName} failed: ${response.statusText}`);
-        }
-
-        result = await response.json();
-      } else {
-        // Use agent-runner (database lookup)
-        const request: AgentExecutionRequest = {
-          agentId,
-          userId: 'current-user',
+        // Call Netlify function directly (authenticated with the user's session token)
+        result = await callNetlify<AgentExecutionResult>(functionName, {
           ...(contactId && { contactId }),
           ...(dealId && { dealId }),
+          ...(demo && { demo: true }),
           ...(input && { input })
-        };
-
-        const response = await supabase.functions.invoke('agent-runner', {
-          body: request
         });
+      } else {
+        // Use agent-runner (database lookup); the edge function derives the user from the session token
+        const { data: { session } } = await supabase.auth.getSession();
+        const request: AgentExecutionRequest = {
+          agentId,
+          userId: session?.user?.id ?? '',
+          ...(contactId && { contactId }),
+          ...(dealId && { dealId }),
+          ...(demo && { demo: true }),
+          ...(input && { input })
+        } as AgentExecutionRequest;
 
-        if (response.error) throw new Error(response.error.message);
-        result = response.data;
+        result = await invokeEdge<AgentExecutionResult>('agent-runner', request as unknown as Record<string, unknown>);
       }
 
       setExecutionResult(result);
@@ -138,6 +131,15 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
     if (name.includes('social')) return '💬';
     return '🤖';
   };
+
+  if (!agent && error) {
+    return (
+      <div role="alert" className="inline-flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-2 py-1">
+        <AlertCircle className="w-4 h-4" />
+        {error}
+      </div>
+    );
+  }
 
   if (!agent) {
     return (

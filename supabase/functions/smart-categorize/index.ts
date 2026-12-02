@@ -1,8 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from '../_shared/responses.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
@@ -12,33 +13,133 @@ serve(async (req) => {
   }
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
+    const body = await req.json()
+    // Accept batch { contacts, criteria } and single { contactId, contact } shapes.
+    const single = !Array.isArray(body.contacts) && body.contact && typeof body.contact === 'object'
+    const contacts: any[] = Array.isArray(body.contacts) ? body.contacts : single ? [body.contact] : []
+    const criteria = body.criteria ?? {}
 
-    const { contacts, criteria } = await req.json()
+    if (contacts.length === 0) {
+      return jsonResponse({ error: 'contacts (array) or contact is required' }, 400)
+    }
 
-    const categorizedContacts = await categorizeContacts(contacts, criteria)
+    // DEMO path: heuristic scoring, no API call.
+    const result = body.demo === true
+      ? { ...(await categorizeContacts(contacts, criteria)), model: 'demo', demo: true }
+      : await categorizeContactsWithAI(contacts, criteria)
 
-    return new Response(JSON.stringify(categorizedContacts), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    if (single) {
+      const flat = Object.values((result as any).categories).flat()[0] as any
+      return jsonResponse({
+        ...result,
+        contactId: body.contactId ?? body.contact?.id ?? null,
+        category: flat?.category ?? null,
+        tags: flat?.tags ?? [],
+        confidence: flat?.confidence ?? null,
+        reasoning: flat?.reasoning ?? null,
+      }, 200)
+    }
+    return jsonResponse(result, 200)
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    console.error('smart-categorize failed:', error)
+    const msg = error instanceof Error ? error.message : 'Categorization failed'
+    const upstream = (msg.includes('OpenAI') && !msg.includes('API key not configured')) || error instanceof SyntaxError
+    return jsonResponse({ error: msg }, upstream ? 502 : (msg.includes('API key') ? 500 : 400))
   }
 })
 
+function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+const CHUNK_SIZE = 40
+
+async function categorizeContactsWithAI(contacts: any[], criteria: any) {
+  const categories: Record<string, any[]> = { hot: [], warm: [], cold: [], unqualified: [] }
+  const failed: any[] = []
+  let modelUsed = ''
+
+  const instructions = `You are a CRM lead-categorization analyst. Assign each contact to exactly one category using ONLY the data supplied for that contact and the custom criteria:
+- hot: strong buying signals or fit and recent engagement
+- warm: good fit or some engagement, needs nurturing
+- cold: little engagement or weak fit, but plausible
+- unqualified: poor fit, invalid or insufficient data to justify outreach
+Rules: never invent facts; sparse records should get low confidence (and usually cold/unqualified rather than a guess at hot). confidence is 0-1. reasoning is one sentence citing the fields used. tags are 0-4 short lowercase labels grounded in the data. Return one result per input index.`
+
+  for (let start = 0; start < contacts.length; start += CHUNK_SIZE) {
+    const chunk = contacts.slice(start, start + CHUNK_SIZE)
+    const input = `Custom criteria: ${JSON.stringify(criteria ?? {})}\n\nContacts (index = position):\n` +
+      JSON.stringify(chunk.map((c, i) => ({ index: i, ...c })), (_k, v) => typeof v === 'string' ? v.slice(0, 500) : v)
+
+    const { data, model } = await createStructured<{
+      results: Array<{ index: number; category: string; confidence: number; reasoning: string; tags: string[] }>
+    }>({
+      tier: 'default',
+      instructions,
+      input,
+      schemaName: 'smart_categorize',
+      maxOutputTokens: 400 + chunk.length * 120,
+      schema: {
+        type: 'object',
+        properties: {
+          results: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                index: { type: 'integer' },
+                category: { type: 'string', enum: ['hot', 'warm', 'cold', 'unqualified'] },
+                confidence: { type: 'number' },
+                reasoning: { type: 'string' },
+                tags: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['index', 'category', 'confidence', 'reasoning', 'tags'],
+            },
+          },
+        },
+        required: ['results'],
+      },
+    })
+    modelUsed = model
+
+    const byIndex = new Map(data.results.map((r) => [r.index, r]))
+    chunk.forEach((contact, i) => {
+      const r = byIndex.get(i)
+      if (!r || !categories[r.category]) {
+        failed.push({ contact, error: 'Model returned no category for this contact' })
+        return
+      }
+      categories[r.category].push({
+        ...contact,
+        category: r.category,
+        confidence: Math.max(0, Math.min(1, r.confidence)),
+        reasoning: r.reasoning,
+        tags: r.tags,
+        categorizedAt: new Date().toISOString(),
+      })
+    })
+  }
+
+  return {
+    categories,
+    summary: {
+      total: contacts.length,
+      hot: categories.hot.length,
+      warm: categories.warm.length,
+      cold: categories.cold.length,
+      unqualified: categories.unqualified.length,
+      failed: failed.length,
+    },
+    failed,
+    model: modelUsed,
+  }
+}
+
 async function categorizeContacts(contacts: any[], criteria: any = {}) {
-  const categories = {
+  const categories: any = {
     hot: [],
     warm: [],
     cold: [],

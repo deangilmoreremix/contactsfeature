@@ -32,7 +32,7 @@ interface Phase {
 
 interface PlaybookPhasesProps {
   phases: Phase[];
-  onExecutePhase: (phaseId: string) => void;
+  onExecutePhase?: ((phaseId: string) => void) | undefined;
 }
 
 export const PlaybookPhases: React.FC<PlaybookPhasesProps> = ({
@@ -108,14 +108,16 @@ export const PlaybookPhases: React.FC<PlaybookPhasesProps> = ({
                   <span className="text-sm text-gray-600">
                     {phase.tactics.length} tactics
                   </span>
-                  <ModernButton
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onExecutePhase?.(phase.id)}
-                    aria-label={`Execute phase ${phase.name}`}
-                  >
-                    Execute
-                  </ModernButton>
+                  {onExecutePhase && (
+                    <ModernButton
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onExecutePhase(phase.id)}
+                      aria-label={`Execute phase ${phase.name}`}
+                    >
+                      Execute
+                    </ModernButton>
+                  )}
                 </div>
               </div>
             </div>

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -17,14 +18,37 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_ANON_KEY') ?? '',
       {
         global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
+          headers: { Authorization: req.headers.get('Authorization') ?? '' },
         },
       }
     )
 
-    const { dealData, analysisType } = await req.json()
+    const { dealData, analysisType, demo } = await req.json()
 
-    const analysis = await analyzeDeal(dealData, analysisType)
+    if (!dealData || typeof dealData !== 'object') {
+      return new Response(JSON.stringify({ error: 'dealData is required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (demo === true) {
+      const analysis = await analyzeDeal(dealData, analysisType)
+      return new Response(JSON.stringify(analysis), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    let analysis
+    try {
+      analysis = await analyzeDealWithModel(dealData, analysisType)
+    } catch (aiError) {
+      console.error('deal-analysis model error:', aiError)
+      return new Response(
+        JSON.stringify({ error: 'AI deal analysis failed', details: aiError instanceof Error ? aiError.message : String(aiError) }),
+        { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      )
+    }
 
     return new Response(JSON.stringify(analysis), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -408,4 +432,154 @@ function addDays(date: Date, days: number): Date {
   const result = new Date(date)
   result.setDate(result.getDate() + days)
   return result
+}
+
+const DEAL_ANALYSIS_SCHEMA = {
+  type: "object",
+  properties: {
+    metrics: {
+      type: "object",
+      properties: {
+        dealScore: { type: "number", description: "0-100" },
+        engagementScore: { type: "number", description: "0-100" },
+        valueScore: { type: "number", description: "0-100" },
+        timelineScore: { type: "number", description: "0-100" },
+        stakeholderScore: { type: "number", description: "0-100" },
+        competitivePosition: { type: "string", enum: ["weak", "neutral", "strong"] },
+      },
+      required: ["dealScore", "engagementScore", "valueScore", "timelineScore", "stakeholderScore", "competitivePosition"],
+    },
+    risks: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          type: { type: "string" },
+          severity: { type: "string", enum: ["low", "medium", "high"] },
+          description: { type: "string" },
+          mitigation: { type: "string" },
+        },
+        required: ["type", "severity", "description", "mitigation"],
+      },
+    },
+    opportunities: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          type: { type: "string" },
+          description: { type: "string" },
+          value: { type: ["number", "null"], description: "Estimated value in the deal's currency, only if derivable from supplied data, else null" },
+          actions: { type: "array", items: { type: "string" } },
+        },
+        required: ["type", "description", "value", "actions"],
+      },
+    },
+    recommendations: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          priority: { type: "string", enum: ["low", "medium", "high"] },
+          action: { type: "string" },
+          reason: { type: "string" },
+        },
+        required: ["priority", "action", "reason"],
+      },
+    },
+    probability: { type: "number", description: "Win probability 0-100" },
+    timeline: {
+      type: "object",
+      properties: {
+        estimatedCloseDate: { type: ["string", "null"], description: "ISO date or null if it cannot be estimated" },
+        confidence: { type: "number", description: "0-100" },
+        milestones: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              completed: { type: "boolean" },
+              date: { type: ["string", "null"] },
+            },
+            required: ["name", "completed", "date"],
+          },
+        },
+        bottlenecks: { type: "array", items: { type: "string" } },
+        accelerators: { type: "array", items: { type: "string" } },
+      },
+      required: ["estimatedCloseDate", "confidence", "milestones", "bottlenecks", "accelerators"],
+    },
+    competitors: {
+      type: "object",
+      properties: {
+        primaryCompetitor: { type: ["string", "null"] },
+        competitiveAdvantage: { type: "string" },
+        winProbability: { type: "number", description: "0-100" },
+        differentiationPoints: { type: "array", items: { type: "string" } },
+      },
+      required: ["primaryCompetitor", "competitiveAdvantage", "winProbability", "differentiationPoints"],
+    },
+  },
+  required: ["metrics", "risks", "opportunities", "recommendations", "probability", "timeline", "competitors"],
+};
+
+async function analyzeDealWithModel(dealData: any, analysisType: string) {
+  const { data, model } = await createStructured<any>({
+    tier: "thinking",
+    instructions:
+      "You are a B2B sales deal analyst. Analyze the supplied deal data and return a structured assessment. " +
+      "Ground every statement ONLY in the supplied deal data. Never invent statistics, prices, competitor facts or dates; " +
+      "when a field is missing, say so in the relevant text, use null where allowed, and lower confidence and scores toward neutral (about 50). " +
+      "Scores are 0-100. Risks and recommendations must be specific to this deal, not generic advice. " +
+      "Today's date is " + new Date().toISOString().slice(0, 10) + ".",
+    input: JSON.stringify({ analysisType: analysisType || "default", dealData }),
+    schema: DEAL_ANALYSIS_SCHEMA,
+    schemaName: "deal_analysis",
+    maxOutputTokens: 3500,
+  })
+
+  const base = {
+    dealData,
+    metrics: {} as any,
+    risks: [] as any[],
+    opportunities: [] as any[],
+    recommendations: [] as any[],
+    score: 0,
+    probability: 0,
+    timeline: {} as any,
+    analyzedAt: new Date().toISOString(),
+    model,
+  }
+
+  switch (analysisType) {
+    case 'comprehensive': {
+      const timeline = data.timeline
+      const score = Math.round(
+        (data.metrics?.dealScore || 0) * 0.4 +
+        (data.probability || 0) * 0.3 +
+        (timeline?.confidence || 0) * 0.3,
+      )
+      return {
+        ...base,
+        metrics: data.metrics,
+        risks: data.risks,
+        opportunities: data.opportunities,
+        recommendations: data.recommendations,
+        probability: data.probability,
+        timeline,
+        competitors: data.competitors,
+        stakeholderAnalysis: await analyzeStakeholders(dealData),
+        score,
+      }
+    }
+    case 'risk':
+      return { ...base, risks: data.risks }
+    case 'opportunity':
+      return { ...base, opportunities: data.opportunities }
+    case 'timeline':
+      return { ...base, timeline: data.timeline }
+    default:
+      return { ...base, metrics: data.metrics }
+  }
 }

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Settings, MessageSquare, Copy, Check, Mail } from "lucide-react";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
+import { callNetlify, isDemoContact } from "../../utils/authedFetch";
 import { saveSdrDraft } from "../../utils/sdrDraftUtils";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
 
@@ -28,6 +29,7 @@ export const FollowUpSDRAgent: React.FC<FollowUpSDRAgentProps> = ({ contact }) =
       setContactId(contact.id);
     }
   }, [contact?.id]);
+  const isDemo = isDemoContact(contact);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<FollowUpResponse | null>(null);
@@ -43,7 +45,11 @@ export const FollowUpSDRAgent: React.FC<FollowUpSDRAgentProps> = ({ contact }) =
       body: result.body,
       agentType: 'follow-up-sdr',
     });
-    if (res.success) setDraftSaved(true);
+    if (res.success) {
+      setDraftSaved(true);
+    } else {
+      setError(res.error || "Failed to save draft");
+    }
   };
 
   const handleCopy = () => {
@@ -64,18 +70,11 @@ export const FollowUpSDRAgent: React.FC<FollowUpSDRAgentProps> = ({ contact }) =
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/follow-up-sdr", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId, followUpNumber, preferences: apiPreferences })
+      const json = await callNetlify<FollowUpResponse>("follow-up-sdr", {
+        ...{ contactId, followUpNumber, preferences: apiPreferences },
+        // Demo contacts have no database record: ask the backend for its legacy demo output.
+        ...(isDemo ? { demo: true, contact: { name: contact?.name, email: contact?.email, company: contact?.company, title: contact?.title } } : {}),
       });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Follow-up request failed");
-      }
-
-      const json = (await res.json()) as FollowUpResponse;
       setResult(json);
     } catch (e: any) {
       console.error("[FollowUpSDRAgent] error:", e);

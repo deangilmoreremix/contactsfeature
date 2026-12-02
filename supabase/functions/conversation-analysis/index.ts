@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,13 +23,34 @@ serve(async (req) => {
       }
     )
 
-    const { conversationData, analysisType } = await req.json()
+    const body = await req.json()
 
-    const analysis = await analyzeConversation(conversationData, analysisType)
+    // Accepts { conversationData, analysisType } or the conversation object itself as the body
+    // (edgeFunctionService.analyzeConversation sends the latter).
+    const { demo, analysisType: typeFromBody, conversationData: wrapped, ...rest } = body ?? {}
+    const conversationData = wrapped && typeof wrapped === 'object' ? wrapped : rest
+    const analysisType = typeFromBody ?? (wrapped ? undefined : rest.analysisType)
 
-    return new Response(JSON.stringify(analysis), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    if (!conversationData || typeof conversationData !== 'object' || !Array.isArray(conversationData.messages)) {
+      return jsonResponse({ error: 'Missing "conversationData.messages" array in request body' }, 400)
+    }
+
+    // Demo contacts keep the original keyword heuristics; everything else uses the Responses API.
+    if (demo === true) {
+      const analysis = await analyzeConversation(conversationData, analysisType)
+      return jsonResponse(analysis)
+    }
+
+    if (conversationData.messages.length === 0) {
+      return jsonResponse({ error: 'Conversation has no messages to analyze' }, 400)
+    }
+
+    try {
+      const analysis = await analyzeConversationWithAi(conversationData, analysisType)
+      return jsonResponse(analysis)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -516,4 +538,192 @@ async function assessCompleteness(messages: any[]): Promise<number> {
   }
 
   return Math.min(100, completeness)
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[conversation-analysis] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+const CONVERSATION_SCHEMA = {
+  type: 'object',
+  properties: {
+    sentiment: {
+      type: 'object',
+      properties: {
+        overall: {
+          type: 'object',
+          properties: {
+            positive: { type: 'integer', description: 'Percent 0-100.' },
+            negative: { type: 'integer', description: 'Percent 0-100.' },
+            neutral: { type: 'integer', description: 'Percent 0-100; the three percents sum to 100.' },
+            dominant: { type: 'string', enum: ['positive', 'negative', 'neutral', 'mixed'] },
+            score: { type: 'number', description: 'From -1 (very negative) to 1 (very positive).' },
+          },
+          required: ['positive', 'negative', 'neutral', 'dominant', 'score'],
+        },
+        overTime: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              messageIndex: { type: 'integer', description: 'Zero-based index of the message as numbered in the input.' },
+              sentiment: { type: 'string', enum: ['positive', 'negative', 'neutral'] },
+            },
+            required: ['messageIndex', 'sentiment'],
+          },
+        },
+        trends: { type: 'string', description: 'How sentiment changed across the conversation.' },
+      },
+      required: ['overall', 'overTime', 'trends'],
+    },
+    topics: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          topic: { type: 'string' },
+          relevance: { type: 'integer', description: '0-100 share of the conversation about this topic.' },
+          mentions: { type: 'integer' },
+        },
+        required: ['topic', 'relevance', 'mentions'],
+      },
+    },
+    entities: {
+      type: 'object',
+      properties: {
+        people: { type: 'array', items: { type: 'string' } },
+        organizations: { type: 'array', items: { type: 'string' } },
+        products: { type: 'array', items: { type: 'string' } },
+        dates: { type: 'array', items: { type: 'string' } },
+        locations: { type: 'array', items: { type: 'string' } },
+        monetary: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['people', 'organizations', 'products', 'dates', 'locations', 'monetary'],
+    },
+    metrics: {
+      type: 'object',
+      properties: {
+        engagementLevel: { type: 'integer', description: '0-100 how actively the participants engage.' },
+        resolution: { type: 'boolean', description: 'True only if the conversation clearly reached a resolution.' },
+        satisfaction: { type: ['integer', 'null'], description: '0-100 customer satisfaction, or null if unclear.' },
+        clarity: { type: 'integer', description: '0-100.' },
+        completeness: { type: 'integer', description: '0-100.' },
+      },
+      required: ['engagementLevel', 'resolution', 'satisfaction', 'clarity', 'completeness'],
+    },
+    insights: { type: 'array', items: { type: 'string' } },
+    recommendations: { type: 'array', items: { type: 'string' } },
+    actionItems: { type: 'array', items: { type: 'string' }, description: 'Commitments or next steps explicitly stated in the conversation.' },
+    summary: { type: 'string' },
+    confidence: { type: 'integer', description: '0-100. Lower for very short or ambiguous conversations.' },
+  },
+  required: ['sentiment', 'topics', 'entities', 'metrics', 'insights', 'recommendations', 'actionItems', 'summary', 'confidence'],
+}
+
+function messageText(m: any): string {
+  return String(m?.content ?? m?.text ?? m?.body ?? '')
+}
+
+function messageSender(m: any): string {
+  return String(m?.sender ?? m?.from ?? m?.role ?? m?.author ?? 'unknown')
+}
+
+async function analyzeConversationWithAi(conversationData: any, analysisType: string) {
+  const messages: any[] = conversationData.messages
+  const type = analysisType || 'comprehensive'
+
+  // Number the messages so the model can reference them; cap size for very long threads.
+  const MAX_MESSAGES = 200
+  const used = messages.slice(-MAX_MESSAGES)
+  const offset = messages.length - used.length
+  let transcript = used
+    .map((m, i) => `[${i + offset}] ${messageSender(m)}${m?.timestamp ? ' @ ' + m.timestamp : ''}: ${messageText(m).slice(0, 2000)}`)
+    .join('\n')
+  if (transcript.length > 40000) transcript = transcript.slice(-40000)
+
+  const { data: ai, model, citations } = await createStructured<any>({
+    tier: 'default',
+    instructions: [
+      'You analyze a business conversation (emails, chats, calls) for a CRM.',
+      `Requested analysis: ${type}. Fill every field of the schema.`,
+      'Use ONLY what is in the transcript. Do not invent participants, dates, amounts, products or commitments. Entities must appear in the transcript text.',
+      'Sentiment percents must add up to 100. Topics must reflect what is actually discussed.',
+      'actionItems must be commitments or next steps explicitly stated; otherwise return an empty list.',
+      'For very short or ambiguous conversations, lower confidence and keep conclusions modest.',
+    ].join('\n'),
+    input: `Conversation transcript (${messages.length} messages${offset ? `, showing the last ${used.length}` : ''}):\n${transcript}`,
+    schema: CONVERSATION_SCHEMA,
+    schemaName: 'conversation_analysis',
+    maxOutputTokens: 2500,
+  })
+
+  // Deterministic metrics straight from the data.
+  const responseTimes: number[] = []
+  for (let i = 1; i < messages.length; i++) {
+    const current = new Date(messages[i]?.timestamp).getTime()
+    const previous = new Date(messages[i - 1]?.timestamp).getTime()
+    if (!Number.isNaN(current) && !Number.isNaN(previous)) responseTimes.push(current - previous)
+  }
+  const totalLength = messages.reduce((sum, m) => sum + messageText(m).length, 0)
+  const metrics = {
+    totalMessages: messages.length,
+    averageMessageLength: messages.length ? totalLength / messages.length : 0,
+    responseTimes,
+    ...ai.metrics,
+  }
+
+  const sentiment = { ...ai.sentiment, overTime: ai.sentiment.overTime.map((p: any) => ({
+    messageIndex: p.messageIndex,
+    timestamp: messages[p.messageIndex]?.timestamp,
+    sentiment: p.sentiment,
+  })) }
+
+  const full = type !== 'sentiment' && type !== 'topics' && type !== 'entities' && type !== 'effectiveness'
+
+  return {
+    conversation: conversationData,
+    analysisType: type,
+    metrics: full || type === 'effectiveness' ? metrics : {},
+    sentiment: full || type === 'sentiment' ? sentiment : {},
+    topics: full || type === 'topics' ? ai.topics : [],
+    entities: full || type === 'entities' ? ai.entities : [],
+    insights: full ? ai.insights : [],
+    recommendations: full ? ai.recommendations : [],
+    actionItems: ai.actionItems,
+    summary: full ? ai.summary : '',
+    confidence: ai.confidence,
+    model,
+    citations,
+    analyzedAt: new Date().toISOString(),
+  }
 }

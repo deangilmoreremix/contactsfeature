@@ -1,3 +1,4 @@
+import { isDemoContact } from '../demo/demoFixtures';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { logger } from '../services/logger.service';
 import { cacheService } from '../services/cache.service';
@@ -168,7 +169,8 @@ export const useEmailAI = () => {
           purpose,
           tone,
           length,
-          includeSignature
+          includeSignature,
+          ...(isDemoContact(contact) ? { demo: true } : {})
         })
       });
 
@@ -310,7 +312,8 @@ export const useEmailAI = () => {
           platform,
           purpose,
           tone,
-          length
+          length,
+          ...(isDemoContact(contact) ? { demo: true } : {})
         })
       });
 
@@ -558,6 +561,7 @@ export const useEmailAI = () => {
             tone,
             length,
             includeSignature,
+            ...(isDemoContact(contact) ? { demo: true } : {}),
             streaming: true
           }),
           signal: streamingControllerRef.current.signal

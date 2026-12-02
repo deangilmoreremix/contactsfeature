@@ -65,9 +65,9 @@ class TaskRouterService {
         { model: 'gemma-2-2b-it', score: 75, reasoning: 'Fast scoring for simple cases' }
       ],
       openaiModels: [
-        { model: 'gpt-4o-mini', score: 88, reasoning: 'Optimal cost-performance for contact scoring' },
-        { model: 'gpt-4o', score: 95, reasoning: 'Highest accuracy for critical scoring decisions' },
-        { model: 'gpt-3.5-turbo', score: 78, reasoning: 'Cost-effective for basic scoring' }
+        { model: 'default', score: 88, reasoning: 'Optimal cost-performance for contact scoring' },
+        { model: 'thinking', score: 95, reasoning: 'Highest accuracy for critical scoring decisions' },
+        { model: 'fast', score: 78, reasoning: 'Cost-effective for basic scoring' }
       ],
       defaultRequirements: { accuracy: 'high', speed: 'fast', cost: 'low', complexity: 'medium', volume: 'single' }
     },
@@ -78,8 +78,8 @@ class TaskRouterService {
         { model: 'gemma-2-9b-it', score: 82, reasoning: 'Good balance for standard enrichment' }
       ],
       openaiModels: [
-        { model: 'gpt-4o', score: 95, reasoning: 'Superior reasoning for complex data enrichment' },
-        { model: 'gpt-4o-mini', score: 85, reasoning: 'Cost-effective enrichment with good quality' }
+        { model: 'thinking', score: 95, reasoning: 'Superior reasoning for complex data enrichment' },
+        { model: 'default', score: 85, reasoning: 'Cost-effective enrichment with good quality' }
       ],
       defaultRequirements: { accuracy: 'high', speed: 'medium', cost: 'medium', complexity: 'complex', volume: 'single' }
     },
@@ -91,8 +91,8 @@ class TaskRouterService {
         { model: 'gemma-2-9b-it', score: 85, reasoning: 'More nuanced categorization' }
       ],
       openaiModels: [
-        { model: 'gpt-4o-mini', score: 88, reasoning: 'Reliable categorization with consistency' },
-        { model: 'gpt-3.5-turbo', score: 82, reasoning: 'Basic categorization at low cost' }
+        { model: 'default', score: 88, reasoning: 'Reliable categorization with consistency' },
+        { model: 'fast', score: 82, reasoning: 'Basic categorization at low cost' }
       ],
       defaultRequirements: { accuracy: 'medium', speed: 'fast', cost: 'free', complexity: 'simple', volume: 'batch' }
     },
@@ -103,8 +103,8 @@ class TaskRouterService {
         { model: 'gemini-1.5-flash-8b', score: 90, reasoning: 'Ultra-fast tagging with good precision' }
       ],
       openaiModels: [
-        { model: 'gpt-4o-mini', score: 85, reasoning: 'Consistent tagging quality' },
-        { model: 'gpt-3.5-turbo', score: 80, reasoning: 'Cost-effective basic tagging' }
+        { model: 'default', score: 85, reasoning: 'Consistent tagging quality' },
+        { model: 'fast', score: 80, reasoning: 'Cost-effective basic tagging' }
       ],
       defaultRequirements: { accuracy: 'medium', speed: 'realtime', cost: 'free', complexity: 'simple', volume: 'bulk' }
     },
@@ -114,8 +114,8 @@ class TaskRouterService {
         { model: 'gemma-2-27b-it', score: 85, reasoning: 'Complex reasoning for relationship analysis' }
       ],
       openaiModels: [
-        { model: 'gpt-4o', score: 95, reasoning: 'Superior reasoning for complex relationship mapping' },
-        { model: 'gpt-4o-mini', score: 80, reasoning: 'Good relationship detection with efficiency' }
+        { model: 'thinking', score: 95, reasoning: 'Superior reasoning for complex relationship mapping' },
+        { model: 'default', score: 80, reasoning: 'Good relationship detection with efficiency' }
       ],
       defaultRequirements: { accuracy: 'critical', speed: 'medium', cost: 'medium', complexity: 'expert', volume: 'single' }
     },
@@ -126,8 +126,8 @@ class TaskRouterService {
         { model: 'gemma-2-27b-it', score: 92, reasoning: 'Advanced qualification criteria analysis' }
       ],
       openaiModels: [
-        { model: 'gpt-4o', score: 95, reasoning: 'Best-in-class qualification accuracy' },
-        { model: 'gpt-4o-mini', score: 87, reasoning: 'Efficient qualification with good accuracy' }
+        { model: 'thinking', score: 95, reasoning: 'Best-in-class qualification accuracy' },
+        { model: 'default', score: 87, reasoning: 'Efficient qualification with good accuracy' }
       ],
       defaultRequirements: { accuracy: 'high', speed: 'fast', cost: 'low', complexity: 'medium', volume: 'batch' }
     },
@@ -138,8 +138,8 @@ class TaskRouterService {
         { model: 'gemini-1.5-flash', score: 88, reasoning: 'Fast sentiment analysis with accuracy' }
       ],
       openaiModels: [
-        { model: 'gpt-4o-mini', score: 90, reasoning: 'Nuanced sentiment detection' },
-        { model: 'gpt-4o', score: 95, reasoning: 'Superior emotional intelligence' }
+        { model: 'default', score: 90, reasoning: 'Nuanced sentiment detection' },
+        { model: 'thinking', score: 95, reasoning: 'Superior emotional intelligence' }
       ],
       defaultRequirements: { accuracy: 'high', speed: 'fast', cost: 'low', complexity: 'medium', volume: 'batch' }
     }
@@ -269,8 +269,8 @@ class TaskRouterService {
     let score = baseScore;
 
     // Accuracy requirement adjustment
-    if (requirements.accuracy === 'critical' && modelConfig.id.includes('gpt-4o')) {
-      score += 15; // Boost OpenAI GPT-4o for critical accuracy
+    if (requirements.accuracy === 'critical' && modelConfig.id.includes('thinking')) {
+      score += 15; // Boost the OpenAI thinking tier for critical accuracy
     } else if (requirements.accuracy === 'critical' && modelConfig.id.includes('gemma-2-27b')) {
       score += 10; // Boost largest Gemma for critical accuracy
     } else if (requirements.accuracy === 'low' && modelConfig.id.includes('2b')) {
@@ -281,9 +281,9 @@ class TaskRouterService {
     if (requirements.speed === 'realtime') {
       if (modelConfig.id.includes('flash-8b') || modelConfig.id.includes('2b')) {
         score += 20; // Significant boost for fastest models
-      } else if (modelConfig.id.includes('mini') || modelConfig.id.includes('flash')) {
+      } else if (modelConfig.id === 'fast' || modelConfig.id.includes('mini') || modelConfig.id.includes('flash')) {
         score += 10;
-      } else if (modelConfig.id.includes('gpt-4o') && !modelConfig.id.includes('mini')) {
+      } else if (modelConfig.id.includes('thinking') && !modelConfig.id.includes('mini')) {
         score -= 10; // Penalize slower models for realtime needs
       }
     }
@@ -312,8 +312,8 @@ class TaskRouterService {
 
     // Complexity adjustment
     if (requirements.complexity === 'expert') {
-      if (modelConfig.id.includes('gpt-4o') && !modelConfig.id.includes('mini')) {
-        score += 20; // Strong preference for GPT-4o for expert tasks
+      if (modelConfig.id.includes('thinking') && !modelConfig.id.includes('mini')) {
+        score += 20; // Strong preference for the thinking tier for expert tasks
       } else if (modelConfig.id.includes('27b') || modelConfig.id.includes('1.5-pro')) {
         score += 15; // Boost larger models for complex tasks
       }
@@ -373,7 +373,7 @@ class TaskRouterService {
     // Check OpenAI
     try {
       const openaiConfig = apiConfig.aiProviders.openai;
-      availability.openai = openaiConfig.enabled && !!openaiConfig.apiKey;
+      availability.openai = openaiConfig.enabled;
     } catch (error) {
       logger.warn('OpenAI availability check failed', error);
     }
@@ -381,7 +381,7 @@ class TaskRouterService {
     // Check Gemini
     try {
       const geminiConfig = apiConfig.aiProviders.gemini;
-      availability.gemini = geminiConfig.enabled && !!geminiConfig.apiKey;
+      availability.gemini = geminiConfig.enabled;
     } catch (error) {
       logger.warn('Gemini availability check failed', error);
     }
@@ -419,11 +419,11 @@ class TaskRouterService {
       'gemini-2.0-flash-exp': 1200,
       'gemini-1.5-flash': 1500,
       'gemma-2-9b-it': 2000,
-      'gpt-4o-mini': 2200,
-      'gpt-3.5-turbo': 1800,
+      'default': 2200,
+      'fast': 1800,
       'gemma-2-27b-it': 3500,
       'gemini-1.5-pro': 3000,
-      'gpt-4o': 4000
+      'thinking': 4000
     };
 
     let latency = baseLatencies[modelConfig.id] || 2500;

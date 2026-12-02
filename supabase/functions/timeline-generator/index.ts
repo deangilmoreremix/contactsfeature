@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createStructured } from "../_shared/responses.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,13 +23,39 @@ serve(async (req) => {
       }
     )
 
-    const { entityId, entityType, options } = await req.json()
+    const body = await req.json()
 
-    const timeline = await generateTimeline(entityId, entityType, options)
+    // Accepts { entityId, entityType, options } or { contactId, options }
+    // (edgeFunctionService.generateTimeline sends the latter).
+    const entityId = body?.entityId ?? body?.contactId
+    const entityType = body?.entityType ?? (body?.contactId ? 'contact' : undefined)
+    const options = body?.options ?? {}
 
-    return new Response(JSON.stringify(timeline), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    if (!entityId) {
+      return jsonResponse({ error: 'Missing "entityId" (or "contactId") in request body' }, 400)
+    }
+
+    // Demo contacts keep the original sample timeline; everything else is built from real records.
+    if (body?.demo === true) {
+      const timeline = await generateTimeline(entityId, entityType, options)
+      return jsonResponse(timeline)
+    }
+
+    let events: any[]
+    try {
+      events = await loadTimelineEvents(supabaseClient, entityId, entityType, options)
+    } catch (loadError) {
+      const message = loadError instanceof Error ? loadError.message : String(loadError)
+      console.error('[timeline-generator] failed to load events:', message)
+      return jsonResponse({ error: 'Failed to load timeline events', details: message }, 500)
+    }
+
+    try {
+      const timeline = await generateAiTimeline(entityId, entityType, events)
+      return jsonResponse(timeline)
+    } catch (aiError) {
+      return aiFailure(aiError)
+    }
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
@@ -859,4 +886,276 @@ function analyzeEngagementTrend(events: any[]) {
   if (recentEngagement > olderEngagement) return { direction: 'increasing' }
   if (recentEngagement < olderEngagement) return { direction: 'decreasing' }
   return { direction: 'stable' }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+}
+
+function aiFailure(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error('[timeline-generator] AI call failed:', message)
+  const status = /not configured/i.test(message) ? 500 : 502
+  return jsonResponse({ error: 'AI request failed', details: message }, status)
+}
+
+function compact(value: unknown, max = 24000): string {
+  let text = ''
+  try {
+    text = JSON.stringify(value) ?? ''
+  } catch {
+    text = String(value)
+  }
+  return text.length > max ? text.slice(0, max) + '...[truncated]' : text
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+// ---------------------------------------------------------------------------
+// Real data + AI path (OpenAI Responses API)
+// ---------------------------------------------------------------------------
+
+/**
+ * Collects real events. Contacts: journey events, notes and emails from the database (RLS applies,
+ * the client carries the caller's JWT). Other entity types, or extra events: options.events.
+ */
+async function loadTimelineEvents(supabaseClient: any, entityId: string, entityType: string | undefined, options: any) {
+  const events: any[] = []
+  const limit = Math.min(Number(options?.limit) || 150, 300)
+
+  if (!entityType || entityType === 'contact') {
+    const [journey, notes, emails] = await Promise.all([
+      supabaseClient
+        .from('contact_journey_events')
+        .select('id, event_type, title, description, status, event_timestamp, channel, sentiment, score, metadata, is_predicted')
+        .eq('contact_id', entityId)
+        .order('event_timestamp', { ascending: false })
+        .limit(limit),
+      supabaseClient
+        .from('notes')
+        .select('id, content, note_type, created_at')
+        .eq('contact_id', entityId)
+        .order('created_at', { ascending: false })
+        .limit(50),
+      supabaseClient
+        .from('emails')
+        .select('id, subject, body_text, sent_at, created_at, status, is_inbound, opened_at, clicked_at, replied_at')
+        .eq('contact_id', entityId)
+        .order('created_at', { ascending: false })
+        .limit(50),
+    ])
+
+    if (journey.error) throw new Error(`contact_journey_events: ${journey.error.message}`)
+    // Notes/emails are supplementary; surface errors from the primary table only.
+    for (const e of journey.data ?? []) {
+      if (e.is_predicted) continue
+      events.push({
+        id: `journey_${e.id}`,
+        type: e.event_type,
+        title: e.title,
+        description: e.description ?? '',
+        date: e.event_timestamp,
+        category: e.channel ?? e.event_type,
+        importance: e.event_type === 'milestone' ? 'high' : 'medium',
+        metadata: { status: e.status, channel: e.channel, sentiment: e.sentiment, score: e.score, ...(e.metadata ?? {}) },
+      })
+    }
+    for (const n of notes.data ?? []) {
+      events.push({
+        id: `note_${n.id}`,
+        type: 'note',
+        title: `Note (${n.note_type ?? 'general'})`,
+        description: String(n.content ?? '').slice(0, 400),
+        date: n.created_at,
+        category: 'note',
+        importance: 'low',
+        metadata: {},
+      })
+    }
+    for (const m of emails.data ?? []) {
+      events.push({
+        id: `email_${m.id}`,
+        type: 'email',
+        title: `${m.is_inbound ? 'Received' : 'Sent'} email: ${m.subject ?? '(no subject)'}`,
+        description: String(m.body_text ?? '').slice(0, 300),
+        date: m.sent_at ?? m.created_at,
+        category: 'email',
+        importance: m.replied_at ? 'high' : 'medium',
+        metadata: {
+          direction: m.is_inbound ? 'inbound' : 'outbound',
+          status: m.status,
+          opened: !!m.opened_at,
+          clicked: !!m.clicked_at,
+          replied: !!m.replied_at,
+        },
+      })
+    }
+  }
+
+  if (Array.isArray(options?.events)) {
+    options.events.forEach((e: any, i: number) => {
+      if (!e || !e.date) return
+      events.push({
+        id: String(e.id ?? `supplied_${i}`),
+        type: e.type ?? 'event',
+        title: e.title ?? 'Event',
+        description: String(e.description ?? '').slice(0, 400),
+        date: e.date,
+        category: e.category ?? e.type ?? 'event',
+        importance: e.importance ?? 'medium',
+        metadata: e.metadata ?? {},
+      })
+    })
+  }
+
+  return events
+    .filter((e) => !Number.isNaN(new Date(e.date).getTime()))
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+    .slice(-limit)
+}
+
+const TIMELINE_SCHEMA = {
+  type: 'object',
+  properties: {
+    milestones: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          eventId: { type: 'string', description: 'An id from the supplied events.' },
+          milestoneType: { type: 'string', enum: ['critical', 'major'] },
+        },
+        required: ['eventId', 'milestoneType'],
+      },
+    },
+    phases: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          eventIds: { type: 'array', items: { type: 'string' }, description: 'Ids from the supplied events, in order.' },
+          characteristics: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['name', 'eventIds', 'characteristics'],
+      },
+    },
+    predictions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', description: 'e.g. next_interaction, stall_risk.' },
+          description: { type: 'string' },
+          predictedDate: { type: ['string', 'null'], description: 'ISO date, or null.' },
+          confidence: { type: 'number', description: '0 to 1; low when there are few events.' },
+          factors: { type: 'array', items: { type: 'string' }, description: 'Supplied events or patterns the prediction rests on.' },
+        },
+        required: ['type', 'description', 'predictedDate', 'confidence', 'factors'],
+      },
+    },
+    summary: {
+      type: 'object',
+      properties: {
+        mostActivePeriod: { type: 'string' },
+        overallTrend: { type: 'string', enum: ['warming', 'steady', 'cooling', 'stalled', 'unknown'] },
+        insights: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['mostActivePeriod', 'overallTrend', 'insights'],
+    },
+  },
+  required: ['milestones', 'phases', 'predictions', 'summary'],
+}
+
+async function generateAiTimeline(entityId: string, entityType: string | undefined, events: any[]) {
+  const type = entityType || 'contact'
+  const base = {
+    entityId,
+    entityType: type,
+    events,
+    milestones: [] as any[],
+    phases: [] as any[],
+    predictions: [] as any[],
+    summary: {} as Record<string, any>,
+    generatedAt: new Date().toISOString(),
+  }
+
+  // No real events: say so instead of inventing a history.
+  if (events.length === 0) {
+    base.summary = {
+      totalEvents: 0,
+      dateRange: {},
+      mostActivePeriod: '',
+      keyMetrics: {},
+      overallTrend: 'unknown',
+      insights: ['No recorded activity was found for this record yet.'],
+    }
+    return base
+  }
+
+  const times = events.map((e) => new Date(e.date).getTime())
+  const intervals = times.slice(1).map((t, i) => t - times[i])
+  const avgIntervalDays = intervals.length ? intervals.reduce((a, b) => a + b, 0) / intervals.length / 86400000 : null
+  const stats = {
+    totalEvents: events.length,
+    firstEvent: new Date(times[0]).toISOString(),
+    lastEvent: new Date(times[times.length - 1]).toISOString(),
+    averageDaysBetweenEvents: avgIntervalDays === null ? null : Math.round(avgIntervalDays * 10) / 10,
+    daysSinceLastEvent: Math.round((Date.now() - times[times.length - 1]) / 86400000),
+  }
+
+  const { data: ai, model, citations } = await createStructured<any>({
+    tier: 'default',
+    instructions: [
+      `You analyze the activity timeline of a CRM ${type} for a solopreneur.`,
+      'The events are real records. Do NOT add, change or invent events. Reference events only by the ids supplied.',
+      'Pick milestones (critical = deal-defining, major = important steps) only from supplied events; define phases as groups of consecutive supplied events.',
+      'Predictions must be extrapolations of the supplied cadence and statuses only (no invented deals, amounts or meetings). With fewer than 4 events, return at most one low-confidence prediction or none.',
+      'Insights must be traceable to the supplied events and statistics.',
+      `Today's date is ${todayIso()}.`,
+    ].join('\n'),
+    input: `Statistics (JSON):\n${compact(stats, 2000)}\n\nEvents, oldest first (JSON):\n${compact(events, 30000)}`,
+    schema: TIMELINE_SCHEMA,
+    schemaName: 'timeline_analysis',
+    maxOutputTokens: 2500,
+  })
+
+  const byId = new Map(events.map((e) => [String(e.id), e]))
+  base.milestones = ai.milestones
+    .filter((m: any) => byId.has(String(m.eventId)))
+    .map((m: any) => ({ ...byId.get(String(m.eventId)), milestoneType: m.milestoneType }))
+  base.phases = ai.phases
+    .map((p: any) => {
+      const phaseEvents = p.eventIds.map((id: string) => byId.get(String(id))).filter(Boolean) as any[]
+      return {
+        name: p.name,
+        startDate: phaseEvents[0]?.date ?? null,
+        endDate: phaseEvents[phaseEvents.length - 1]?.date ?? null,
+        events: phaseEvents,
+        characteristics: p.characteristics,
+      }
+    })
+    .filter((p: any) => p.events.length > 0)
+  base.predictions = ai.predictions
+  base.summary = {
+    totalEvents: events.length,
+    dateRange: { start: stats.firstEvent, end: stats.lastEvent },
+    mostActivePeriod: ai.summary.mostActivePeriod,
+    keyMetrics: {
+      averageDaysBetweenEvents: stats.averageDaysBetweenEvents,
+      daysSinceLastEvent: stats.daysSinceLastEvent,
+    },
+    overallTrend: ai.summary.overallTrend,
+    insights: ai.summary.insights,
+    model,
+    citations,
+  }
+  return base
 }

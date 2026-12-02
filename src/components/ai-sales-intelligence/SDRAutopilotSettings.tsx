@@ -4,7 +4,8 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { supabase } from '../../lib/supabase';
+import { loadPanelSettings, savePanelSettings } from './settingsStorage';
+import { errorMessage } from '../../utils/authedFetch';
 import { ModernButton } from '../ui/ModernButton';
 import { Bot, Mail, Calendar, Target, Settings as SettingsIcon, Play, Pause, Square } from 'lucide-react';
 
@@ -44,6 +45,8 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
   const [settings, setSettings] = useState<SDRAutopilotSettings>(defaultSDRAutopilotSettings);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     loadSDRAutopilotSettings();
@@ -52,14 +55,7 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
   const loadSDRAutopilotSettings = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('user_ai_settings')
-        .select('sdr_autopilot_settings')
-        .single();
-
-      if (data?.sdr_autopilot_settings && !error) {
-        setSettings({ ...defaultSDRAutopilotSettings, ...data.sdr_autopilot_settings });
-      }
+      setSettings(await loadPanelSettings('sdr_autopilot_settings', defaultSDRAutopilotSettings));
     } catch (error) {
       console.error('Failed to load SDR Autopilot settings:', error);
     } finally {
@@ -69,21 +65,15 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
 
   const saveSDRAutopilotSettings = async () => {
     setSaving(true);
+    setSaveError(null);
+    setSaved(false);
     try {
-      const { error } = await supabase
-        .from('user_ai_settings')
-        .upsert({
-          user_id: 'current_user',
-          sdr_autopilot_settings: settings,
-          updated_at: new Date().toISOString()
-        });
-
-      if (error) throw error;
-
+      await savePanelSettings('sdr_autopilot_settings', settings);
+      setSaved(true);
       onSettingsChange?.(settings);
     } catch (error) {
       console.error('Failed to save SDR Autopilot settings:', error);
-      alert('Failed to save SDR Autopilot settings. Please try again.');
+      setSaveError(errorMessage(error, 'Failed to save SDR Autopilot settings. Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -307,6 +297,13 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
               </div>
             </div>
           </div>
+
+          {saveError && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{saveError}</div>
+          )}
+          {saved && !saveError && (
+            <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">Settings saved.</div>
+          )}
 
           {/* Save Button */}
           <div className="flex justify-end pt-4 border-t border-gray-200">

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Settings, Shield } from "lucide-react";
+import { callNetlify, isDemoContact } from "../../utils/authedFetch";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
@@ -27,6 +28,7 @@ export const ObjectionHandlerSDRAgent: React.FC<ObjectionHandlerSDRAgentProps> =
       setContactId(contact.id);
     }
   }, [contact?.id]);
+  const isDemo = isDemoContact(contact);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ObjectionResponse | null>(null);
@@ -47,18 +49,11 @@ export const ObjectionHandlerSDRAgent: React.FC<ObjectionHandlerSDRAgentProps> =
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/objection-handler-sdr", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId, objection, preferences: apiPreferences })
+      const json = await callNetlify<ObjectionResponse>("objection-handler-sdr", {
+        ...{ contactId, objection, preferences: apiPreferences },
+        // Demo contacts have no database record: ask the backend for its legacy demo output.
+        ...(isDemo ? { demo: true, contact: { name: contact?.name, email: contact?.email, company: contact?.company, title: contact?.title } } : {}),
       });
-
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || "Objection handler request failed");
-      }
-
-      const json = (await res.json()) as ObjectionResponse;
       setResult(json);
     } catch (e: any) {
       console.error("[ObjectionHandlerSDRAgent] error:", e);
