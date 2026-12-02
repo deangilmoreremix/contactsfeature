@@ -16,30 +16,6 @@ vi.mock('../services/contact-api.service');
 vi.mock('../services/cache.service');
 vi.mock('../services/logger.service');
 
-// Mock localStorage
-Object.defineProperty(window, 'localStorage', {
-  value: {
-    getItem: vi.fn(() => null),
-    setItem: vi.fn(() => null),
-    removeItem: vi.fn(() => null),
-    clear: vi.fn(() => null),
-  },
-  writable: true,
-});
-
-Object.defineProperty(window, 'document', {
-  value: {
-    createElement: vi.fn(() => ({
-      click: vi.fn(),
-      setAttribute: vi.fn(),
-    })),
-    body: {
-      appendChild: vi.fn(),
-    },
-  },
-  writable: true,
-});
-
 describe('React Hooks Integration', () => {
   const mockContacts: Contact[] = [
     {
@@ -82,6 +58,7 @@ describe('React Hooks Integration', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useContactStore.setState({ contacts: [], totalCount: 0, error: null, isLoading: false, selectedContact: null, hasMore: false });
   });
 
   afterEach(() => {
@@ -215,7 +192,7 @@ describe('React Hooks Integration', () => {
       let loadingState;
       await act(async () => {
         const fetchPromise = result.current.fetchContacts();
-        loadingState = result.current.isLoading;
+        loadingState = useContactStore.getState().isLoading;
         await fetchPromise;
       });
 

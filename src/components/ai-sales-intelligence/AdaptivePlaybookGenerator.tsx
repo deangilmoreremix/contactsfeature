@@ -104,6 +104,7 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
 }) => {
   const [playbook, setPlaybook] = useState<PlaybookStrategy | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [playbookType, setPlaybookType] = useState<'comprehensive' | 'aggressive' | 'conservative' | 'relationship' | 'transactional'>('comprehensive');
 
   // Streaming features
@@ -127,6 +128,7 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
 
   const generatePlaybook = useCallback(async (onProgress?: (update: StreamingUpdate) => void) => {
     setLoading(true);
+    setError(null);
     setStreamingProgress(0);
     setStreamingPhases([]);
     setActiveStreams(new Set());
@@ -270,6 +272,7 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
       }
 
       researchThinking.setError(errorMessage);
+      setError(errorMessage);
       onProgress?.({ type: 'error', error: errorMessage });
 
       // End analytics tracking - failure
@@ -383,6 +386,12 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
         </div>
       </div>
 
+      {error && (
+        <div role="alert" className="mb-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
       <StreamingProgress
         isStreamingMode={isStreamingMode}
         loading={loading}
@@ -437,7 +446,7 @@ export const AdaptivePlaybookGenerator: React.FC<AdaptivePlaybookGeneratorProps>
           </p>
           <ModernButton
             variant="primary"
-            onClick={generatePlaybook}
+            onClick={() => generatePlaybook()}
             aria-label="Generate adaptive sales playbook"
           >
             🎯 Generate Playbook

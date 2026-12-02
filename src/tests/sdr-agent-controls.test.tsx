@@ -12,6 +12,7 @@ import { VoiceAgentPanel } from '../components/VoiceAgentPanel';
 import { VideoAgentPanel } from '../components/VideoAgentPanel';
 import { HeatmapPanel } from '../components/HeatmapPanel';
 import { PlaybooksPanel } from '../components/PlaybooksPanel';
+import { NETWORK_ERROR_TEXT } from './netlifyTestUtils';
 
 // Mock dependencies
 vi.mock('../services/sdrPreferencesService', () => ({
@@ -24,27 +25,14 @@ vi.mock('../services/sdrPreferencesService', () => ({
   }
 }));
 
-vi.mock('../components/ui/GlassCard', () => ({
-  GlassCard: ({ children, className }: any) => (
-    <div data-testid="glass-card" className={className}>
-      {children}
-    </div>
-  )
-}));
-
-vi.mock('../components/ui/ModernButton', () => ({
-  ModernButton: ({ children, onClick, loading, variant, size, className, disabled }: any) => (
-    <button
-      onClick={onClick}
-      disabled={disabled || loading}
-      className={className}
-      data-variant={variant}
-      data-size={size}
-    >
-      {loading ? 'Loading...' : children}
-    </button>
-  )
-}));
+// Signed-in Supabase session for callNetlify; campaign templates are inserted into `sdr_campaigns`.
+const insertCampaign = vi.fn();
+vi.mock('../lib/supabase', async () => {
+  const base = (await import('./netlifyTestUtils')).signedInSupabaseModule({
+    from: () => ({ insert: (...a: unknown[]) => ({ select: () => ({ maybeSingle: () => insertCampaign(...a) }) }) }),
+  });
+  return { ...base, getCurrentUser: async () => ({ id: 'user-1' }) };
+});
 
 // Mock fetch globally
 const mockFetch = vi.fn();
@@ -154,8 +142,11 @@ describe('SDR Agent User Controls System', () => {
         />
       );
 
-      expect(screen.getByDisplayValue('5')).toBeInTheDocument(); // campaignLength
-      expect(screen.getByDisplayValue('professional')).toBeInTheDocument(); // tone
+      // selects display the label of the selected option
+      expect(screen.getByDisplayValue('Five Touch (5 messages)')).toBeInTheDocument(); // campaignLength
+      expect(screen.getByDisplayValue('Professional')).toBeInTheDocument(); // tone
+
+      fireEvent.click(screen.getByText('Timing & Schedule'));
       expect(screen.getByDisplayValue('24')).toBeInTheDocument(); // messageDelay
     });
 
@@ -199,22 +190,22 @@ describe('SDR Agent User Controls System', () => {
         <SDRAgentConfigurator
           agentId="voice-agent"
           agentName="Voice Agent"
+          currentConfig={{ ...mockUserPreferences, campaignLength: 25 }}
           onSave={mockOnSave}
           onClose={mockOnClose}
         />
       );
 
-      // Try to save without required fields
-      const saveButton = screen.getByText('Save Configuration');
-      fireEvent.click(saveButton);
+      fireEvent.click(screen.getByText('Save Configuration'));
 
-      // Should not call onSave due to validation
+      // invalid configuration is reported and nothing is saved
+      expect(await screen.findByText('Campaign length must be between 1 and 20 messages')).toBeInTheDocument();
       expect(mockOnSave).not.toHaveBeenCalled();
+      expect(mockOnClose).not.toHaveBeenCalled();
     });
 
-    it('should handle save errors gracefully', async () => {
-      const { SDRPreferencesService } = await import('../services/sdrPreferencesService');
-      vi.mocked(SDRPreferencesService.saveUserPreferences).mockRejectedValue(new Error('Save failed'));
+    it('should show the real error when saving fails and stay open', async () => {
+      mockOnSave.mockRejectedValue(new Error('Save failed'));
 
       render(
         <SDRAgentConfigurator
@@ -225,12 +216,10 @@ describe('SDR Agent User Controls System', () => {
         />
       );
 
-      const saveButton = screen.getByText('Save Configuration');
-      fireEvent.click(saveButton);
+      fireEvent.click(screen.getByText('Save Configuration'));
 
-      await waitFor(() => {
-        expect(screen.getByText('Failed to save configuration. Please try again.')).toBeInTheDocument();
-      });
+      expect(await screen.findByText('Failed to save configuration: Save failed')).toBeInTheDocument();
+      expect(mockOnClose).not.toHaveBeenCalled();
     });
   });
 
@@ -267,8 +256,9 @@ describe('SDR Agent User Controls System', () => {
       );
 
       expect(screen.getByText('Day 0')).toBeInTheDocument();
-      expect(screen.getByText('Email')).toBeInTheDocument();
-      expect(screen.getByText('introduction')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Email')).toBeInTheDocument(); // channel select
+      expect(screen.getByDisplayValue('Introduction')).toBeInTheDocument(); // template select
+      expect(screen.getByDisplayValue('Introduction to SmartCRM')).toBeInTheDocument(); // subject
     });
 
     it('should allow adding new campaign steps', () => {
@@ -285,7 +275,9 @@ describe('SDR Agent User Controls System', () => {
       const addButton = screen.getByText('Add Campaign Step');
       fireEvent.click(addButton);
 
-      expect(screen.getAllByText('Day')).toHaveLength(2);
+      expect(screen.getByText('Day 0')).toBeInTheDocument();
+      expect(screen.getByText('Day 3')).toBeInTheDocument(); // new steps are scheduled 3 days after the last one
+      expect(screen.getByText('Total Steps: 2')).toBeInTheDocument();
     });
 
     it('should allow removing campaign steps', () => {
@@ -300,50 +292,54 @@ describe('SDR Agent User Controls System', () => {
         />
       );
 
-      const removeButtons = screen.getAllByRole('button', { name: /trash/i });
-      fireEvent.click(removeButtons[0]);
+      fireEvent.click(screen.getByRole('button', { name: 'Remove step 1' }));
 
-      expect(screen.getAllByText('Day')).toHaveLength(1);
+      expect(screen.queryByText('Day 0')).not.toBeInTheDocument();
+      expect(screen.getByText('Day 3')).toBeInTheDocument();
+      // the last remaining step cannot be removed
+      expect(screen.getByRole('button', { name: 'Remove step 1' })).toBeDisabled();
     });
 
-    it('should save campaign template successfully', async () => {
-      const { SDRPreferencesService } = await import('../services/sdrPreferencesService');
-      vi.mocked(SDRPreferencesService.saveCampaignTemplate).mockResolvedValue({
-        id: 'template-1',
-        userId: 'demo-user',
-        name: 'Test Campaign',
-        description: 'A test campaign',
-        agentId: 'voice-agent',
-        sequence: mockCampaignSequence,
-        settings: {},
-        isPublic: false,
-        usageCount: 0,
-        tags: [],
-        createdAt: new Date(),
-        updatedAt: new Date()
-      });
+    it('should save the campaign into sdr_campaigns for the signed-in user', async () => {
+      insertCampaign.mockResolvedValue({ data: { id: 'template-1' }, error: null });
 
       render(
         <CampaignBuilder
           agentId="voice-agent"
           agentName="Voice Agent"
+          initialSequence={mockCampaignSequence}
           onSave={mockOnSave}
           onPreview={mockOnPreview}
           onClose={mockOnClose}
         />
       );
 
-      // Fill template form
-      const nameInput = screen.getByPlaceholderText('My Custom Campaign');
-      fireEvent.change(nameInput, { target: { value: 'Test Campaign' } });
+      const saveButton = screen.getByText('Save Template').closest('button');
+      expect(saveButton).toBeDisabled(); // a template name is required
+      fireEvent.change(screen.getByPlaceholderText('My Custom Campaign'), { target: { value: 'Test Campaign' } });
+      fireEvent.click(saveButton!);
 
-      const saveButton = screen.getByText('Save Template');
-      fireEvent.click(saveButton);
+      expect(await screen.findByText('Campaign saved.')).toBeInTheDocument();
+      expect(insertCampaign).toHaveBeenCalledWith(expect.objectContaining({
+        user_id: 'user-1',
+        name: 'Test Campaign',
+        agent_id: 'voice-agent',
+        total_steps: 2,
+        duration_days: 3,
+      }));
+      expect(mockOnSave).toHaveBeenCalledWith(expect.objectContaining({ id: 'template-1', name: 'Test Campaign', agentId: 'voice-agent' }));
+    });
 
-      await waitFor(() => {
-        expect(mockOnSave).toHaveBeenCalled();
-        expect(screen.getByText('Campaign template saved successfully!')).toBeInTheDocument();
-      });
+    it('should show the database error when saving the campaign fails', async () => {
+      insertCampaign.mockResolvedValue({ data: null, error: { message: 'permission denied for table sdr_campaigns' } });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      render(<CampaignBuilder agentId="voice-agent" agentName="Voice Agent" onSave={mockOnSave} onClose={mockOnClose} />);
+      fireEvent.change(screen.getByPlaceholderText('My Custom Campaign'), { target: { value: 'Test Campaign' } });
+      fireEvent.click(screen.getByText('Save Template'));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Failed to save campaign: permission denied for table sdr_campaigns');
+      expect(mockOnSave).not.toHaveBeenCalled();
     });
 
     it('should show campaign statistics', () => {
@@ -359,8 +355,9 @@ describe('SDR Agent User Controls System', () => {
       );
 
       expect(screen.getByText('Total Steps: 2')).toBeInTheDocument();
-      expect(screen.getByText('Duration: 5 days')).toBeInTheDocument();
+      expect(screen.getByText('Duration: 3 days')).toBeInTheDocument(); // day of the last step
       expect(screen.getByText('Channels Used: 2')).toBeInTheDocument();
+      expect(screen.getByText('Avg Delay: 5 days')).toBeInTheDocument();
     });
   });
 
@@ -428,76 +425,49 @@ describe('SDR Agent User Controls System', () => {
 
   describe('End-to-End Integration', () => {
     it('should allow complete SDR agent configuration workflow', async () => {
-      const { SDRPreferencesService } = await import('../services/sdrPreferencesService');
-      vi.mocked(SDRPreferencesService.saveUserPreferences).mockResolvedValue(mockUserPreferences);
+      insertCampaign.mockResolvedValue({ data: { id: 'template-1' }, error: null });
 
       // Start with VoiceAgentPanel
       render(<VoiceAgentPanel />);
-      const settingsButton = screen.getByTitle('Configure Voice Agent Settings');
-      fireEvent.click(settingsButton);
-
-      // Configure agent settings
+      fireEvent.click(screen.getByTitle('Configure Voice Agent Settings'));
       expect(screen.getByText('Configure Voice Agent')).toBeInTheDocument();
 
-      // Change campaign length
-      const campaignLengthSelect = screen.getByDisplayValue('3'); // default
-      fireEvent.change(campaignLengthSelect, { target: { value: '5' } });
+      // Change campaign length from the default (5 touches for agents without their own defaults)
+      const campaignLengthSelect = screen.getByDisplayValue('Five Touch (5 messages)');
+      fireEvent.change(campaignLengthSelect, { target: { value: '3' } });
+      expect(screen.getByDisplayValue('Triple Touch (3 messages)')).toBeInTheDocument();
 
       // Open Campaign Builder
-      const campaignBuilderButton = screen.getByText('Campaign Builder');
-      fireEvent.click(campaignBuilderButton);
-
-      // Verify Campaign Builder opens
+      fireEvent.click(screen.getByText('Campaign Builder'));
       expect(screen.getByText('Campaign Builder - Voice Agent')).toBeInTheDocument();
 
-      // Add a step
-      const addButton = screen.getByText('Add Campaign Step');
-      fireEvent.click(addButton);
+      // Add a step and save the template
+      fireEvent.click(screen.getByText('Add Campaign Step'));
+      fireEvent.change(screen.getByPlaceholderText('My Custom Campaign'), { target: { value: 'My Campaign' } });
+      fireEvent.click(screen.getByText('Save Template'));
 
-      // Save template
-      const nameInput = screen.getByPlaceholderText('My Custom Campaign');
-      fireEvent.change(nameInput, { target: { value: 'My Campaign' } });
-
-      vi.mocked(SDRPreferencesService.saveCampaignTemplate).mockResolvedValue({
-        id: 'template-1',
-        userId: 'demo-user',
+      // a successful save closes the builder and returns to the configurator
+      await waitFor(() => expect(screen.queryByText('Campaign Builder - Voice Agent')).not.toBeInTheDocument());
+      expect(insertCampaign).toHaveBeenCalledWith(expect.objectContaining({
         name: 'My Campaign',
-        description: '',
-        agentId: 'voice-agent',
-        sequence: [],
-        settings: {},
-        isPublic: false,
-        usageCount: 0,
-        tags: [],
-        createdAt: new Date(),
-        updatedAt: new Date()
-      });
-
-      const saveTemplateButton = screen.getByText('Save Template');
-      fireEvent.click(saveTemplateButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('Campaign template saved successfully!')).toBeInTheDocument();
-      });
+        agent_id: 'voice-agent',
+        total_steps: 2,
+        settings: expect.objectContaining({ campaignLength: 3 }) // the unsaved configurator values travel with the campaign
+      }));
+      expect(screen.getByText('Configure Voice Agent')).toBeInTheDocument();
     });
 
-    it('should handle API errors gracefully across all components', async () => {
+    it('should show the real error when the voice agent request fails', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
 
       render(<VoiceAgentPanel />);
 
-      const contactIdInput = screen.getByPlaceholderText('Enter contact UUID');
-      const scriptTextarea = screen.getByPlaceholderText(/Hi \{\{name\}\}, just wanted to quickly walk you through/);
+      fireEvent.change(screen.getByPlaceholderText('Enter contact UUID'), { target: { value: 'contact-123' } });
+      fireEvent.change(screen.getByPlaceholderText(/Hi \{\{name\}\}, just wanted to quickly walk you through/), { target: { value: 'Test script' } });
+      fireEvent.click(screen.getByText('Generate Voice Message'));
 
-      fireEvent.change(contactIdInput, { target: { value: 'contact-123' } });
-      fireEvent.change(scriptTextarea, { target: { value: 'Test script' } });
-
-      const generateButton = screen.getByText('Generate Voice Message');
-      fireEvent.click(generateButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('⚠️ Failed to run voice agent')).toBeInTheDocument();
-      });
+      expect(await screen.findByText(`⚠️ ${NETWORK_ERROR_TEXT}`)).toBeInTheDocument();
     });
   });
 
@@ -524,26 +494,21 @@ describe('SDR Agent User Controls System', () => {
       expect(screen.getByText('Configure Voice Agent')).toBeInTheDocument();
     });
 
-    it('should maintain state consistency across modal interactions', () => {
+    it('should discard unsaved changes when the modal is cancelled', () => {
       render(<VoiceAgentPanel />);
 
-      // Open settings
       const settingsButton = screen.getByTitle('Configure Voice Agent Settings');
       fireEvent.click(settingsButton);
 
-      // Change a setting
-      const campaignLengthSelect = screen.getByDisplayValue('3');
-      fireEvent.change(campaignLengthSelect, { target: { value: '7' } });
+      fireEvent.change(screen.getByDisplayValue('Five Touch (5 messages)'), { target: { value: '7' } });
+      expect(screen.getByDisplayValue('Extended (7 messages)')).toBeInTheDocument();
 
-      // Close and reopen
-      const closeButton = screen.getByText('Cancel');
-      fireEvent.click(closeButton);
+      fireEvent.click(screen.getByText('Cancel'));
+      expect(screen.queryByText('Configure Voice Agent')).not.toBeInTheDocument();
 
-      // Reopen settings
+      // reopening shows the defaults again: nothing was saved
       fireEvent.click(settingsButton);
-
-      // Should remember the change
-      expect(screen.getByDisplayValue('7')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Five Touch (5 messages)')).toBeInTheDocument();
     });
   });
 
@@ -558,7 +523,7 @@ describe('SDR Agent User Controls System', () => {
       fireEvent.click(settingsButton);
 
       // Should show default values
-      expect(screen.getByDisplayValue('3')).toBeInTheDocument(); // default campaign length
+      expect(screen.getByDisplayValue('Five Touch (5 messages)')).toBeInTheDocument(); // default campaign length
     });
 
     it('should handle malformed campaign sequences', () => {

@@ -14,7 +14,7 @@ describe('Discovery Questions Edge Function', () => {
     companySize: 150,
     buyingStage: 'aware' as const,
     currentSolution: 'Legacy CRM system',
-    painPoints: ['Manual data entry', 'Poor reporting', 'Integration issues'],
+    painPoints: ['Manual data entry wastes time', 'Poor reporting', 'Integration issues'],
     goals: ['Improve efficiency', 'Better insights', 'Scalable solution'],
     challenges: ['Budget constraints', 'User adoption']
   };
@@ -193,7 +193,7 @@ describe('Discovery Questions Edge Function', () => {
         risks.push('temporary_role', 'limited_decision_authority');
       }
 
-      if (industry === 'healthcare' || industry === 'finance') {
+      if (industry?.toLowerCase() === 'healthcare' || industry?.toLowerCase() === 'finance') {
         risks.push('regulatory_complexity', 'compliance_requirements');
       }
 
@@ -210,7 +210,7 @@ describe('Discovery Questions Edge Function', () => {
         opportunities.push('scaling_needs', 'process_maturation');
       }
 
-      if (industry === 'technology') {
+      if (industry?.toLowerCase() === 'technology') {
         opportunities.push('innovation_investment', 'digital_transformation');
       }
 

@@ -1,580 +1,337 @@
 /**
- * Comprehensive tests for Contact API Service
- * Tests API interactions, error handling, fallbacks, and data transformations
+ * Contact API service (src/services/contact-api.service.ts).
+ *
+ * Two modes are covered:
+ *  - local fallback (no Supabase anon key): contacts live in (encrypted) localStorage, seeded with 7 sample contacts;
+ *  - Supabase mode (anon key present): every operation goes through the Supabase client and errors propagate.
+ * Validation uses the real validation service; cache, logger and the Supabase client are mocked.
  */
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { contactAPI } from '../services/contact-api.service';
-import { Contact } from '../types';
+import type { Contact } from '../types';
 
-// Mock dependencies
 vi.mock('../services/http-client.service');
-vi.mock('../services/validation.service');
 vi.mock('../services/cache.service');
 vi.mock('../services/logger.service');
-vi.mock('../services/supabaseClient');
 
-// Mock localStorage
-Object.defineProperty(global, 'window', {
-  value: {
-    localStorage: {
-      getItem: vi.fn(() => null),
-      setItem: vi.fn(() => null),
-      removeItem: vi.fn(() => null),
-      clear: vi.fn(() => null),
-    },
-    URL: {
-      createObjectURL: vi.fn(() => 'mock-url'),
-      revokeObjectURL: vi.fn(() => null),
-    },
-  },
-  writable: true,
+const newContact: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'> = {
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  name: 'Ada Lovelace',
+  email: 'ada@analytical.io',
+  phone: '+1 555 123 4567',
+  title: 'Engineer',
+  company: 'Analytical Engines',
+  industry: 'Technology',
+  avatarSrc: 'https://example.com/avatar.jpg',
+  sources: ['Website'],
+  interestLevel: 'medium',
+  status: 'lead',
+};
+
+const blobText = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsText(blob);
+  });
+
+async function loadApi(opts: { supabaseKey?: string; supabase?: unknown } = {}) {
+  vi.resetModules();
+  vi.stubEnv('VITE_SUPABASE_ANON_KEY', opts.supabaseKey ?? '');
+  vi.doMock('../services/supabaseClient', () => ({ supabase: opts.supabase ?? { from: vi.fn() } }));
+  const mod = await import('../services/contact-api.service');
+  return mod.contactAPI;
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
-Object.defineProperty(global, 'document', {
-  value: {
-    createElement: vi.fn(() => ({
-      click: vi.fn(),
-      setAttribute: vi.fn(),
-    })),
-    body: {
-      appendChild: vi.fn(),
-    },
-  },
-  writable: true,
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
-describe('Contact API Service', () => {
-  const mockContact: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'> = {
-    firstName: 'John',
-    lastName: 'Doe',
-    name: 'John Doe',
-    email: 'john.doe@example.com',
-    phone: '+1 555 123 4567',
-    title: 'Software Engineer',
-    company: 'Tech Corp',
-    industry: 'Technology',
-    avatarSrc: 'https://example.com/avatar.jpg',
-    sources: ['Website'],
-    interestLevel: 'medium',
-    status: 'lead',
-    tags: ['developer', 'react']
-  };
-
-  const mockCreatedContact: Contact = {
-    ...mockContact,
-    id: 'test-contact-1',
-    createdAt: '2024-01-01T00:00:00Z',
-    updatedAt: '2024-01-01T00:00:00Z'
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
+describe('Contact API service (local fallback mode)', () => {
+  it('seeds the sample contacts on first use', async () => {
+    const api = await loadApi();
+    const res = await api.getContacts();
+    expect(res.total).toBe(7);
+    expect(res.contacts.map((c) => c.name)).toContain('Jane Doe');
+    expect(res.hasMore).toBe(false);
   });
 
-  afterEach(() => {
-    vi.resetAllMocks();
-  });
+  describe('create', () => {
+    it('stores a validated contact with a generated id and timestamps', async () => {
+      const api = await loadApi();
+      const created = await api.createContact(newContact);
 
-  describe('Contact Creation', () => {
-    it('should create contact successfully via Supabase', async () => {
-      // Mock Supabase response
-      const mockSupabaseResponse = {
-        data: mockCreatedContact,
-        error: null
-      };
+      expect(created.id).toMatch(/^local-/);
+      expect(created).toMatchObject({ firstName: 'Ada', email: 'ada@analytical.io' });
+      expect(created.createdAt).toBeTruthy();
 
-      const mockSupabase = {
-        from: vi.fn(() => ({
-          insert: vi.fn(() => ({
-            select: vi.fn(() => ({
-              single: vi.fn(() => Promise.resolve(mockSupabaseResponse))
-            }))
-          }))
-        }))
-      };
-
-      // Mock the supabase import
-      vi.mocked(await import('../services/supabaseClient')).supabase = mockSupabase as any;
-
-      const result = await contactAPI.createContact(mockContact);
-
-      expect(result).toEqual(mockCreatedContact);
+      const list = await api.getContacts();
+      expect(list.total).toBe(8);
+      expect(list.contacts.some((c) => c.id === created.id)).toBe(true);
     });
 
-    it('should fallback to localStorage when Supabase fails', async () => {
-      // Mock Supabase failure
-      const mockSupabase = {
-        from: vi.fn(() => ({
-          insert: vi.fn(() => ({
-            select: vi.fn(() => ({
-              single: vi.fn(() => Promise.resolve({ data: null, error: new Error('API Error') }))
-            }))
-          }))
-        }))
-      };
-
-      vi.mocked(await import('../services/supabaseClient')).supabase = mockSupabase as any;
-
-      const result = await contactAPI.createContact(mockContact);
-
-      // Should create a local contact with generated ID
-      expect(result.id).toMatch(/^local-/);
-      expect(result.firstName).toBe(mockContact.firstName);
-      expect(result.email).toBe(mockContact.email);
-    });
-
-    it('should validate contact data before creation', async () => {
-      const invalidContact = { ...mockContact, email: 'invalid-email' };
-
-      // Mock validation failure
-      const mockValidation = {
-        sanitizeContact: vi.fn(() => invalidContact),
-        validateContact: vi.fn(() => ({
-          isValid: false,
-          errors: { email: ['Invalid email format'] }
-        }))
-      };
-
-      vi.mocked(await import('../services/validation.service')).validationService = mockValidation as any;
-
-      await expect(contactAPI.createContact(invalidContact)).rejects.toThrow('Contact validation failed');
+    it('rejects an invalid email and stores nothing', async () => {
+      const api = await loadApi();
+      await expect(api.createContact({ ...newContact, email: 'invalid-email' })).rejects.toThrow('Contact validation failed');
+      expect((await api.getContacts()).total).toBe(7);
     });
   });
 
-  describe('Contact Retrieval', () => {
-    it('should retrieve contact from localStorage', async () => {
-      // Mock localStorage to return our contact
-      const mockLocalStorage = {
-        getItem: vi.fn(() => JSON.stringify([mockCreatedContact])),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
-
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
-
-      const result = await contactAPI.getContact(mockCreatedContact.id);
-
-      expect(result).toEqual(mockCreatedContact);
+  describe('read', () => {
+    it('retrieves a stored contact by id', async () => {
+      const api = await loadApi();
+      expect(await api.getContact('1')).toMatchObject({ id: '1', name: 'Jane Doe' });
     });
 
-    it('should throw error for non-existent contact', async () => {
-      const mockLocalStorage = {
-        getItem: vi.fn(() => JSON.stringify([])),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
-
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
-
-      await expect(contactAPI.getContact('non-existent-id')).rejects.toThrow('Contact with ID non-existent-id not found');
+    it('throws for an unknown id', async () => {
+      const api = await loadApi();
+      await expect(api.getContact('nope')).rejects.toThrow('Contact with ID nope not found');
     });
   });
 
-  describe('Contact Updates', () => {
-    beforeEach(() => {
-      // Set up initial contact in localStorage
-      const mockLocalStorage = {
-        getItem: vi.fn(() => JSON.stringify([mockCreatedContact])),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
+  describe('update', () => {
+    it('applies a partial update and persists it', async () => {
+      const api = await loadApi();
+      const updated = await api.updateContact('2', { title: 'Staff Engineer' });
 
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
+      expect(updated).toMatchObject({ id: '2', title: 'Staff Engineer', firstName: 'John' });
+      expect(updated.updatedAt).not.toBe('2024-01-02T00:00:00Z');
+
+      const reloaded = await loadApi();
+      expect((await reloaded.getContacts()).contacts.find((c) => c.id === '2')?.title).toBe('Staff Engineer');
     });
 
-    it('should update contact successfully', async () => {
-      const updates = { title: 'Senior Software Engineer', phone: '+1 555 987 6543' };
-
-      const result = await contactAPI.updateContact(mockCreatedContact.id, updates);
-
-      expect(result.title).toBe('Senior Software Engineer');
-      expect(result.phone).toBe('+1 555 987 6543');
-      expect(result.updatedAt).not.toBe(mockCreatedContact.updatedAt);
-    });
-
-    it('should handle partial updates', async () => {
-      const updates = { title: 'Tech Lead' };
-
-      const result = await contactAPI.updateContact(mockCreatedContact.id, updates);
-
-      expect(result.title).toBe('Tech Lead');
-      expect(result.email).toBe(mockCreatedContact.email); // Unchanged
-      expect(result.company).toBe(mockCreatedContact.company); // Unchanged
-    });
-
-    it('should throw error for non-existent contact update', async () => {
-      const mockLocalStorage = {
-        getItem: vi.fn(() => JSON.stringify([])),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
-
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
-
-      await expect(contactAPI.updateContact('non-existent-id', { title: 'New Title' }))
-        .rejects.toThrow('Contact with ID non-existent-id not found');
+    it('rejects empty updates and unknown ids', async () => {
+      const api = await loadApi();
+      await expect(api.updateContact('2', {})).rejects.toThrow('No updates provided');
+      await expect(api.updateContact('nope', { title: 'x' })).rejects.toThrow('Contact with ID nope not found');
     });
   });
 
-  describe('Contact Deletion', () => {
-    beforeEach(() => {
-      const mockLocalStorage = {
-        getItem: vi.fn(() => JSON.stringify([mockCreatedContact])),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
-
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
+  describe('delete', () => {
+    it('removes the contact', async () => {
+      const api = await loadApi();
+      await api.deleteContact('3');
+      const list = await api.getContacts();
+      expect(list.total).toBe(6);
+      expect(list.contacts.some((c) => c.id === '3')).toBe(false);
     });
 
-    it('should delete contact successfully', async () => {
-      await contactAPI.deleteContact(mockCreatedContact.id);
-
-      // Verify the contact was removed from localStorage
-      expect(window.localStorage.setItem).toHaveBeenCalledWith(
-        'contacts',
-        JSON.stringify([])
-      );
-    });
-
-    it('should throw error for non-existent contact deletion', async () => {
-      const mockLocalStorage = {
-        getItem: vi.fn(() => JSON.stringify([])),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
-
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
-
-      await expect(contactAPI.deleteContact('non-existent-id'))
-        .rejects.toThrow('Contact with ID non-existent-id not found');
+    it('throws for an unknown id', async () => {
+      const api = await loadApi();
+      await expect(api.deleteContact('nope')).rejects.toThrow('Contact with ID nope not found');
     });
   });
 
-  describe('Contact Listing and Filtering', () => {
-    const mockContacts = [
-      mockCreatedContact,
-      {
-        ...mockCreatedContact,
-        id: 'contact-2',
-        name: 'Jane Smith',
-        email: 'jane.smith@example.com',
-        status: 'prospect',
-        interestLevel: 'hot'
-      },
-      {
-        ...mockCreatedContact,
-        id: 'contact-3',
-        name: 'Bob Johnson',
-        email: 'bob.johnson@example.com',
-        status: 'customer',
-        industry: 'Manufacturing'
-      }
-    ];
-
-    beforeEach(() => {
-      const mockLocalStorage = {
-        getItem: vi.fn(() => JSON.stringify(mockContacts)),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
-
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
+  describe('listing and filtering', () => {
+    it('filters by status', async () => {
+      const api = await loadApi();
+      const res = await api.getContacts({ status: 'prospect' });
+      expect(res.contacts.map((c) => c.id).sort()).toEqual(['1', '5', '7']);
+      expect(res.total).toBe(3);
     });
 
-    it('should list all contacts without filters', async () => {
-      const result = await contactAPI.getContacts({});
-
-      expect(result.contacts).toHaveLength(3);
-      expect(result.total).toBe(3);
-      expect(result.hasMore).toBe(false);
+    it('filters by interest level', async () => {
+      const api = await loadApi();
+      const res = await api.getContacts({ interestLevel: 'hot' });
+      expect(res.contacts.map((c) => c.id).sort()).toEqual(['1', '3']);
     });
 
-    it('should apply status filter', async () => {
-      const result = await contactAPI.getContacts({ status: 'prospect' });
-
-      expect(result.contacts).toHaveLength(1);
-      expect(result.contacts[0].status).toBe('prospect');
-      expect(result.total).toBe(1);
+    it('treats "all" as no filter and filters by AI score presence', async () => {
+      const api = await loadApi();
+      expect((await api.getContacts({ status: 'all' })).total).toBe(7);
+      expect((await api.getContacts({ hasAIScore: true })).total).toBe(5);
+      expect((await api.getContacts({ hasAIScore: false })).total).toBe(2);
     });
 
-    it('should apply interest level filter', async () => {
-      const result = await contactAPI.getContacts({ interestLevel: 'hot' });
-
-      expect(result.contacts).toHaveLength(1);
-      expect(result.contacts[0].interestLevel).toBe('hot');
+    it('paginates and reports hasMore', async () => {
+      const api = await loadApi();
+      const page = await api.getContacts({ limit: 3, offset: 3 });
+      expect(page.contacts).toHaveLength(3);
+      expect(page).toMatchObject({ total: 7, limit: 3, offset: 3, hasMore: true });
+      expect((await api.getContacts({ limit: 3, offset: 6 })).hasMore).toBe(false);
     });
 
-    it('should apply industry filter', async () => {
-      const result = await contactAPI.getContacts({ industry: 'Manufacturing' });
-
-      expect(result.contacts).toHaveLength(1);
-      expect(result.contacts[0].industry).toBe('Manufacturing');
+    it('sorts ascending and descending', async () => {
+      const api = await loadApi();
+      const asc = await api.getContacts({ sortBy: 'name', sortOrder: 'asc' });
+      expect(asc.contacts[0]?.name).toBe('Brooklyn Martinez');
+      const desc = await api.getContacts({ sortBy: 'name', sortOrder: 'desc' });
+      expect(desc.contacts[0]?.name).toBe('Sarah Johnson');
     });
 
-    it('should apply search filter', async () => {
-      const result = await contactAPI.getContacts({ search: 'Jane' });
-
-      expect(result.contacts).toHaveLength(1);
-      expect(result.contacts[0].name).toBe('Jane Smith');
-    });
-
-    it('should apply pagination', async () => {
-      const result = await contactAPI.getContacts({ limit: 2, offset: 1 });
-
-      expect(result.contacts).toHaveLength(2);
-      expect(result.limit).toBe(2);
-      expect(result.offset).toBe(1);
-      expect(result.hasMore).toBe(true);
-    });
-
-    it('should apply sorting', async () => {
-      const result = await contactAPI.getContacts({ sortBy: 'name', sortOrder: 'asc' });
-
-      expect(result.contacts[0].name).toBe('Bob Johnson');
-      expect(result.contacts[1].name).toBe('Jane Smith');
-      expect(result.contacts[2].name).toBe('John Doe');
-    });
-
-    it('should combine multiple filters', async () => {
-      const result = await contactAPI.getContacts({
-        status: 'lead',
-        industry: 'Technology',
-        search: 'John'
-      });
-
-      expect(result.contacts).toHaveLength(1);
-      expect(result.contacts[0].name).toBe('John Doe');
+    it('combines filters', async () => {
+      const api = await loadApi();
+      const res = await api.getContacts({ status: 'prospect', interestLevel: 'warm' });
+      expect(res.contacts.map((c) => c.id).sort()).toEqual(['5', '7']);
     });
   });
 
-  describe('Search Functionality', () => {
-    const mockContacts = [
-      mockCreatedContact,
-      {
-        ...mockCreatedContact,
-        id: 'contact-2',
-        name: 'Jane Smith',
-        email: 'jane.smith@startup.io',
-        company: 'StartupIO'
-      }
-    ];
-
-    beforeEach(() => {
-      const mockLocalStorage = {
-        getItem: vi.fn(() => JSON.stringify(mockContacts)),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
-
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
+  describe('search', () => {
+    it.each([
+      ['name', 'jane', ['1']],
+      ['email', 'startup.io', ['4']],
+      ['company', 'salesforce', ['3']],
+    ])('matches on %s (case-insensitive)', async (_label, query, ids) => {
+      const api = await loadApi();
+      const res = await api.searchContacts(query);
+      expect(res.contacts.map((c) => c.id)).toEqual(ids);
     });
 
-    it('should search contacts by query', async () => {
-      const result = await contactAPI.searchContacts('Jane');
-
-      expect(result.contacts).toHaveLength(1);
-      expect(result.contacts[0].name).toBe('Jane Smith');
-    });
-
-    it('should search across multiple fields', async () => {
-      const result = await contactAPI.searchContacts('startup.io');
-
-      expect(result.contacts).toHaveLength(1);
-      expect(result.contacts[0].email).toBe('jane.smith@startup.io');
-    });
-
-    it('should return empty results for no matches', async () => {
-      const result = await contactAPI.searchContacts('nonexistent');
-
-      expect(result.contacts).toHaveLength(0);
-      expect(result.total).toBe(0);
+    it('returns an empty page when nothing matches', async () => {
+      const api = await loadApi();
+      expect(await api.searchContacts('zzzzzz')).toMatchObject({ contacts: [], total: 0, hasMore: false });
     });
   });
 
-  describe('Batch Operations', () => {
-    const batchContacts = [
-      { ...mockContact, name: 'Contact 1' },
-      { ...mockContact, name: 'Contact 2' },
-      { ...mockContact, name: 'Contact 3' }
-    ];
-
-    it('should create contacts in batch', async () => {
-      const result = await contactAPI.createContactsBatch(batchContacts);
-
-      expect(result).toHaveLength(3);
-      result.forEach((contact, index) => {
-        expect(contact.id).toMatch(/^batch-/);
-        expect(contact.name).toBe(`Contact ${index + 1}`);
-      });
+  describe('batch operations', () => {
+    it('creates several contacts at once', async () => {
+      const api = await loadApi();
+      const created = await api.createContactsBatch([
+        newContact,
+        { ...newContact, email: 'grace@navy.mil', firstName: 'Grace', lastName: 'Hopper', name: 'Grace Hopper' },
+      ]);
+      expect(created).toHaveLength(2);
+      expect(created.every((c) => c.id.startsWith('batch-'))).toBe(true);
+      expect((await api.getContacts()).total).toBe(9);
     });
 
-    it('should reject batches exceeding size limit', async () => {
-      const largeBatch = Array.from({ length: 101 }, (_, i) => ({
-        ...mockContact,
-        name: `Contact ${i}`
-      }));
-
-      await expect(contactAPI.createContactsBatch(largeBatch))
-        .rejects.toThrow('Batch size cannot exceed 100 contacts');
+    it('rejects empty batches and batches over 100 contacts', async () => {
+      const api = await loadApi();
+      await expect(api.createContactsBatch([])).rejects.toThrow('No contacts provided');
+      await expect(api.createContactsBatch(Array.from({ length: 101 }, () => newContact))).rejects.toThrow('cannot exceed 100');
     });
 
-    it('should validate all contacts in batch', async () => {
-      const invalidBatch = [
-        mockContact,
-        { ...mockContact, email: 'invalid-email' }
-      ];
+    it('rejects the whole batch when any contact is invalid and reports which', async () => {
+      const api = await loadApi();
+      await expect(api.createContactsBatch([newContact, { ...newContact, email: 'bad' }])).rejects.toThrow(/Batch validation failed: Contact 2/);
+      expect((await api.getContacts()).total).toBe(7);
+    });
 
-      await expect(contactAPI.createContactsBatch(invalidBatch))
-        .rejects.toThrow('Batch validation failed');
+    it('updates several contacts and skips unknown ids', async () => {
+      const api = await loadApi();
+      const updated = await api.updateContactsBatch([
+        { id: '1', data: { title: 'CMO' } },
+        { id: 'nope', data: { title: 'x' } },
+      ]);
+      expect(updated).toHaveLength(1);
+      expect(updated[0]).toMatchObject({ id: '1', title: 'CMO' });
     });
   });
 
-  describe('Export Functionality', () => {
-    const mockContacts = [mockCreatedContact];
+  describe('export', () => {
+    it('exports CSV with a header row and quoted commas', async () => {
+      const api = await loadApi();
+      await api.createContact({ ...newContact, company: 'Acme, Inc.' });
+      const blob = await api.exportContacts({}, 'csv');
+      const text = await blobText(blob);
+      const lines = text.split('\n');
 
-    beforeEach(() => {
-      const mockLocalStorage = {
-        getItem: vi.fn(() => JSON.stringify(mockContacts)),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
-
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
-    });
-
-    it('should export contacts as CSV', async () => {
-      const blob = await contactAPI.exportContacts({}, 'csv');
-
-      expect(blob).toBeInstanceOf(Blob);
       expect(blob.type).toBe('text/csv');
+      expect(lines[0]).toBe('id,firstName,lastName,email,phone,title,company,industry,interestLevel,status,aiScore');
+      expect(lines).toHaveLength(9);
+      expect(text).toContain('"Acme, Inc."');
     });
 
-    it('should export contacts as JSON', async () => {
-      const blob = await contactAPI.exportContacts({}, 'json');
-
-      expect(blob).toBeInstanceOf(Blob);
+    it('exports JSON and respects filters', async () => {
+      const api = await loadApi();
+      const blob = await api.exportContacts({ status: 'prospect' }, 'json');
+      const parsed = JSON.parse(await blobText(blob));
       expect(blob.type).toBe('application/json');
-    });
-
-    it('should apply filters during export', async () => {
-      const blob = await contactAPI.exportContacts({ status: 'lead' }, 'csv');
-
-      expect(blob).toBeInstanceOf(Blob);
-      // The actual filtering would be tested in the getContacts method
+      expect(parsed).toHaveLength(3);
     });
   });
 
-  describe('Error Handling and Fallbacks', () => {
-    it('should handle Supabase connection errors', async () => {
-      // Mock Supabase failure
-      const mockSupabase = {
-        from: vi.fn(() => ({
-          insert: vi.fn(() => ({
-            select: vi.fn(() => ({
-              single: vi.fn(() => Promise.reject(new Error('Network error')))
-            }))
-          }))
-        }))
-      };
+  it('re-seeds the sample contacts when stored data is corrupted', async () => {
+    const api = await loadApi();
+    await api.getContacts(); // seed
+    localStorage.setItem('contacts', 'not-valid-ciphertext');
+    const fresh = await loadApi();
+    expect((await fresh.getContacts()).total).toBe(7);
+  });
+});
 
-      vi.mocked(await import('../services/supabaseClient')).supabase = mockSupabase as any;
+describe('Contact API service (Supabase mode)', () => {
+  const row = { id: 'db-1', name: 'Ada Lovelace', email: 'ada@analytical.io', company: 'AE' };
 
-      // Should fallback to local creation
-      const result = await contactAPI.createContact(mockContact);
-      expect(result.id).toMatch(/^local-/);
-    });
+  /** Chainable, awaitable fake of a supabase-js query builder. */
+  function builder(result: unknown) {
+    const b: any = {};
+    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'or', 'order', 'range', 'not', 'is']) b[m] = vi.fn(() => b);
+    b.single = vi.fn(async () => result);
+    b.maybeSingle = vi.fn(async () => result);
+    b.then = (ok: (v: unknown) => unknown, fail?: (e: unknown) => unknown) => Promise.resolve(result).then(ok, fail);
+    return b;
+  }
+  const withTable = (b: any) => ({ from: vi.fn(() => b) });
 
-    it('should handle localStorage corruption', async () => {
-      // Mock corrupted localStorage
-      const mockLocalStorage = {
-        getItem: vi.fn(() => 'invalid json'),
-        setItem: vi.fn(),
-        removeItem: vi.fn(),
-        clear: vi.fn()
-      };
+  it('creates a contact through the Supabase client', async () => {
+    const b = builder({ data: row, error: null });
+    const api = await loadApi({ supabaseKey: 'anon', supabase: withTable(b) });
 
-      Object.defineProperty(window, 'localStorage', {
-        value: mockLocalStorage,
-        writable: true
-      });
-
-      // Should reinitialize with sample data
-      const result = await contactAPI.getContacts({});
-      expect(result.contacts.length).toBeGreaterThan(0);
-    });
-
-    it('should handle validation errors', async () => {
-      const invalidContact = { ...mockContact, email: '' };
-
-      await expect(contactAPI.createContact(invalidContact))
-        .rejects.toThrow('Contact validation failed');
-    });
+    expect(await api.createContact(newContact)).toEqual(row);
+    expect(b.insert).toHaveBeenCalledWith([expect.objectContaining({ email: 'ada@analytical.io' })]);
   });
 
-  describe('Data Transformation', () => {
-    it('should properly format contact data for API', async () => {
-      const result = await contactAPI.createContact(mockContact);
+  it('propagates the database error when creating fails (no local copy is made)', async () => {
+    const b = builder({ data: null, error: new Error('duplicate key value') });
+    const api = await loadApi({ supabaseKey: 'anon', supabase: withTable(b) });
 
-      expect(result).toHaveProperty('id');
-      expect(result).toHaveProperty('createdAt');
-      expect(result).toHaveProperty('updatedAt');
-      expect(result.firstName).toBe(mockContact.firstName);
-      expect(result.email).toBe(mockContact.email);
-    });
+    await expect(api.createContact(newContact)).rejects.toThrow('duplicate key value');
+    expect(localStorage.getItem('contacts')).toBeNull();
+  });
 
-    it('should handle optional fields correctly', async () => {
-      const minimalContact = {
-        firstName: 'John',
-        lastName: 'Doe',
-        name: 'John Doe',
-        email: 'john@example.com',
-        title: 'Developer',
-        company: 'Tech Corp'
-      };
+  it('reads one contact from Supabase and reports a missing row', async () => {
+    const found = builder({ data: row, error: null });
+    const api = await loadApi({ supabaseKey: 'anon', supabase: withTable(found) });
+    expect(await api.getContact('db-1')).toEqual(row);
+    expect(found.eq).toHaveBeenCalledWith('id', 'db-1');
 
-      const result = await contactAPI.createContact(minimalContact as any);
+    const missing = builder({ data: null, error: null });
+    const api2 = await loadApi({ supabaseKey: 'anon', supabase: withTable(missing) });
+    await expect(api2.getContact('db-2')).rejects.toThrow('Contact with ID db-2 not found');
+  });
 
-      expect(result.firstName).toBe('John');
-      expect(result.phone).toBeUndefined();
-      expect(result.industry).toBeUndefined();
-    });
+  it('deletes through Supabase, and reports when no row was deleted', async () => {
+    const ok = builder({ data: [{ id: 'db-1' }], error: null });
+    const api = await loadApi({ supabaseKey: 'anon', supabase: withTable(ok) });
+    await expect(api.deleteContact('db-1')).resolves.toBeUndefined();
+    expect(ok.delete).toHaveBeenCalled();
+    expect(ok.eq).toHaveBeenCalledWith('id', 'db-1');
+
+    const none = builder({ data: [], error: null });
+    const api2 = await loadApi({ supabaseKey: 'anon', supabase: withTable(none) });
+    await expect(api2.deleteContact('db-1')).rejects.toThrow('Contact with ID db-1 not found');
+
+    const failing = builder({ data: null, error: new Error('permission denied') });
+    const api3 = await loadApi({ supabaseKey: 'anon', supabase: withTable(failing) });
+    await expect(api3.deleteContact('db-1')).rejects.toThrow('permission denied');
+  });
+
+  it('lists with server-side filters, paging and sorting', async () => {
+    const b = builder({ data: [row], error: null, count: 12 });
+    const api = await loadApi({ supabaseKey: 'anon', supabase: withTable(b) });
+
+    const res = await api.getContacts({ status: 'lead', limit: 5, offset: 5, sortBy: 'name', sortOrder: 'asc' });
+
+    expect(b.eq).toHaveBeenCalledWith('status', 'lead');
+    expect(b.order).toHaveBeenCalledWith('name', { ascending: true });
+    expect(b.range).toHaveBeenCalledWith(5, 9);
+    expect(res).toMatchObject({ contacts: [row], total: 12, limit: 5, offset: 5, hasMore: true });
+  });
+
+  it('surfaces list errors instead of falling back to sample data', async () => {
+    const b = builder({ data: null, error: new Error('connection refused'), count: null });
+    const api = await loadApi({ supabaseKey: 'anon', supabase: withTable(b) });
+    await expect(api.getContacts()).rejects.toThrow('connection refused');
   });
 });

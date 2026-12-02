@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 // Mock Supabase client
-vi.mock('../lib/supabase', () => {
+vi.mock('../services/supabaseClient', () => {
   const mockInvoke = vi.fn();
   return {
     supabase: {
@@ -18,7 +18,7 @@ vi.mock('../lib/supabase', () => {
 });
 
 import { edgeFunctionService } from '../services/edgeFunctionService';
-import { supabase } from '../lib/supabase';
+import { supabase } from '../services/supabaseClient';
 
 describe('Edge Function Service', () => {
   beforeEach(() => {

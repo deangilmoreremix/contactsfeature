@@ -30,7 +30,8 @@ describe('built-in agent catalog consistency', () => {
 
   it('agent-runner authenticates, ignores a client-supplied userId and never calls chat completions', () => {
     const edge = readFileSync(resolve(__dirname, '../../supabase/functions/agent-runner/index.ts'), 'utf8');
-    expect(edge).toContain('auth.getUser()');
+    expect(edge).toContain('requireUser(req)');
+    expect(edge).toContain('auth.user');
     expect(edge).toContain('.eq("user_id", user.id)');
     expect(edge).toContain('createStructured');
     expect(edge).not.toMatch(/chat\/completions|temperature|max_tokens/);

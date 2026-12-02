@@ -6,6 +6,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { PlaybooksPanel } from '../components/PlaybooksPanel';
+import { okJson, errJson, expectNetlifyCall, NETWORK_ERROR_TEXT } from './netlifyTestUtils';
+
+vi.mock('../lib/supabase', async () => (await import('./netlifyTestUtils')).signedInSupabaseModule());
 
 // Mock fetch globally
 const mockFetch = vi.fn();
@@ -71,10 +74,7 @@ describe('PlaybooksPanel', () => {
     });
 
     it('should allow generation with only contact ID', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockPlaybooksResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockPlaybooksResponse));
 
       render(<PlaybooksPanel />);
 
@@ -85,19 +85,12 @@ describe('PlaybooksPanel', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith('/.netlify/functions/playbooks-ai', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contactId: 'contact-456', dealId: undefined })
-        });
+        expectNetlifyCall(mockFetch, 'playbooks-ai', { contactId: 'contact-456' });
       });
     });
 
     it('should allow generation with only deal ID', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockPlaybooksResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockPlaybooksResponse));
 
       render(<PlaybooksPanel />);
 
@@ -108,21 +101,14 @@ describe('PlaybooksPanel', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith('/.netlify/functions/playbooks-ai', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contactId: undefined, dealId: 'deal-123' })
-        });
+        expectNetlifyCall(mockFetch, 'playbooks-ai', { dealId: 'deal-123' });
       });
     });
   });
 
   describe('Playbook Generation', () => {
     it('should generate playbooks successfully with both IDs', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockPlaybooksResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockPlaybooksResponse));
 
       render(<PlaybooksPanel />);
 
@@ -136,11 +122,7 @@ describe('PlaybooksPanel', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith('/.netlify/functions/playbooks-ai', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contactId: 'contact-456', dealId: 'deal-123' })
-        });
+        expectNetlifyCall(mockFetch, 'playbooks-ai', { contactId: 'contact-456', dealId: 'deal-123' });
       });
 
       await waitFor(() => {
@@ -150,10 +132,7 @@ describe('PlaybooksPanel', () => {
     });
 
     it('should handle generation errors gracefully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        text: async () => 'API Error: No data found'
-      });
+      mockFetch.mockResolvedValueOnce(errJson('API Error: No data found'));
 
       render(<PlaybooksPanel />);
 
@@ -180,16 +159,13 @@ describe('PlaybooksPanel', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(screen.getByText('⚠️ Network error')).toBeInTheDocument();
+        expect(screen.getByText(`⚠️ ${NETWORK_ERROR_TEXT}`)).toBeInTheDocument();
       });
     });
 
     it('should show loading state during generation', async () => {
       mockFetch.mockImplementationOnce(
-        () => new Promise(resolve => setTimeout(() => resolve({
-          ok: true,
-          json: async () => mockPlaybooksResponse
-        }), 100))
+        () => new Promise(resolve => setTimeout(() => resolve(okJson(mockPlaybooksResponse)), 100))
       );
 
       render(<PlaybooksPanel />);
@@ -211,10 +187,7 @@ describe('PlaybooksPanel', () => {
 
   describe('Result Display', () => {
     beforeEach(async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockPlaybooksResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockPlaybooksResponse));
 
       render(<PlaybooksPanel />);
 
@@ -254,10 +227,7 @@ describe('PlaybooksPanel', () => {
   describe('Error Handling', () => {
     it('should clear previous errors on successful generation', async () => {
       // First, trigger an error
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        text: async () => 'First error'
-      });
+      mockFetch.mockResolvedValueOnce(errJson('First error'));
 
       render(<PlaybooksPanel />);
 
@@ -272,10 +242,7 @@ describe('PlaybooksPanel', () => {
       });
 
       // Now successful call
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockPlaybooksResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockPlaybooksResponse));
 
       fireEvent.click(generateButton);
 
@@ -286,10 +253,7 @@ describe('PlaybooksPanel', () => {
     });
 
     it('should clear previous results on new generation', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockPlaybooksResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockPlaybooksResponse));
 
       render(<PlaybooksPanel />);
 
@@ -320,10 +284,7 @@ describe('PlaybooksPanel', () => {
         followups: []
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => emptyResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(emptyResponse));
 
       render(<PlaybooksPanel />);
 
@@ -347,10 +308,7 @@ describe('PlaybooksPanel', () => {
         objections: ['Simple objection response']
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => stringResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(stringResponse));
 
       render(<PlaybooksPanel />);
 
@@ -364,6 +322,57 @@ describe('PlaybooksPanel', () => {
         expect(screen.getByText('Simple string script')).toBeInTheDocument();
         expect(screen.getByText('Simple objection response')).toBeInTheDocument();
       });
+    });
+  });
+
+  describe('Demo and saving', () => {
+    const fill = () => {
+      fireEvent.change(screen.getByPlaceholderText('Enter contact UUID'), { target: { value: 'contact-456' } });
+      fireEvent.click(screen.getByText('Generate Playbooks'));
+    };
+
+    it('flags demo ids and shows the demo banner without a save button', async () => {
+      mockFetch.mockResolvedValueOnce(okJson({ ...mockPlaybooksResponse, demo: true }));
+      render(<PlaybooksPanel />);
+      fireEvent.change(screen.getByPlaceholderText('Enter contact UUID'), { target: { value: 'demo-contact-9' } });
+      fireEvent.click(screen.getByText('Generate Playbooks'));
+
+      expect(await screen.findByText('Demo data - not generated by AI and not saved.')).toBeInTheDocument();
+      expectNetlifyCall(mockFetch, 'playbooks-ai', { contactId: 'demo-contact-9', demo: true });
+      expect(screen.queryByText('Save playbook')).not.toBeInTheDocument();
+    });
+
+    it('saves a generated playbook through the playbooks-ai save action', async () => {
+      mockFetch.mockResolvedValueOnce(okJson(mockPlaybooksResponse));
+      render(<PlaybooksPanel />);
+      fill();
+      const save = await screen.findByText('Save playbook');
+
+      mockFetch.mockResolvedValueOnce(okJson({ saved: { id: 'pb-1', name: 'Playbook' } }));
+      fireEvent.click(save);
+
+      expect(await screen.findByText('Saved to your playbooks.')).toBeInTheDocument();
+      expectNetlifyCall(mockFetch, 'playbooks-ai', {
+        action: 'save',
+        contactId: 'contact-456',
+        dealId: 'deal-123',
+        playbook: {
+          summary: mockPlaybooksResponse.summary,
+          top_scripts: mockPlaybooksResponse.top_scripts,
+          objections: mockPlaybooksResponse.objections,
+          followups: mockPlaybooksResponse.followups,
+        },
+      }, 1);
+    });
+
+    it('shows the real error when saving fails', async () => {
+      mockFetch.mockResolvedValueOnce(okJson(mockPlaybooksResponse));
+      render(<PlaybooksPanel />);
+      fill();
+      const save = await screen.findByText('Save playbook');
+      mockFetch.mockResolvedValueOnce(errJson('Playbook table missing'));
+      fireEvent.click(save);
+      expect(await screen.findByText('⚠️ Playbook table missing')).toBeInTheDocument();
     });
   });
 });

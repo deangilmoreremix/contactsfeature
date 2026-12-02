@@ -775,6 +775,13 @@ function applyLengthOptimization(content: string, maxLength: number): string {
     optimized += sentence + '.'
   }
 
+  if (!optimized.trim()) {
+    // The first sentence alone exceeds the limit: cut at a word boundary instead of returning an empty message.
+    const cut = content.slice(0, Math.max(0, maxLength - 3))
+    const lastSpace = cut.lastIndexOf(' ')
+    return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trim()}...`
+  }
+
   return optimized.trim()
 }
 

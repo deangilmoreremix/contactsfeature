@@ -333,21 +333,22 @@ export const createDefaultPreferences = (
 export const validatePreferences = (prefs: Partial<SDRUserPreferences>): string[] => {
   const errors: string[] = [];
 
-  if (prefs.campaignLength && (prefs.campaignLength < 1 || prefs.campaignLength > 20)) {
+  // `!(x >= min)` also rejects NaN (an emptied number input) and 0, which a plain truthiness check let through
+  if (prefs.campaignLength !== undefined && !(prefs.campaignLength >= 1 && prefs.campaignLength <= 20)) {
     errors.push('Campaign length must be between 1 and 20 messages');
   }
 
-  if (prefs.messageDelay && prefs.messageDelay < 1) {
+  if (prefs.messageDelay !== undefined && !(prefs.messageDelay >= 1)) {
     errors.push('Message delay must be at least 1 hour');
   }
 
-  if (prefs.aiSettings?.temperature &&
-      (prefs.aiSettings.temperature < 0 || prefs.aiSettings.temperature > 1)) {
+  if (prefs.aiSettings?.temperature !== undefined &&
+      !(prefs.aiSettings.temperature >= 0 && prefs.aiSettings.temperature <= 1)) {
     errors.push('AI temperature must be between 0 and 1');
   }
 
-  if (prefs.aiSettings?.maxTokens &&
-      (prefs.aiSettings.maxTokens < 100 || prefs.aiSettings.maxTokens > 4000)) {
+  if (prefs.aiSettings?.maxTokens !== undefined &&
+      !(prefs.aiSettings.maxTokens >= 100 && prefs.aiSettings.maxTokens <= 4000)) {
     errors.push('Max tokens must be between 100 and 4000');
   }
 

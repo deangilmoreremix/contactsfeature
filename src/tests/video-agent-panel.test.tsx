@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { VideoAgentPanel } from '../components/VideoAgentPanel';
+import { okJson, errJson, expectNetlifyCall, NETWORK_ERROR_TEXT } from './netlifyTestUtils';
 
 // Mock dependencies
 vi.mock('../services/sdrPreferencesService', () => ({
@@ -15,9 +16,7 @@ vi.mock('../services/sdrPreferencesService', () => ({
   }
 }));
 
-vi.mock('../lib/supabase', () => ({
-  supabase: {}
-}));
+vi.mock('../lib/supabase', async () => (await import('./netlifyTestUtils')).signedInSupabaseModule());
 
 // Mock fetch globally
 const mockFetch = vi.fn();
@@ -45,7 +44,7 @@ describe('VideoAgentPanel', () => {
       render(<VideoAgentPanel />);
 
       expect(screen.getByText('📹 Video Agent')).toBeInTheDocument();
-      expect(screen.getByText(/Auto-generate Loom-style explainer videos/)).toBeInTheDocument();
+      expect(screen.getByText(/Generate a personalised script and storyboard from your product page/)).toBeInTheDocument();
       expect(screen.getByPlaceholderText('Enter contact UUID')).toBeInTheDocument();
       expect(screen.getByPlaceholderText('https://your-landing-page.com/offer')).toBeInTheDocument();
       expect(screen.getByText('Generate Video')).toBeInTheDocument();
@@ -96,10 +95,7 @@ describe('VideoAgentPanel', () => {
 
   describe('Video Generation', () => {
     it('should generate video successfully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVideoResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVideoResponse));
 
       render(<VideoAgentPanel />);
 
@@ -113,11 +109,7 @@ describe('VideoAgentPanel', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith('/.netlify/functions/video-agent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contactId: 'contact-123', productUrl: 'https://example.com', goal: 'demo' })
-        });
+        expectNetlifyCall(mockFetch, 'video-agent', { contactId: 'contact-123', productUrl: 'https://example.com', goal: 'demo' });
       });
 
       await waitFor(() => {
@@ -127,10 +119,7 @@ describe('VideoAgentPanel', () => {
     });
 
     it('should display video player when videoUrl is provided', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVideoResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVideoResponse));
 
       render(<VideoAgentPanel />);
 
@@ -150,10 +139,7 @@ describe('VideoAgentPanel', () => {
     });
 
     it('should handle generation errors gracefully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        text: async () => 'API Error: Invalid request'
-      });
+      mockFetch.mockResolvedValueOnce(errJson('API Error: Invalid request'));
 
       render(<VideoAgentPanel />);
 
@@ -186,16 +172,13 @@ describe('VideoAgentPanel', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(screen.getByText('⚠️ Network error')).toBeInTheDocument();
+        expect(screen.getByText(`⚠️ ${NETWORK_ERROR_TEXT}`)).toBeInTheDocument();
       });
     });
 
     it('should show loading state during generation', async () => {
       mockFetch.mockImplementationOnce(
-        () => new Promise(resolve => setTimeout(() => resolve({
-          ok: true,
-          json: async () => mockVideoResponse
-        }), 100))
+        () => new Promise(resolve => setTimeout(() => resolve(okJson(mockVideoResponse)), 100))
       );
 
       render(<VideoAgentPanel />);
@@ -218,10 +201,7 @@ describe('VideoAgentPanel', () => {
     });
 
     it('should use selected video goal in request', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVideoResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVideoResponse));
 
       render(<VideoAgentPanel />);
 
@@ -237,21 +217,14 @@ describe('VideoAgentPanel', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith('/.netlify/functions/video-agent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contactId: 'contact-123', productUrl: 'https://example.com', goal: 'followup' })
-        });
+        expectNetlifyCall(mockFetch, 'video-agent', { contactId: 'contact-123', productUrl: 'https://example.com', goal: 'followup' });
       });
     });
   });
 
   describe('Result Display', () => {
     beforeEach(async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVideoResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVideoResponse));
 
       render(<VideoAgentPanel />);
 
@@ -283,10 +256,7 @@ describe('VideoAgentPanel', () => {
   describe('Error Handling', () => {
     it('should clear previous errors on successful generation', async () => {
       // First, trigger an error
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        text: async () => 'First error'
-      });
+      mockFetch.mockResolvedValueOnce(errJson('First error'));
 
       render(<VideoAgentPanel />);
 
@@ -304,10 +274,7 @@ describe('VideoAgentPanel', () => {
       });
 
       // Now successful call
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVideoResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVideoResponse));
 
       fireEvent.click(generateButton);
 
@@ -318,10 +285,7 @@ describe('VideoAgentPanel', () => {
     });
 
     it('should clear previous results on new generation', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVideoResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVideoResponse));
 
       render(<VideoAgentPanel />);
 

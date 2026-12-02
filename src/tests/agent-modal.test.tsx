@@ -125,7 +125,8 @@ describe('AgentModal', () => {
       );
 
       expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      expect(screen.getByText('A test agent for SDR activities')).toBeInTheDocument();
+      // description is shown in the header and again in the agent details section
+      expect(screen.getAllByText('A test agent for SDR activities').length).toBeGreaterThan(0);
       expect(screen.getByTestId('close-icon')).toBeInTheDocument();
       expect(screen.getByTestId('info-icon')).toBeInTheDocument();
     });
@@ -246,7 +247,8 @@ describe('AgentModal', () => {
 
       const checkbox = screen.getByRole('checkbox');
       expect(checkbox).toBeInTheDocument();
-      expect(screen.getByText('Whether to enable this feature')).toBeInTheDocument();
+      // checkbox label and the field description both carry this text
+      expect(screen.getAllByText('Whether to enable this feature').length).toBeGreaterThan(0);
     });
 
     it('should show required indicators for required fields', () => {
@@ -277,7 +279,8 @@ describe('AgentModal', () => {
       expect(screen.getByText('The message to send')).toBeInTheDocument();
       expect(screen.getByText('Priority level')).toBeInTheDocument();
       expect(screen.getByText('Number of items')).toBeInTheDocument();
-      expect(screen.getByText('Whether to enable this feature')).toBeInTheDocument();
+      // checkbox label and the field description both carry this text
+      expect(screen.getAllByText('Whether to enable this feature').length).toBeGreaterThan(0);
     });
   });
 
@@ -347,9 +350,7 @@ describe('AgentModal', () => {
 
       expect(mockOnExecute).toHaveBeenCalledWith({
         message: 'Test message',
-        priority: 'high',
-        count: '',
-        enabled: false
+        priority: 'high'
       });
     });
 

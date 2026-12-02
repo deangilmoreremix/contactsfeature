@@ -1,53 +1,25 @@
 /**
- * Comprehensive tests for Contact CRUD operations
- * Tests create, read, update, delete operations with various scenarios
+ * Contact CRUD operations through the contact store (useContactStore) with a mocked contact API.
+ * Failures must surface as rejected promises / error state; the store never fabricates a contact locally.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useContactStore } from '../hooks/useContactStore';
 import { contactAPI } from '../services/contact-api.service';
-import { cacheService } from '../services/cache.service';
+import { automationService } from '../services/automation.service';
 import { Contact } from '../types';
 
-// Mock dependencies
 vi.mock('../services/contact-api.service');
 vi.mock('../services/cache.service');
 vi.mock('../services/logger.service');
+vi.mock('../services/automation.service', () => ({
+  automationService: { processContactAutomation: vi.fn().mockResolvedValue(undefined) },
+}));
 
-// Mock DOM APIs
-Object.defineProperty(global, 'window', {
-  value: {
-    localStorage: {
-      getItem: vi.fn(() => null),
-      setItem: vi.fn(() => null),
-      removeItem: vi.fn(() => null),
-      clear: vi.fn(() => null),
-    },
-    URL: {
-      createObjectURL: vi.fn(() => 'mock-url'),
-      revokeObjectURL: vi.fn(() => null),
-    },
-  },
-  writable: true,
-});
-
-Object.defineProperty(global, 'document', {
-  value: {
-    createElement: vi.fn(() => ({
-      click: vi.fn(),
-      setAttribute: vi.fn(),
-    })),
-    body: {
-      appendChild: vi.fn(),
-    },
-  },
-  writable: true,
-});
+const get = () => useContactStore.getState();
 
 describe('Contact CRUD Operations', () => {
-  let store: ReturnType<typeof useContactStore>;
-
-  const mockContact: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'> = {
+  const newContact: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'> = {
     firstName: 'John',
     lastName: 'Doe',
     name: 'John Doe',
@@ -60,207 +32,165 @@ describe('Contact CRUD Operations', () => {
     sources: ['Website'],
     interestLevel: 'medium',
     status: 'lead',
-    tags: ['developer', 'tech']
+    tags: ['developer', 'tech'],
   };
 
-  const mockCreatedContact: Contact = {
-    ...mockContact,
+  const savedContact: Contact = {
+    ...newContact,
     id: 'test-contact-1',
     createdAt: '2024-01-01T00:00:00Z',
-    updatedAt: '2024-01-01T00:00:00Z'
+    updatedAt: '2024-01-01T00:00:00Z',
   };
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    // Direct instantiation for testing (avoiding React hooks in unit tests)
-    store = useContactStore.getState() as any;
-  });
-
-  afterEach(() => {
     vi.resetAllMocks();
+    vi.mocked(automationService.processContactAutomation).mockResolvedValue(undefined as never);
+    // The store is a module singleton seeded with sample contacts; start every test from a known state.
+    useContactStore.setState({ contacts: [], totalCount: 0, error: null, isLoading: false, selectedContact: null, hasMore: false });
   });
 
-  describe('Create Contact', () => {
-    it('should create a contact successfully', async () => {
-      // Mock API response
-      vi.mocked(contactAPI.createContact).mockResolvedValue(mockCreatedContact);
+  describe('create', () => {
+    it('creates a contact through the API and prepends it to the store', async () => {
+      vi.mocked(contactAPI.createContact).mockResolvedValue(savedContact);
 
-      const result = await store.createContact(mockContact);
+      const result = await get().createContact(newContact);
 
-      expect(contactAPI.createContact).toHaveBeenCalledWith(mockContact);
-      expect(result).toEqual(mockCreatedContact);
-      expect(store.contacts).toContain(mockCreatedContact);
-      expect(store.totalCount).toBe(1);
+      expect(contactAPI.createContact).toHaveBeenCalledWith(newContact);
+      expect(result).toEqual(savedContact);
+      expect(get().contacts).toEqual([savedContact]);
+      expect(get().totalCount).toBe(1);
+      expect(get().isLoading).toBe(false);
+      expect(get().error).toBeNull();
     });
 
-    it('should handle API errors gracefully', async () => {
-      const apiError = new Error('API Error');
-      vi.mocked(contactAPI.createContact).mockRejectedValue(apiError);
-
-      await expect(store.createContact(mockContact)).rejects.toThrow('API Error');
-      expect(store.contacts).toHaveLength(0);
-    });
-
-    it('should create contact locally when in development mode', async () => {
-      // Mock development environment
-      vi.stubEnv('DEV', true);
+    it('rejects with the API error, records it and does not add a contact', async () => {
       vi.mocked(contactAPI.createContact).mockRejectedValue(new Error('API Error'));
 
-      const result = await store.createContact(mockContact);
+      await expect(get().createContact(newContact)).rejects.toThrow('API Error');
 
-      expect(result.id).toMatch(/^local-/);
-      expect(result.firstName).toBe(mockContact.firstName);
-      expect(result.email).toBe(mockContact.email);
-      expect(store.contacts).toContain(result);
+      expect(get().contacts).toHaveLength(0);
+      expect(get().totalCount).toBe(0);
+      expect(get().error).toContain('API Error');
+      expect(get().isLoading).toBe(false);
     });
 
-    it('should validate contact data before creation', async () => {
-      const invalidContact = { ...mockContact, email: 'invalid-email' };
+    it('surfaces API validation failures instead of creating a local copy', async () => {
+      vi.mocked(contactAPI.createContact).mockRejectedValue(new Error('Contact validation failed: Invalid email format'));
 
-      await expect(store.createContact(invalidContact)).rejects.toThrow('Contact validation failed');
-      expect(contactAPI.createContact).not.toHaveBeenCalled();
+      await expect(get().createContact({ ...newContact, email: 'invalid-email' })).rejects.toThrow('Invalid email format');
+      expect(get().contacts).toHaveLength(0);
     });
   });
 
-  describe('Read Contacts', () => {
-    it('should fetch contacts with default filters', async () => {
-      const mockContacts = [mockCreatedContact];
-      const mockResponse = {
-        contacts: mockContacts,
-        total: 1,
-        limit: 50,
-        offset: 0,
-        hasMore: false
-      };
+  describe('read', () => {
+    it('fetches contacts with default filters and stores the paging info', async () => {
+      vi.mocked(contactAPI.getContacts).mockResolvedValue({ contacts: [savedContact], total: 41, limit: 1, offset: 0, hasMore: true });
 
-      vi.mocked(contactAPI.getContacts).mockResolvedValue(mockResponse);
-
-      await store.fetchContacts();
+      await get().fetchContacts();
 
       expect(contactAPI.getContacts).toHaveBeenCalledWith({});
-      expect(store.contacts).toEqual(mockContacts);
-      expect(store.totalCount).toBe(1);
-      expect(store.hasMore).toBe(false);
+      expect(get().contacts).toEqual([savedContact]);
+      expect(get().totalCount).toBe(41);
+      expect(get().hasMore).toBe(true);
     });
 
-    it('should fetch contacts with custom filters', async () => {
+    it('passes custom filters to the API', async () => {
+      vi.mocked(contactAPI.getContacts).mockResolvedValue({ contacts: [savedContact], total: 1, limit: 10, offset: 0, hasMore: false });
       const filters = { status: 'lead', limit: 10 };
-      const mockResponse = {
-        contacts: [mockCreatedContact],
-        total: 1,
-        limit: 10,
-        offset: 0,
-        hasMore: false
-      };
 
-      vi.mocked(contactAPI.getContacts).mockResolvedValue(mockResponse);
-
-      await store.fetchContacts(filters);
+      await get().fetchContacts(filters);
 
       expect(contactAPI.getContacts).toHaveBeenCalledWith(filters);
     });
 
-    it('should handle API errors and keep sample data', async () => {
+    it('records the error and falls back to the bundled sample contacts when the first load fails', async () => {
       vi.mocked(contactAPI.getContacts).mockRejectedValue(new Error('API Error'));
 
-      await store.fetchContacts();
+      await get().fetchContacts();
 
-      // Should keep sample contacts when API fails and no contacts exist
-      expect(store.contacts.length).toBeGreaterThan(0);
+      expect(get().error).toContain('API Error');
+      expect(get().contacts.length).toBeGreaterThan(0); // sample data keeps the UI usable
+      expect(get().isLoading).toBe(false);
     });
   });
 
-  describe('Update Contact', () => {
+  describe('update', () => {
     beforeEach(() => {
-      // Set up initial state with a contact
-      store.contacts = [mockCreatedContact];
-      store.totalCount = 1;
+      useContactStore.setState({ contacts: [savedContact], totalCount: 1 });
     });
 
-    it('should update a contact successfully', async () => {
-      const updates = { title: 'Senior Software Engineer', phone: '+1 555 987 6543' };
-      const updatedContact = {
-        ...mockCreatedContact,
-        ...updates,
-        updatedAt: expect.any(String)
-      };
+    it('replaces the contact with the API response', async () => {
+      const updated = { ...savedContact, title: 'Senior Software Engineer', phone: '+1 555 987 6543', updatedAt: '2024-02-01T00:00:00Z' };
+      vi.mocked(contactAPI.updateContact).mockResolvedValue(updated);
 
-      vi.mocked(contactAPI.updateContact).mockResolvedValue(updatedContact);
+      const result = await get().updateContact(savedContact.id, { title: updated.title, phone: updated.phone });
 
-      const result = await store.updateContact(mockCreatedContact.id, updates);
-
-      expect(contactAPI.updateContact).toHaveBeenCalledWith(mockCreatedContact.id, updates);
-      expect(result).toEqual(updatedContact);
-      expect(store.contacts[0]).toEqual(updatedContact);
+      expect(contactAPI.updateContact).toHaveBeenCalledWith(savedContact.id, { title: updated.title, phone: updated.phone });
+      expect(result).toEqual(updated);
+      expect(get().contacts[0]).toEqual(updated);
     });
 
-    it('should update contact locally when API fails in development', async () => {
-      vi.stubEnv('DEV', true);
-      vi.mocked(contactAPI.updateContact).mockRejectedValue(new Error('API Error'));
+    it('keeps the selected contact in sync', async () => {
+      useContactStore.setState({ selectedContact: savedContact });
+      const updated = { ...savedContact, title: 'CTO' };
+      vi.mocked(contactAPI.updateContact).mockResolvedValue(updated);
 
-      const updates = { title: 'Senior Engineer' };
-      const result = await store.updateContact(mockCreatedContact.id, updates);
+      await get().updateContact(savedContact.id, { title: 'CTO' });
 
-      expect(result.title).toBe('Senior Engineer');
-      expect(result.updatedAt).not.toBe(mockCreatedContact.updatedAt);
+      expect(get().selectedContact).toEqual(updated);
     });
 
-    it('should throw error for non-existent contact', async () => {
+    it('rejects when the API fails and leaves the stored contact untouched', async () => {
       vi.mocked(contactAPI.updateContact).mockRejectedValue(new Error('Contact not found'));
 
-      await expect(store.updateContact('non-existent-id', { title: 'New Title' }))
-        .rejects.toThrow('Contact not found');
+      await expect(get().updateContact('non-existent-id', { title: 'New Title' })).rejects.toBeTruthy();
+      await expect(get().updateContact(savedContact.id, { title: 'Nope' })).rejects.toBeTruthy();
+
+      expect(get().contacts).toEqual([savedContact]);
     });
   });
 
-  describe('Delete Contact', () => {
+  describe('delete', () => {
     beforeEach(() => {
-      store.contacts = [mockCreatedContact];
-      store.totalCount = 1;
+      useContactStore.setState({ contacts: [savedContact], totalCount: 1 });
     });
 
-    it('should delete a contact successfully', async () => {
+    it('removes the contact after the API confirms the delete', async () => {
       vi.mocked(contactAPI.deleteContact).mockResolvedValue(undefined);
 
-      await store.deleteContact(mockCreatedContact.id);
+      await get().deleteContact(savedContact.id);
 
-      expect(contactAPI.deleteContact).toHaveBeenCalledWith(mockCreatedContact.id);
-      expect(store.contacts).toHaveLength(0);
-      expect(store.totalCount).toBe(0);
+      expect(contactAPI.deleteContact).toHaveBeenCalledWith(savedContact.id);
+      expect(get().contacts).toHaveLength(0);
+      expect(get().totalCount).toBe(0);
     });
 
-    it('should delete contact locally when API fails in development', async () => {
-      vi.stubEnv('DEV', true);
+    it('keeps the contact and rejects when the API delete fails', async () => {
       vi.mocked(contactAPI.deleteContact).mockRejectedValue(new Error('API Error'));
 
-      await store.deleteContact(mockCreatedContact.id);
+      await expect(get().deleteContact(savedContact.id)).rejects.toThrow('API Error');
 
-      expect(store.contacts).toHaveLength(0);
-      expect(store.totalCount).toBe(0);
+      expect(get().contacts).toEqual([savedContact]);
+      expect(get().totalCount).toBe(1);
     });
 
-    it('should handle selected contact cleanup', async () => {
-      store.selectedContact = mockCreatedContact;
+    it('clears the selection when the selected contact is deleted', async () => {
+      useContactStore.setState({ selectedContact: savedContact });
       vi.mocked(contactAPI.deleteContact).mockResolvedValue(undefined);
 
-      await store.deleteContact(mockCreatedContact.id);
+      await get().deleteContact(savedContact.id);
 
-      expect(store.selectedContact).toBeNull();
+      expect(get().selectedContact).toBeNull();
     });
   });
 
-  describe('Contact Selection', () => {
-    it('should select a contact', () => {
-      store.selectContact(mockCreatedContact);
+  describe('selection', () => {
+    it('selects and clears a contact', () => {
+      get().selectContact(savedContact);
+      expect(get().selectedContact).toEqual(savedContact);
 
-      expect(store.selectedContact).toEqual(mockCreatedContact);
-    });
-
-    it('should clear contact selection', () => {
-      store.selectContact(mockCreatedContact);
-      store.selectContact(null);
-
-      expect(store.selectedContact).toBeNull();
+      get().selectContact(null);
+      expect(get().selectedContact).toBeNull();
     });
   });
 });

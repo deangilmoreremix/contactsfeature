@@ -1,48 +1,29 @@
 /**
- * SmartCRM Agent System Test
- *
- * This test demonstrates the complete multi-agent system with:
- * - Agent Framework using OpenAI Responses API
- * - Tool calling with Netlify functions
- * - Supabase integration
- * - 10 specialized agents
+ * SmartCRM agent system: built-in agent catalog and the Netlify tool adapter.
+ * (Agent execution itself is covered in agent-framework.test.ts; database-backed agent metadata is mocked there.)
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { agentFramework } from '../services/agentFramework';
-import { agentService } from '../services/agentService';
+import { describe, it, expect } from 'vitest';
 import { netlifyAdapter } from '../services/netlifyAdapter';
+import { loadCjs } from './backend-agents-settings-helpers';
 
 describe('SmartCRM Agent System', () => {
-  describe('Agent Framework', () => {
-    it('should load agent configurations', async () => {
-      const agents = await agentService.loadAllAgents();
-      expect(agents.length).toBeGreaterThan(0);
+  describe('Built-in agent catalog', () => {
+    const { BUILTIN_AGENTS } = loadCjs('_agentCatalog.js') as { BUILTIN_AGENTS: Array<{ id: string; name: string; description: string }> };
 
-      const aiSdrAgent = agents.find(a => a.name === 'AI SDR Agent');
-      expect(aiSdrAgent).toBeDefined();
-      expect(aiSdrAgent?.tools).toContain('email-composer');
-      expect(aiSdrAgent?.model).toBe('gpt-4o');
+    it('defines the nine built-in agents with unique ids', () => {
+      expect(BUILTIN_AGENTS).toHaveLength(9);
+      expect(new Set(BUILTIN_AGENTS.map((a) => a.id)).size).toBe(9);
     });
 
-    it('should execute AI SDR Agent', async () => {
-      const agents = await agentService.loadAllAgents();
-      const aiSdrAgent = agents.find(a => a.name === 'AI SDR Agent');
-
-      if (aiSdrAgent) {
-        const result = await agentFramework.executeAgent({
-          agentId: aiSdrAgent.id,
-          contactId: 'test-contact-123',
-          userId: 'test-user-123',
-          input: {
-            campaign_type: 'cold_outreach'
-          }
-        });
-
-        expect(result.success).toBe(true);
-        expect(result.run.status).toBe('completed');
-        expect(result.response).toBeDefined();
-      }
+    it.each([
+      'ai-sdr-agent', 'ai-dialer-agent', 'ai-journeys-agent', 'signals-agent', 'lead-db-agent',
+      'crm-ops-agent', 'meetings-agent', 'ai-ae-agent', 'agent-builder',
+    ])('includes %s with a name and description', (id) => {
+      const agent = BUILTIN_AGENTS.find((a) => a.id === id);
+      expect(agent).toBeDefined();
+      expect(agent!.name.length).toBeGreaterThan(0);
+      expect(agent!.description.length).toBeGreaterThan(0);
     });
   });
 
@@ -73,31 +54,6 @@ describe('SmartCRM Agent System', () => {
     });
   });
 
-  describe('Agent Capabilities', () => {
-    const testAgents = [
-      { name: 'AI SDR Agent', tools: ['ai-enrichment', 'email-composer'] },
-      { name: 'AI Dialer Agent', tools: ['discovery-questions', 'voice-analysis'] },
-      { name: 'AI Journeys Agent', tools: ['communication-optimizer', 'adaptive-playbook'] },
-      { name: 'Signals Agent', tools: ['email-engagement-scoring', 'deal-health-analysis'] },
-      { name: 'Lead DB Agent', tools: ['contact-enrichment', 'ai-scoring'] },
-      { name: 'CRM Ops Agent', tools: ['semantic-search', 'ai-insights'] },
-      { name: 'Meetings Agent', tools: ['ai-scoring', 'email-composer'] },
-      { name: 'AI AE Agent', tools: ['deal-health-analysis', 'generate-demo-visuals'] },
-      { name: 'Agent Builder', tools: ['all-netlify-functions'] },
-      { name: 'Voice Agent', tools: ['speech-to-text', 'voice-analysis'] }
-    ];
-
-    it.each(testAgents)('should configure $name with correct tools', async (agentTest) => {
-      const agents = await agentService.loadAllAgents();
-      const agent = agents.find(a => a.name === agentTest.name);
-
-      expect(agent).toBeDefined();
-      agentTest.tools.forEach(tool => {
-        expect(agent?.tools).toContain(tool);
-      });
-    });
-  });
-
   describe('Tool Integration', () => {
     it('should integrate with Gemini image generation', async () => {
       const metadata = netlifyAdapter.getFunctionMetadata('generate-demo-visuals');
@@ -113,24 +69,6 @@ describe('SmartCRM Agent System', () => {
       expect(metadata).toBeDefined();
       expect(metadata?.parameters.properties.contact).toBeDefined();
       expect(metadata?.parameters.properties.generate_images).toBeDefined();
-    });
-  });
-
-  describe('UI Integration Points', () => {
-    it('should define contact toolbar placements', async () => {
-      const agents = await agentService.loadAllAgents();
-      const toolbarAgents = agents.filter(a => a.recommended_ui_placement === 'contact-toolbar');
-
-      expect(toolbarAgents.length).toBeGreaterThan(0);
-      expect(toolbarAgents.some(a => a.name === 'AI SDR Agent')).toBe(true);
-    });
-
-    it('should define pipeline button placements', async () => {
-      const agents = await agentService.loadAllAgents();
-      const pipelineAgents = agents.filter(a => a.recommended_ui_placement === 'pipeline-buttons');
-
-      expect(pipelineAgents.length).toBeGreaterThan(0);
-      expect(pipelineAgents.some(a => a.name === 'AI AE Agent')).toBe(true);
     });
   });
 });

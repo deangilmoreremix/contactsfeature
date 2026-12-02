@@ -1,563 +1,202 @@
 /**
- * Comprehensive tests for AgentButton component
- * Tests agent loading, execution, modal interaction, and feedback
+ * Tests for AgentButton.
+ * - Agents without a functionName are resolved through the `get-agents` Netlify catalog (callNetlify) and executed through
+ *   the `agent-runner` edge function (invokeEdge).
+ * - Agents with a functionName call that Netlify function directly.
+ * - Demo contacts are flagged with `demo: true`; failures show the real backend error (never mocked output).
  */
-
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import React from 'react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { AgentButton } from '../components/ai-sales-intelligence/AgentButton';
 
-// Mock dependencies
-vi.mock('../services/supabaseClient', () => ({
-  supabase: {
-    from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          single: vi.fn()
-        }))
-      }))
-    })),
-    functions: {
-      invoke: vi.fn()
-    }
-  }
+const callNetlify = vi.fn();
+const invokeEdge = vi.fn();
+
+vi.mock('../utils/authedFetch', () => ({
+  callNetlify: (...a: unknown[]) => callNetlify(...a),
+  invokeEdge: (...a: unknown[]) => invokeEdge(...a),
+  errorMessage: (e: unknown, fallback = 'Something went wrong') =>
+    e instanceof Error && e.message ? e.message : fallback,
 }));
 
-vi.mock('../../lib/supabase', () => ({
+vi.mock('../lib/supabase', () => ({
   supabase: {
-    from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          single: vi.fn()
-        }))
-      }))
-    })),
-    functions: {
-      invoke: vi.fn()
-    }
-  }
-}));
-
-vi.mock('../components/ui/ModernButton', () => ({
-  ModernButton: ({ children, onClick, disabled, variant, size, className }: any) => (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      data-variant={variant}
-      data-size={size}
-      className={className}
-    >
-      {children}
-    </button>
-  )
+    auth: {
+      getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: 'tok', user: { id: 'user-1' } } } }),
+    },
+  },
 }));
 
 vi.mock('../components/ai-sales-intelligence/AgentModal', () => ({
   AgentModal: ({ agent, onExecute, onClose, loading }: any) => (
     <div data-testid="agent-modal">
       <div>Agent: {agent?.name}</div>
-      <button onClick={() => onExecute({ testInput: 'value' })}>Execute</button>
+      <button onClick={() => onExecute({ message: 'hello' })}>Execute</button>
       <button onClick={onClose}>Close</button>
-      {loading && <div>Loading...</div>}
+      {loading && <div>Modal loading</div>}
     </div>
-  )
+  ),
 }));
 
-vi.mock('lucide-react', () => ({
-  Loader2: () => <div data-testid="loader-icon" />,
-  Sparkles: () => <div data-testid="sparkles-icon" />,
-  AlertCircle: () => <div data-testid="alert-icon" />,
-  CheckCircle: () => <div data-testid="check-icon" />
-}));
+const catalog = {
+  agents: [
+    { id: 'ai-sdr-agent', name: 'AI SDR Agent', description: 'Books meetings' },
+    { id: 'voice-agent', name: 'Voice Agent', description: 'Voice calls' },
+  ],
+};
+
+// The catalog request is cached at module level, so load a fresh copy of the component for each test.
+async function loadAgentButton() {
+  vi.resetModules();
+  const mod = await import('../components/ai-sales-intelligence/AgentButton');
+  return mod.AgentButton;
+}
 
 describe('AgentButton', () => {
-  const mockAgent = {
-    id: 'agent-123',
-    name: 'Test SDR Agent',
-    description: 'A test agent for SDR activities',
-    capabilities: ['email', 'call'],
-    inputSchema: {
-      type: 'object',
-      properties: {
-        message: { type: 'string' }
-      }
-    }
-  };
-
-  const mockExecutionResult = {
-    agentId: 'agent-123',
-    success: true,
-    response: {
-      content: 'Agent executed successfully',
-      usage: { total_tokens: 150 }
-    },
-    executionTime: 2.5
-  };
-
   beforeEach(() => {
-    vi.clearAllMocks();
+    callNetlify.mockReset();
+    invokeEdge.mockReset();
+    callNetlify.mockResolvedValue(catalog);
   });
 
-  afterEach(() => {
-    vi.resetAllMocks();
-  });
-
-  describe('Initial Loading', () => {
-    it('should show loading state while fetching agent metadata', () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.from.mockReturnValue({
-        select: () => ({
-          eq: () => ({
-            single: vi.fn().mockResolvedValue({ data: null, error: null })
-          })
-        })
-      });
-
-      render(<AgentButton agentId="agent-123" />);
-
-      expect(screen.getByText('Loading...')).toBeInTheDocument();
-      expect(screen.getByTestId('loader-icon')).toBeInTheDocument();
+  describe('catalog loading', () => {
+    it('shows a disabled loading button while the catalog is fetched', async () => {
+      callNetlify.mockReturnValue(new Promise(() => {}));
+      const AgentButton = await loadAgentButton();
+      render(<AgentButton agentId="ai-sdr-agent" />);
+      const btn = screen.getByRole('button');
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent('Loading...');
     });
 
-    it('should load agent metadata successfully', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.from.mockReturnValue({
-        select: () => ({
-          eq: () => ({
-            single: vi.fn().mockResolvedValue({ data: mockAgent, error: null })
-          })
-        })
-      });
-
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      expect(supabase.from).toHaveBeenCalledWith('agent_metadata');
+    it('resolves the agent name through the get-agents catalog', async () => {
+      const AgentButton = await loadAgentButton();
+      render(<AgentButton agentId="ai-sdr-agent" />);
+      expect(await screen.findByText('AI SDR Agent')).toBeInTheDocument();
+      expect(callNetlify).toHaveBeenCalledWith('get-agents', {});
     });
 
-    it('should handle agent metadata loading error', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.from.mockReturnValue({
-        select: () => ({
-          eq: () => ({
-            single: vi.fn().mockResolvedValue({ data: null, error: new Error('Not found') })
-          })
-        })
-      });
+    it('shows the real error when the catalog request fails', async () => {
+      callNetlify.mockRejectedValue(new Error('Please sign in to use AI features.'));
+      const AgentButton = await loadAgentButton();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<AgentButton agentId="ai-sdr-agent" />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load agent: Please sign in to use AI features.');
+    });
 
-      render(<AgentButton agentId="agent-123" />);
+    it('reports an unknown agent id instead of inventing an agent', async () => {
+      const AgentButton = await loadAgentButton();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<AgentButton agentId="no-such-agent" />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Agent "no-such-agent" was not found');
+    });
 
-      await waitFor(() => {
-        expect(screen.getByText('Failed to load agent')).toBeInTheDocument();
-      });
+    it('does not hit the catalog when a functionName is supplied', async () => {
+      const AgentButton = await loadAgentButton();
+      render(<AgentButton agentId="x" functionName="agent-cold-email" />);
+      expect(await screen.findByText('agent-cold-email')).toBeInTheDocument();
+      expect(callNetlify).not.toHaveBeenCalled();
     });
   });
 
-  describe('Button Rendering', () => {
-    beforeEach(async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.from.mockReturnValue({
-        select: () => ({
-          eq: () => ({
-            single: vi.fn().mockResolvedValue({ data: mockAgent, error: null })
-          })
-        })
-      });
+  describe('rendering', () => {
+    it('renders custom children instead of the agent name', async () => {
+      const AgentButton = await loadAgentButton();
+      render(<AgentButton agentId="ai-sdr-agent">Run SDR</AgentButton>);
+      expect(await screen.findByText('Run SDR')).toBeInTheDocument();
     });
 
-    it('should render with agent name and icon', async () => {
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      expect(screen.getByTestId('sparkles-icon')).toBeInTheDocument();
-    });
-
-    it('should render custom children when provided', async () => {
-      render(<AgentButton agentId="agent-123">Custom Button Text</AgentButton>);
-
-      await waitFor(() => {
-        expect(screen.getByText('Custom Button Text')).toBeInTheDocument();
-      });
-    });
-
-    it('should apply correct variant and size props', async () => {
-      render(
-        <AgentButton
-          agentId="agent-123"
-          variant="primary"
-          size="lg"
-          className="custom-class"
-        />
-      );
-
-      await waitFor(() => {
-        const button = screen.getByRole('button');
-        expect(button).toHaveAttribute('data-variant', 'primary');
-        expect(button).toHaveAttribute('data-size', 'lg');
-        expect(button).toHaveClass('custom-class');
-      });
-    });
-
-    it('should show correct icon based on agent name', async () => {
-      const testCases = [
-        { name: 'SDR Agent', expectedIcon: '🎯' },
-        { name: 'Dialer Agent', expectedIcon: '📞' },
-        { name: 'Signals Agent', expectedIcon: '📊' },
-        { name: 'Lead Agent', expectedIcon: '👥' },
-        { name: 'Meetings Agent', expectedIcon: '📅' },
-        { name: 'Voice Agent', expectedIcon: '🎤' },
-        { name: 'Social Agent', expectedIcon: '💬' },
-        { name: 'Unknown Agent', expectedIcon: '🤖' }
-      ];
-
-      for (const { name, expectedIcon } of testCases) {
-        const { supabase } = require('../services/supabaseClient');
-        supabase.from.mockReturnValue({
-          select: () => ({
-            eq: () => ({
-              single: vi.fn().mockResolvedValue({ data: { ...mockAgent, name }, error: null })
-            })
-          })
-        });
-
-        const { rerender } = render(<AgentButton agentId="agent-123" />);
-        await waitFor(() => {
-          expect(screen.getByText(name)).toBeInTheDocument();
-        });
-
-        // Check if the icon text is in the document
-        expect(screen.getByText(expectedIcon)).toBeInTheDocument();
-      }
+    it('picks an icon from the agent name', async () => {
+      const AgentButton = await loadAgentButton();
+      render(<AgentButton agentId="voice-agent" />);
+      const btn = await screen.findByRole('button', { name: /Voice Agent/ });
+      expect(btn).toHaveTextContent('🎤');
     });
   });
 
-  describe('Modal Interaction', () => {
-    beforeEach(async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.from.mockReturnValue({
-        select: () => ({
-          eq: () => ({
-            single: vi.fn().mockResolvedValue({ data: mockAgent, error: null })
-          })
-        })
-      });
-    });
-
-    it('should open modal when button is clicked', async () => {
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
+  describe('modal', () => {
+    it('opens the modal on click and closes it again', async () => {
+      const AgentButton = await loadAgentButton();
+      render(<AgentButton agentId="ai-sdr-agent" />);
+      fireEvent.click(await screen.findByRole('button', { name: /AI SDR Agent/ }));
       expect(screen.getByTestId('agent-modal')).toBeInTheDocument();
-      expect(screen.getByText('Agent: Test SDR Agent')).toBeInTheDocument();
-    });
-
-    it('should close modal when close button is clicked', async () => {
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      // Open modal
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
-      expect(screen.getByTestId('agent-modal')).toBeInTheDocument();
-
-      // Close modal
-      const closeButton = screen.getByText('Close');
-      fireEvent.click(closeButton);
-
+      fireEvent.click(screen.getByText('Close'));
       expect(screen.queryByTestId('agent-modal')).not.toBeInTheDocument();
     });
   });
 
-  describe('Agent Execution', () => {
-    beforeEach(async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.from.mockReturnValue({
-        select: () => ({
-          eq: () => ({
-            single: vi.fn().mockResolvedValue({ data: mockAgent, error: null })
-          })
-        })
-      });
-    });
+  describe('execution via agent-runner', () => {
+    const result = { success: true, response: { output_text: 'Draft ready' }, run: { execution_time_ms: 42 } };
 
-    it('should execute agent successfully', async () => {
+    async function run(props: Record<string, unknown> = {}) {
+      const AgentButton = await loadAgentButton();
       const onSuccess = vi.fn();
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockResolvedValue({ data: mockExecutionResult, error: null });
-
-      render(<AgentButton agentId="agent-123" contactId="contact-456" onSuccess={onSuccess} />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      // Open modal and execute
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
-      const executeButton = screen.getByText('Execute');
-      fireEvent.click(executeButton);
-
-      await waitFor(() => {
-        expect(supabase.functions.invoke).toHaveBeenCalledWith('agent-runner', {
-          body: {
-            agentId: 'agent-123',
-            userId: 'current-user',
-            contactId: 'contact-456',
-            input: { testInput: 'value' }
-          }
-        });
-      });
-
-      expect(onSuccess).toHaveBeenCalledWith(mockExecutionResult);
-    });
-
-    it('should show loading state during execution', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockImplementation(
-        () => new Promise(resolve => setTimeout(() => resolve({ data: mockExecutionResult, error: null }), 100))
-      );
-
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      // Open modal and execute
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
-      const executeButton = screen.getByText('Execute');
-      fireEvent.click(executeButton);
-
-      expect(screen.getByText('Running...')).toBeInTheDocument();
-      expect(button).toBeDisabled();
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-    });
-
-    it('should handle execution errors', async () => {
       const onError = vi.fn();
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockResolvedValue({
-        data: null,
-        error: { message: 'Execution failed' }
-      });
+      render(<AgentButton agentId="ai-sdr-agent" onSuccess={onSuccess} onError={onError} {...props} />);
+      fireEvent.click(await screen.findByRole('button', { name: /AI SDR Agent/ }));
+      fireEvent.click(screen.getByText('Execute'));
+      return { onSuccess, onError };
+    }
 
-      render(<AgentButton agentId="agent-123" onError={onError} />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      // Open modal and execute
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
-      const executeButton = screen.getByText('Execute');
-      fireEvent.click(executeButton);
-
-      await waitFor(() => {
-        expect(onError).toHaveBeenCalledWith(new Error('Execution failed'));
+    it('invokes the agent-runner edge function with the session user, contact and deal', async () => {
+      invokeEdge.mockResolvedValue(result);
+      const { onSuccess } = await run({ contactId: 'c1', dealId: 'd1' });
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(result));
+      expect(invokeEdge).toHaveBeenCalledWith('agent-runner', {
+        agentId: 'ai-sdr-agent',
+        userId: 'user-1',
+        contactId: 'c1',
+        dealId: 'd1',
+        input: { message: 'hello' },
       });
     });
 
-    it('should include dealId in execution request when provided', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockResolvedValue({ data: mockExecutionResult, error: null });
+    it('flags demo contacts so the backend returns demo output', async () => {
+      invokeEdge.mockResolvedValue({ ...result, demo: true });
+      await run({ contactId: 'demo-1', demo: true });
+      await waitFor(() => expect(invokeEdge).toHaveBeenCalled());
+      expect(invokeEdge.mock.calls[0][1]).toMatchObject({ demo: true });
+      expect(await screen.findByText(/completed \(demo data\)/)).toBeInTheDocument();
+    });
 
-      render(<AgentButton agentId="agent-123" dealId="deal-789" />);
+    it('shows the agent output and execution time on success', async () => {
+      invokeEdge.mockResolvedValue(result);
+      await run();
+      expect(await screen.findByText('Draft ready')).toBeInTheDocument();
+      expect(screen.getByText('Took 42 ms')).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('Dismiss'));
+      expect(screen.queryByText('Draft ready')).not.toBeInTheDocument();
+    });
 
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      // Open modal and execute
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
-      const executeButton = screen.getByText('Execute');
-      fireEvent.click(executeButton);
-
-      await waitFor(() => {
-        expect(supabase.functions.invoke).toHaveBeenCalledWith('agent-runner', {
-          body: expect.objectContaining({
-            agentId: 'agent-123',
-            userId: 'current-user',
-            dealId: 'deal-789',
-            input: { testInput: 'value' }
-          })
-        });
-      });
+    it('surfaces the real backend error and calls onError', async () => {
+      invokeEdge.mockRejectedValue(new Error('Daily AI quota exceeded'));
+      const { onError, onSuccess } = await run();
+      expect(await screen.findByText('Daily AI quota exceeded')).toBeInTheDocument();
+      expect(screen.getByText('AI SDR Agent failed')).toBeInTheDocument();
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'Daily AI quota exceeded' }));
+      expect(onSuccess).not.toHaveBeenCalled();
     });
   });
 
-  describe('Feedback Display', () => {
-    beforeEach(async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.from.mockReturnValue({
-        select: () => ({
-          eq: () => ({
-            single: vi.fn().mockResolvedValue({ data: mockAgent, error: null })
-          })
-        })
-      });
+  describe('execution via functionName', () => {
+    it('calls the named Netlify function directly with ids and input', async () => {
+      callNetlify.mockResolvedValue({ success: true, response: { output_text: 'Email draft' } });
+      const AgentButton = await loadAgentButton();
+      render(<AgentButton agentId="x" functionName="agent-cold-email" contactId="c1" />);
+      fireEvent.click(await screen.findByRole('button', { name: /agent-cold-email/ }));
+      fireEvent.click(screen.getByText('Execute'));
+      expect(await screen.findByText('Email draft')).toBeInTheDocument();
+      expect(callNetlify).toHaveBeenCalledWith('agent-cold-email', { contactId: 'c1', input: { message: 'hello' } });
+      expect(invokeEdge).not.toHaveBeenCalled();
     });
 
-    it('should show success feedback after successful execution', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockResolvedValue({ data: mockExecutionResult, error: null });
-
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      // Execute agent
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
-      const executeButton = screen.getByText('Execute');
-      fireEvent.click(executeButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent completed')).toBeInTheDocument();
-        expect(screen.getByText('Execution time: 150 tokens')).toBeInTheDocument();
-        expect(screen.getByTestId('check-icon')).toBeInTheDocument();
-      });
-    });
-
-    it('should show error feedback after failed execution', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockResolvedValue({
-        data: null,
-        error: { message: 'Agent execution failed' }
-      });
-
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      // Execute agent
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
-      const executeButton = screen.getByText('Execute');
-      fireEvent.click(executeButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent failed')).toBeInTheDocument();
-        expect(screen.getByText('Agent execution failed')).toBeInTheDocument();
-        expect(screen.getByTestId('alert-icon')).toBeInTheDocument();
-      });
-    });
-
-    it('should auto-hide feedback after some time', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockResolvedValue({ data: mockExecutionResult, error: null });
-
-      vi.useFakeTimers();
-
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      // Execute agent
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
-      const executeButton = screen.getByText('Execute');
-      fireEvent.click(executeButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent completed')).toBeInTheDocument();
-      });
-
-      // Fast-forward time (assuming feedback auto-hides after 5 seconds)
-      vi.advanceTimersByTime(5000);
-
-      // Note: In a real implementation, you'd need to test the auto-hide functionality
-      // This test structure ensures the feedback appears correctly
-
-      vi.useRealTimers();
-    });
-  });
-
-  describe('Accessibility', () => {
-    beforeEach(async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.from.mockReturnValue({
-        select: () => ({
-          eq: () => ({
-            single: vi.fn().mockResolvedValue({ data: mockAgent, error: null })
-          })
-        })
-      });
-    });
-
-    it('should be keyboard accessible', async () => {
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      const button = screen.getByRole('button');
-      button.focus();
-
-      expect(button).toHaveFocus();
-    });
-
-    it('should show loading state appropriately', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockImplementation(
-        () => new Promise(resolve => setTimeout(() => resolve({ data: mockExecutionResult, error: null }), 100))
-      );
-
-      render(<AgentButton agentId="agent-123" />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Test SDR Agent')).toBeInTheDocument();
-      });
-
-      // Execute agent
-      const button = screen.getByRole('button');
-      fireEvent.click(button);
-
-      const executeButton = screen.getByText('Execute');
-      fireEvent.click(executeButton);
-
-      expect(button).toBeDisabled();
-      expect(button).toHaveTextContent('Running...');
-
-      await waitFor(() => {
-        expect(button).not.toBeDisabled();
-        expect(button).toHaveTextContent('Test SDR Agent');
-      });
+    it('shows the failure of the named function', async () => {
+      callNetlify.mockRejectedValue(new Error('Backend not deployed'));
+      const AgentButton = await loadAgentButton();
+      render(<AgentButton agentId="x" functionName="agent-cold-email" />);
+      fireEvent.click(await screen.findByRole('button', { name: /agent-cold-email/ }));
+      fireEvent.click(screen.getByText('Execute'));
+      expect(await screen.findByText('Backend not deployed')).toBeInTheDocument();
     });
   });
 });

@@ -29,6 +29,10 @@ export class EncryptionService {
   encrypt(data: any): string {
     try {
       const jsonString = JSON.stringify(data);
+      if (jsonString === undefined) {
+        // undefined / functions / symbols have no JSON form: the result could never be decrypted again
+        throw new Error('Data is not serialisable');
+      }
       return CryptoJS.AES.encrypt(jsonString, ENCRYPTION_KEY).toString();
     } catch (error) {
       console.error('Encryption failed:', error);

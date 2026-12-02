@@ -366,6 +366,9 @@ export const CampaignBuilder: React.FC<CampaignBuilderProps> = ({
 
                       {/* Actions */}
                       <button
+                        type="button"
+                        aria-label={`Remove step ${index + 1}`}
+                        title="Remove step"
                         onClick={() => removeStep(step.id)}
                         className="p-1 text-red-500 hover:bg-red-50 rounded"
                         disabled={sequence.length === 1}

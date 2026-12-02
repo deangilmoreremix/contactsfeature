@@ -264,11 +264,11 @@ describe('Communication Optimization Edge Function', () => {
     });
 
     it('should generate A/B test variations', () => {
-      const subject = 'Strategic AI Partnership';
+      // Mirrors generateSubjectVariations in supabase/functions/communication-optimization/index.ts
+      const subject = 'AI Solution Opportunity';
       const persona = 'Executive Strategist';
-      const seniority = 'executive';
 
-      const variations = [];
+      const variations: string[] = [];
 
       // Length variations
       if (subject.length > 50) {
@@ -277,8 +277,8 @@ describe('Communication Optimization Edge Function', () => {
 
       // Tone variations
       if (persona.includes('Executive')) {
-        variations.push(subject.replace('Partnership', 'Initiative'));
-        variations.push(subject.replace('Strategic', 'Executive'));
+        variations.push(subject.replace('Opportunity', 'Strategic Initiative'));
+        variations.push(subject.replace('Solution', 'Strategic Partnership'));
       }
 
       // Urgency variations
@@ -286,19 +286,17 @@ describe('Communication Optimization Edge Function', () => {
       variations.push('Important: ' + subject);
 
       // Personalization variations
-      variations.push(subject.replace('AI', 'AI Solutions'));
+      variations.push(subject.replace('[', '').replace(']', ''));
 
       const topVariations = variations.slice(0, 3);
 
-      expect(topVariations).toContain('Quick Question: Strategic AI Partnership');
-      expect(topVariations).toContain('Important: Strategic AI Partnership');
-      expect(topVariations).toContain('Strategic AI Initiative');
-      expect(topVariations.length).toBe(3);
       expect(topVariations).toEqual([
-        'Strategic AI Initiative',
-        'Strategic AI Solutions',
-        'Quick Question: Strategic AI Partnership'
+        'AI Solution Strategic Initiative',
+        'AI Strategic Partnership Opportunity',
+        'Quick Question: AI Solution Opportunity'
       ]);
+      // "Important:" is generated but only the top three are kept
+      expect(topVariations).not.toContain('Important: AI Solution Opportunity');
     });
 
     it('should apply tone optimization', () => {
@@ -343,9 +341,17 @@ describe('Communication Optimization Edge Function', () => {
           optimized += sentence + '.';
         }
 
+        if (!optimized.trim()) {
+          // First sentence alone exceeds the limit: cut at a word boundary instead of returning an empty message
+          const cut = content.slice(0, Math.max(0, maxLength - 3));
+          const lastSpace = cut.lastIndexOf(' ');
+          optimized = `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trim()}...`;
+        }
+
+        expect(optimized.trim().length).toBeGreaterThan(0);
         expect(optimized.trim().length).toBeLessThanOrEqual(maxLength);
         expect(optimized).toContain('This is a very long message');
-        // The content is 142 characters, maxLength is 50, so it should be truncated
+        expect(optimized.trim().endsWith('...')).toBe(true);
         expect(optimized.trim().length).toBeLessThan(content.length);
       }
     });
@@ -398,8 +404,8 @@ describe('Communication Optimization Edge Function', () => {
       const engagementScore = Math.min(100, (baseOpenRate * 50) + (baseResponseRate * 30) + 20);
 
       expect(baseOpenRate).toBe(0.42); // 0.35 * 1.2
-      expect(baseResponseRate).toBeCloseTo(0.0832, 2); // 0.08 * 1.04 (adjusted for actual calculation)
-      expect(engagementScore).toBeCloseTo(51.16, 1);
+      expect(baseResponseRate).toBeCloseTo(0.0832, 4); // 0.08 * 1.3 (personalised) * 0.8 (executive)
+      expect(engagementScore).toBeCloseTo(43.496, 3); // 0.42 * 50 + 0.0832 * 30 + 20
     });
   });
 

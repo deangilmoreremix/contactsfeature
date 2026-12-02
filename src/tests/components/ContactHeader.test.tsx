@@ -1,3 +1,4 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -30,25 +31,26 @@ const mockContact: Contact = {
 describe('ContactHeader', () => {
   const defaultProps = {
     activeTab: 'overview',
-    onTabChange: jest.fn(),
+    onTabChange: vi.fn(),
     contact: mockContact,
     isEditing: false,
     isSaving: false,
-    onEdit: jest.fn(),
-    onSave: jest.fn(),
-    onCancel: jest.fn(),
-    onToggleFavorite: jest.fn(),
-    onClose: jest.fn()
+    onEdit: vi.fn(),
+    onSave: vi.fn(),
+    onCancel: vi.fn(),
+    onToggleFavorite: vi.fn(),
+    onClose: vi.fn()
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
-  it('renders contact name and company', () => {
+  it('does not repeat the contact name (it lives in the sidebar) and exposes test ids for its tabs', () => {
     render(<ContactHeader {...defaultProps} />);
-    expect(screen.getByText('John Doe')).toBeInTheDocument();
-    expect(screen.getByText('at Example Corp')).toBeInTheDocument();
+    expect(screen.queryByText('John Doe')).not.toBeInTheDocument();
+    expect(screen.getByTestId('overview-tab')).toBeInTheDocument();
+    expect(screen.getByTestId('journey-tab')).toBeInTheDocument();
   });
 
   it('renders tab navigation', () => {
@@ -68,6 +70,7 @@ describe('ContactHeader', () => {
   it('shows edit button when not editing', () => {
     render(<ContactHeader {...defaultProps} />);
     expect(screen.getByText('Edit Contact')).toBeInTheDocument();
+    expect(screen.getByTestId('modal-edit-contact-button')).toBeInTheDocument();
   });
 
   it('shows save and cancel buttons when editing', () => {
@@ -85,14 +88,14 @@ describe('ContactHeader', () => {
 
   it('calls onClose when close button is clicked', () => {
     render(<ContactHeader {...defaultProps} />);
-    const closeButton = screen.getByRole('button', { name: /close/i });
+    const closeButton = screen.getByRole('button', { name: 'Close' });
     fireEvent.click(closeButton);
     expect(defaultProps.onClose).toHaveBeenCalled();
   });
 
   it('shows loading state when saving', () => {
     render(<ContactHeader {...defaultProps} isEditing={true} isSaving={true} />);
-    const saveButton = screen.getByText('Save');
+    const saveButton = screen.getByText('Save').closest('button');
     expect(saveButton).toBeDisabled();
   });
 

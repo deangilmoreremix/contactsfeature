@@ -14,51 +14,14 @@ vi.mock('../services/contact-api.service');
 vi.mock('../services/cache.service');
 vi.mock('../services/logger.service');
 
-// Mock browser APIs
-const mockLocalStorage = {
-  getItem: vi.fn(() => null),
-  setItem: vi.fn(() => null),
-  removeItem: vi.fn(() => null),
-  clear: vi.fn(() => null),
-};
-
-const mockDocument = {
-  createElement: vi.fn(() => ({
-    click: vi.fn(),
-    setAttribute: vi.fn(),
-    download: '',
-    href: ''
-  })),
-  body: {
-    appendChild: vi.fn(),
-    removeChild: vi.fn(),
-  },
-};
-
 const mockURL = {
   createObjectURL: vi.fn(() => 'mock-blob-url'),
   revokeObjectURL: vi.fn(() => {}),
 };
 
-// Set up global mocks
-Object.defineProperty(global, 'window', {
-  value: {
-    localStorage: mockLocalStorage,
-    document: mockDocument,
-    URL: mockURL,
-  },
-  writable: true,
-});
-
-Object.defineProperty(global, 'document', {
-  value: mockDocument,
-  writable: true,
-});
-
-Object.defineProperty(global, 'localStorage', {
-  value: mockLocalStorage,
-  writable: true,
-});
+// jsdom has no object URLs; the download helper needs them.
+Object.defineProperty(window.URL, 'createObjectURL', { value: mockURL.createObjectURL, writable: true });
+Object.defineProperty(window.URL, 'revokeObjectURL', { value: mockURL.revokeObjectURL, writable: true });
 
 describe('Contact Import/Export Functionality', () => {
   const mockContacts: Contact[] = [
@@ -102,6 +65,7 @@ describe('Contact Import/Export Functionality', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useContactStore.setState({ contacts: [], totalCount: 0, error: null, isLoading: false, selectedContact: null, hasMore: false });
   });
 
   afterEach(() => {
@@ -179,7 +143,7 @@ Jane,Smith,jane.smith@example.com`;
         new Error('Batch validation failed: Contact 1: Invalid email format')
       );
 
-      await expect(result.current.importContacts([])).rejects.toThrow('Batch validation failed');
+      await expect(result.current.importContacts([{ firstName: 'John', lastName: 'Doe', email: 'invalid-email' }])).rejects.toThrow('Batch validation failed');
 
       expect(result.current.error).toContain('Batch validation failed');
       expect(result.current.isLoading).toBe(false);
@@ -338,13 +302,16 @@ Jane,Smith,jane.smith@example.com`;
   });
 
   describe('Export Functionality', () => {
+    let createElementSpy: ReturnType<typeof vi.spyOn>;
+
     beforeEach(() => {
-      // Set up contacts in store
-      const { result } = renderHook(() => useContactStore());
-      act(() => {
-        result.current.contacts = mockContacts;
-        result.current.totalCount = 2;
-      });
+      useContactStore.setState({ contacts: mockContacts, totalCount: 2 });
+      createElementSpy = vi.spyOn(document, 'createElement');
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
     });
 
     it('should export contacts as CSV', async () => {
@@ -360,7 +327,7 @@ Jane,Smith,jane.smith@example.com`;
       expect(contactAPI.exportContacts).toHaveBeenCalledWith({}, 'csv');
 
       // Verify download link creation
-      expect(document.createElement).toHaveBeenCalledWith('a');
+      expect(createElementSpy).toHaveBeenCalledWith('a');
       expect(window.URL.createObjectURL).toHaveBeenCalledWith(mockBlob);
     });
 
@@ -410,7 +377,7 @@ Jane,Smith,jane.smith@example.com`;
 
       // Verify cleanup
       expect(window.URL.revokeObjectURL).toHaveBeenCalledWith('mock-blob-url');
-      expect(document.body.removeChild).toHaveBeenCalled();
+      expect(document.querySelector('a[download]')).toBeNull(); // the temporary link was removed again
     });
   });
 
@@ -631,7 +598,7 @@ Jane,Smith,jane.smith@example.com`;
       let loadingState: boolean = false;
 
       vi.mocked(contactAPI.createContactsBatch).mockImplementation(async () => {
-        loadingState = result.current.isLoading;
+        loadingState = useContactStore.getState().isLoading;
         await new Promise(resolve => setTimeout(resolve, 10));
         return [{
           ...mockContacts[0],

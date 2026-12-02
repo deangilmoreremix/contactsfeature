@@ -1,9 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { automationService } from '../services/automation.service';
 import { contactAPI } from '../services/contact-api.service';
+import { callNetlify } from '../utils/authedFetch';
 
 // Mock dependencies
 vi.mock('../services/contact-api.service');
+vi.mock('../utils/authedFetch', async () => {
+  const actual = await vi.importActual<typeof import('../utils/authedFetch')>('../utils/authedFetch');
+  return { ...actual, callNetlify: vi.fn() };
+});
 vi.mock('../services/logger.service', () => ({
   logger: {
     info: vi.fn(),
@@ -14,6 +19,7 @@ vi.mock('../services/logger.service', () => ({
 
 describe('Automation Service', () => {
   beforeEach(() => {
+    vi.restoreAllMocks(); // undo spyOn(...).mockResolvedValue from earlier tests
     vi.clearAllMocks();
   });
 
@@ -56,8 +62,8 @@ describe('Automation Service', () => {
     it('should process contact creation automations with send_email action', async () => {
       const mockContact = {
         id: '1',
-        name: 'Test Contact',
-        email: 'test@example.com',
+        name: 'Real Buyer',
+        email: 'buyer@acme-industries.io',
         interestLevel: 'hot' as const,
         status: 'lead' as const
       };
@@ -75,25 +81,44 @@ describe('Automation Service', () => {
         updatedAt: '2024-01-01T00:00:00Z'
       }];
 
-      // Mock fetch for Netlify function call
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({ success: true })
-      });
-
+      vi.mocked(callNetlify).mockResolvedValue({ success: true });
       vi.spyOn(automationService, 'getActiveAutomations').mockResolvedValue(mockAutomations);
 
       await automationService.processContactAutomation(mockContact, 'contact_created');
 
       expect(automationService.getActiveAutomations).toHaveBeenCalledWith('contact_created');
-      expect(global.fetch).toHaveBeenCalledWith('/.netlify/functions/send-contact-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contact: mockContact,
-          templateId: 'welcome',
-          automationId: 'auto1'
-        })
+      // Emails are stored as drafts by default; nothing is sent from the browser
+      expect(callNetlify).toHaveBeenCalledWith('send-contact-email', {
+        contactId: '1',
+        templateId: 'welcome',
+        automationId: 'auto1',
+        status: 'draft'
+      });
+    });
+
+    it('should queue the email when the action asks for it and flag demo contacts', async () => {
+      const demoContact = { id: 'demo-1', name: 'Demo Person', email: 'demo@example.com', isMockData: true };
+      vi.mocked(callNetlify).mockResolvedValue({ success: true });
+      vi.spyOn(automationService, 'getActiveAutomations').mockResolvedValue([{
+        id: 'auto2',
+        name: 'Queue welcome',
+        type: 'scoring' as const,
+        trigger: { type: 'contact_created' as const },
+        conditions: [],
+        actions: [{ type: 'send_email', config: { subject: 'Hi', body: 'Welcome', queue: true } }],
+        isActive: true,
+        createdAt: '2024-01-01T00:00:00Z',
+        updatedAt: '2024-01-01T00:00:00Z'
+      }]);
+
+      await automationService.processContactAutomation(demoContact as any, 'contact_created');
+
+      expect(callNetlify).toHaveBeenCalledWith('send-contact-email', {
+        contactId: 'demo-1',
+        subject: 'Hi',
+        body: 'Welcome',
+        status: 'queued',
+        demo: true
       });
     });
 

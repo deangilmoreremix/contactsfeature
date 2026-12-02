@@ -452,7 +452,8 @@ function identifyRiskFactors(prospectProfile: any): string[] {
   }
 
   // Industry risks
-  if (prospectProfile.industry === 'healthcare' || prospectProfile.industry === 'finance') {
+  const industryKey = String(prospectProfile.industry ?? '').toLowerCase()
+  if (industryKey === 'healthcare' || industryKey === 'finance') {
     risks.push('regulatory_complexity', 'compliance_requirements')
   }
 
@@ -467,8 +468,8 @@ function identifyOpportunityIndicators(prospectProfile: any): string[] {
     opportunities.push('scaling_needs', 'process_maturation')
   }
 
-  // Industry opportunities
-  if (prospectProfile.industry === 'technology') {
+  // Industry opportunities (industry names arrive capitalised from the CRM, e.g. "Technology")
+  if (String(prospectProfile.industry ?? '').toLowerCase() === 'technology') {
     opportunities.push('innovation_investment', 'digital_transformation')
   }
 
@@ -1178,7 +1179,7 @@ function generateSuccessMetrics(profileAnalysis: any, strategicApproach: any): a
 }
 
 function generateIndustryInsights(prospectProfile: any): string[] {
-  const { industry } = prospectProfile
+  const industry = String(prospectProfile.industry ?? '').toLowerCase()
   const insights = []
 
   // Industry-specific insights that could inform questions

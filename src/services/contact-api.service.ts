@@ -252,7 +252,7 @@ class ContactAPIService {
       }
     ];
     
-    localStorage.setItem('contacts', JSON.stringify(sampleContacts));
+    this.saveLocalContacts(sampleContacts);
     return sampleContacts;
   }
   
@@ -364,6 +364,25 @@ class ContactAPIService {
     }
     
     // Local storage fallback
+    if (!this.shouldUseFallback()) {
+      const { data, error } = await supabase
+        .from('contacts')
+        .select('*')
+        .eq('id', contactId)
+        .maybeSingle();
+
+      if (error) {
+        logger.error('Supabase contact retrieval failed', error);
+        throw error;
+      }
+      if (!data) {
+        throw new Error(`Contact with ID ${contactId} not found`);
+      }
+
+      cacheService.setContact(contactId, data);
+      return data;
+    }
+
     logger.info('Using local storage for contact retrieval');
     const contacts = this.getLocalContacts();
     const contact = contacts.find(c => c.id === contactId);
@@ -384,7 +403,7 @@ class ContactAPIService {
       throw new Error('No updates provided');
     }
 
-    const sanitized = validationService.sanitizeContact(updates);
+    const sanitized = validationService.sanitizeContactUpdates(updates);
 
     // Check if using fallback mode
     const usingFallback = this.shouldUseFallback();
@@ -455,6 +474,26 @@ class ContactAPIService {
   
   async deleteContact(contactId: string): Promise<void> {
     // Local storage fallback
+    if (!this.shouldUseFallback()) {
+      const { data, error } = await supabase
+        .from('contacts')
+        .delete()
+        .eq('id', contactId)
+        .select('id');
+
+      if (error) {
+        logger.error('Supabase contact deletion failed', error);
+        throw error;
+      }
+      if (!data || data.length === 0) {
+        throw new Error(`Contact with ID ${contactId} not found`);
+      }
+
+      cacheService.invalidateContact(contactId);
+      cacheService.invalidateAllContacts();
+      return;
+    }
+
     logger.info('Using local storage for contact deletion');
     const contacts = this.getLocalContacts();
     const filteredContacts = contacts.filter(c => c.id !== contactId);

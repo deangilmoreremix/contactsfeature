@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+const callNetlify = vi.fn();
+vi.mock('../utils/authedFetch', async () => {
+  const actual = await vi.importActual<typeof import('../utils/authedFetch')>('../utils/authedFetch');
+  return { ...actual, callNetlify: (...a: unknown[]) => callNetlify(...a) };
+});
+
 import { SDRPersonaSelector } from '../components/contacts/SDRPersonaSelector';
 
 // Mock the personas module
@@ -105,28 +111,48 @@ describe('SDRPersonaSelector', () => {
     expect(screen.getByText('confident, intelligent, concise, founder-to-founder')).toBeInTheDocument();
   });
 
-  it('should call handleRunPersona when Run SDR button is clicked', async () => {
-    // Mock console.log to avoid console output in tests
-    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  it('runs the persona through its SDR Netlify function and shows the generated message', async () => {
+    callNetlify.mockResolvedValue({ subject: 'Quick intro', body: 'Hi John, I help SaaS founders book demos.' });
+    const realContact = { ...mockContact, id: 'c-real', email: 'john@acme-industries.io', company: 'Acme Industries' };
 
-    render(<SDRPersonaSelector contact={mockContact} />);
+    render(<SDRPersonaSelector contact={realContact} />);
+    fireEvent.click(screen.getAllByText('Run SDR')[0]!);
 
-    const runButtons = screen.getAllByText('Run SDR');
-    expect(runButtons.length).toBeGreaterThan(0);
-
-    fireEvent.click(runButtons[0]!);
-
-    // Wait for the async operation to complete
-    await waitFor(() => {
-      expect(consoleSpy).toHaveBeenCalledWith(
-        'Running SDR persona cold_saas_founder for contact test-contact-123'
-      );
+    expect(await screen.findByText('Subject: Quick intro')).toBeInTheDocument();
+    expect(screen.getByText(/I help SaaS founders book demos/)).toBeInTheDocument();
+    expect(callNetlify).toHaveBeenCalledWith('cold-email-sdr', {
+      contactId: 'c-real',
+      personaId: 'cold_saas_founder',
+      followUpNumber: 1,
     });
+  });
 
-    consoleSpy.mockRestore();
+  it('flags demo contacts and sends their details so the backend can answer with demo output', async () => {
+    callNetlify.mockResolvedValue({ subject: 'Demo subject', body: 'Demo body' });
+
+    render(<SDRPersonaSelector contact={mockContact} />); // "Test Company" is recognised as a demo company
+    fireEvent.click(screen.getAllByText('Run SDR')[0]!);
+
+    await screen.findByText('Subject: Demo subject');
+    expect(callNetlify).toHaveBeenCalledWith('cold-email-sdr', expect.objectContaining({
+      demo: true,
+      contact: { name: 'John Doe', email: 'john@example.com', company: 'Test Company', title: 'CEO' },
+    }));
+  });
+
+  it('shows the real error when the SDR function fails', async () => {
+    callNetlify.mockRejectedValue(new Error('Backend not deployed: the "cold-email-sdr" serverless function is not available'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(<SDRPersonaSelector contact={{ ...mockContact, email: 'john@acme-industries.io', company: 'Acme Industries' }} />);
+    fireEvent.click(screen.getAllByText('Run SDR')[0]!);
+
+    expect(await screen.findByText(/Backend not deployed/)).toBeInTheDocument();
   });
 
   it('should show loading state when running SDR', async () => {
+    callNetlify.mockReturnValue(new Promise(() => {}));
+
     render(<SDRPersonaSelector contact={mockContact} />);
 
     const runButtons = screen.getAllByText('Run SDR');
@@ -134,7 +160,6 @@ describe('SDRPersonaSelector', () => {
 
     fireEvent.click(runButtons[0]!);
 
-    // Should show loading text
     await waitFor(() => {
       expect(screen.getByText('Running...')).toBeInTheDocument();
     });

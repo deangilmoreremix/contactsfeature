@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { VoiceAgentPanel } from '../components/VoiceAgentPanel';
+import { okJson, errJson, expectNetlifyCall, NETWORK_ERROR_TEXT } from './netlifyTestUtils';
 
 // Mock dependencies
 vi.mock('../services/sdrPreferencesService', () => ({
@@ -15,9 +16,7 @@ vi.mock('../services/sdrPreferencesService', () => ({
   }
 }));
 
-vi.mock('../lib/supabase', () => ({
-  supabase: {}
-}));
+vi.mock('../lib/supabase', async () => (await import('./netlifyTestUtils')).signedInSupabaseModule());
 
 // Mock fetch globally
 const mockFetch = vi.fn();
@@ -44,7 +43,7 @@ describe('VoiceAgentPanel', () => {
       render(<VoiceAgentPanel />);
 
       expect(screen.getByText('🎙 Voice Agent')).toBeInTheDocument();
-      expect(screen.getByText(/Convert SDR \/ AE scripts into voice messages/)).toBeInTheDocument();
+      expect(screen.getByText(/Turn talking points into a personalised voicemail script/)).toBeInTheDocument();
       expect(screen.getByPlaceholderText('Enter contact UUID')).toBeInTheDocument();
       expect(screen.getByPlaceholderText(/Hi \{\{name\}\}, just wanted to quickly walk you through/)).toBeInTheDocument();
       expect(screen.getByText('Generate Voice Message')).toBeInTheDocument();
@@ -110,10 +109,7 @@ describe('VoiceAgentPanel', () => {
 
   describe('Voice Generation', () => {
     it('should generate voice message successfully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVoiceResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVoiceResponse));
 
       render(<VoiceAgentPanel />);
 
@@ -127,11 +123,7 @@ describe('VoiceAgentPanel', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith('/.netlify/functions/voice-agent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contactId: 'contact-123', script: 'Test voice script' })
-        });
+        expectNetlifyCall(mockFetch, 'voice-agent', { contactId: 'contact-123', script: 'Test voice script' });
       });
 
       await waitFor(() => {
@@ -142,10 +134,7 @@ describe('VoiceAgentPanel', () => {
 
 
     it('should handle generation errors gracefully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        text: async () => 'API Error: Invalid request'
-      });
+      mockFetch.mockResolvedValueOnce(errJson('API Error: Invalid request'));
 
       render(<VoiceAgentPanel />);
 
@@ -178,16 +167,13 @@ describe('VoiceAgentPanel', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(screen.getByText('⚠️ Network error')).toBeInTheDocument();
+        expect(screen.getByText(`⚠️ ${NETWORK_ERROR_TEXT}`)).toBeInTheDocument();
       });
     });
 
     it('should show loading state during generation', async () => {
       mockFetch.mockImplementationOnce(
-        () => new Promise(resolve => setTimeout(() => resolve({
-          ok: true,
-          json: async () => mockVoiceResponse
-        }), 100))
+        () => new Promise(resolve => setTimeout(() => resolve(okJson(mockVoiceResponse)), 100))
       );
 
       render(<VoiceAgentPanel />);
@@ -212,10 +198,7 @@ describe('VoiceAgentPanel', () => {
 
   describe('Result Display', () => {
     beforeEach(async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVoiceResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVoiceResponse));
 
       render(<VoiceAgentPanel />);
 
@@ -246,10 +229,7 @@ describe('VoiceAgentPanel', () => {
   describe('Error Handling', () => {
     it('should clear previous errors on successful generation', async () => {
       // First, trigger an error
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        text: async () => 'First error'
-      });
+      mockFetch.mockResolvedValueOnce(errJson('First error'));
 
       render(<VoiceAgentPanel />);
 
@@ -267,10 +247,7 @@ describe('VoiceAgentPanel', () => {
       });
 
       // Now successful call
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVoiceResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVoiceResponse));
 
       fireEvent.click(generateButton);
 
@@ -281,10 +258,7 @@ describe('VoiceAgentPanel', () => {
     });
 
     it('should clear previous results on new generation', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVoiceResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVoiceResponse));
 
       render(<VoiceAgentPanel />);
 
@@ -312,10 +286,7 @@ describe('VoiceAgentPanel', () => {
   describe('Accessibility', () => {
     it('should have proper button text and disabled state', async () => {
       mockFetch.mockImplementationOnce(
-        () => new Promise(resolve => setTimeout(() => resolve({
-          ok: true,
-          json: async () => mockVoiceResponse
-        }), 100))
+        () => new Promise(resolve => setTimeout(() => resolve(okJson(mockVoiceResponse)), 100))
       );
 
       render(<VoiceAgentPanel />);
@@ -336,6 +307,20 @@ describe('VoiceAgentPanel', () => {
         expect(generateButton).not.toBeDisabled();
         expect(generateButton).toHaveTextContent('Generate Voice Message');
       });
+    });
+  });
+
+  describe('Demo contacts', () => {
+    it('flags demo contact ids so the backend answers with labelled demo output', async () => {
+      mockFetch.mockResolvedValueOnce(okJson({ ...mockVoiceResponse, demo: true, message: 'Sample voicemail', status: 'demo' }));
+      render(<VoiceAgentPanel />);
+      fireEvent.change(screen.getByPlaceholderText('Enter contact UUID'), { target: { value: 'demo-contact-1' } });
+      fireEvent.change(screen.getByPlaceholderText(/Hi \{\{name\}\}, just wanted to quickly walk you through/), { target: { value: 'Talking points' } });
+      fireEvent.click(screen.getByText('Generate Voice Message'));
+
+      await waitFor(() => expect(screen.getByText('Result (demo data)')).toBeInTheDocument());
+      expectNetlifyCall(mockFetch, 'voice-agent', { contactId: 'demo-contact-1', script: 'Talking points', demo: true });
+      expect(screen.getByRole('status')).toHaveTextContent('Demo: Sample voicemail');
     });
   });
 });

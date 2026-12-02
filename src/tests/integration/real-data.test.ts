@@ -9,51 +9,19 @@ import { useContactStore } from '../../hooks/useContactStore';
 import { contactAPI } from '../../services/contact-api.service';
 import { Contact } from '../../types';
 
-// Mock browser APIs for testing
-const mockLocalStorage = {
-  getItem: vi.fn(() => null),
-  setItem: vi.fn(() => null),
-  removeItem: vi.fn(() => null),
-  clear: vi.fn(() => null),
-};
-
-const mockDocument = {
-  createElement: vi.fn(() => ({
-    click: vi.fn(),
-    setAttribute: vi.fn(),
-    download: '',
-    href: ''
-  })),
-  body: {
-    appendChild: vi.fn(),
-    removeChild: vi.fn(),
-  },
-};
+vi.mock('../../services/contact-api.service');
+vi.mock('../../services/cache.service');
+vi.mock('../../services/logger.service');
+vi.mock('../../services/automation.service', () => ({
+  automationService: { processContactAutomation: vi.fn(async () => undefined) },
+}));
 
 const mockURL = {
   createObjectURL: vi.fn(() => 'mock-blob-url'),
   revokeObjectURL: vi.fn(() => {}),
 };
-
-// Set up global mocks
-Object.defineProperty(global, 'window', {
-  value: {
-    localStorage: mockLocalStorage,
-    document: mockDocument,
-    URL: mockURL,
-  },
-  writable: true,
-});
-
-Object.defineProperty(global, 'document', {
-  value: mockDocument,
-  writable: true,
-});
-
-Object.defineProperty(global, 'localStorage', {
-  value: mockLocalStorage,
-  writable: true,
-});
+Object.defineProperty(window.URL, 'createObjectURL', { value: mockURL.createObjectURL, writable: true });
+Object.defineProperty(window.URL, 'revokeObjectURL', { value: mockURL.revokeObjectURL, writable: true });
 
 // Real-world test data scenarios
 const realWorldContacts = {
@@ -179,12 +147,26 @@ Alice,Smith,alice.smith@test.com,+1 555 1234,Engineer,,Technology,hot,prospect,"
   })()
 };
 
+// Minimal RFC4180-style line parser (quoted fields may contain commas)
+const parseCsvLine = (line: string): string[] => {
+  const out: string[] = [];
+  let cur = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') quoted = !quoted;
+    else if (ch === ',' && !quoted) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+};
+
 describe('Real Data Integration Tests', () => {
+  const createElementSpy = vi.spyOn(document, 'createElement');
   beforeEach(() => {
     vi.clearAllMocks();
-    // Reset localStorage mock
-    mockLocalStorage.getItem.mockReturnValue(null);
-    mockLocalStorage.setItem.mockClear();
+    useContactStore.setState({ contacts: [], totalCount: 0, error: null, isLoading: false, selectedContact: null, hasMore: false });
   });
 
   afterEach(() => {
@@ -319,7 +301,7 @@ describe('Real Data Integration Tests', () => {
       const { result } = renderHook(() => useContactStore());
 
       const csvContacts = realCsvScenarios.complexCsv.split('\n').slice(1).map(line => {
-        const parts = line.split(',');
+        const parts = parseCsvLine(line);
         return {
           firstName: parts[0],
           lastName: parts[1],
@@ -409,7 +391,7 @@ describe('Real Data Integration Tests', () => {
       const { result } = renderHook(() => useContactStore());
 
       const csvContacts = realCsvScenarios.messyCsv.split('\n').slice(1).map(line => {
-        const parts = line.split(',');
+        const parts = parseCsvLine(line);
         return {
           firstName: parts[0] || '',
           lastName: parts[1] || '',
@@ -445,10 +427,9 @@ describe('Real Data Integration Tests', () => {
         await result.current.importContacts(csvContacts);
       });
 
-      // Should only import valid contacts
-      expect(result.current.contacts).toHaveLength(2);
+      // Bob has no last name and the third row has an invalid email: only Alice is importable
+      expect(result.current.contacts).toHaveLength(1);
       expect(result.current.contacts[0].firstName).toBe('Alice');
-      expect(result.current.contacts[1].firstName).toBe('Bob');
     });
   });
 
@@ -487,7 +468,7 @@ describe('Real Data Integration Tests', () => {
       });
 
       expect(contactAPI.exportContacts).toHaveBeenCalledWith({}, 'csv');
-      expect(mockDocument.createElement).toHaveBeenCalledWith('a');
+      expect(createElementSpy).toHaveBeenCalledWith('a');
       expect(mockURL.createObjectURL).toHaveBeenCalledWith(mockBlob);
     });
 

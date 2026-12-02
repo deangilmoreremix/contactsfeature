@@ -1,247 +1,128 @@
 /**
- * Performance Benchmarks for AI Buttons
- * Tests response times and heavy usage scenarios
+ * Responsiveness checks for the AI contact card / toolbar with a mocked AI backend:
+ * many cards render and score concurrently, repeated mount/unmount works, and failures are reported promptly.
+ * Time budgets are deliberately generous (CI machines vary); they catch accidental O(n^2) work or hangs, not micro-timings.
  */
+import React from 'react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+const scoreContactAI = vi.fn();
+const updateContact = vi.fn();
+const searchWithAI = vi.fn();
+const storeContacts: any[] = [];
+
+vi.mock('../contexts/AIContext', () => ({
+  useContactAI: () => ({ scoreContact: scoreContactAI, generateInsights: vi.fn(), enrichContact: vi.fn() }),
+  useCommunicationAI: () => ({ generateEmail: vi.fn() }),
+}));
+
+vi.mock('../hooks/useContactStore', () => {
+  const useContactStore: any = (selector?: (s: any) => unknown) => {
+    const state = { contacts: storeContacts, updateContact };
+    return selector ? selector(state) : state;
+  };
+  return { useContactStore };
+});
+
+vi.mock('../services/webSearchService', () => ({
+  webSearchService: { searchWithAI: (...a: unknown[]) => searchWithAI(...a) },
+}));
+
 import { AIEnhancedContactCard } from '../components/contacts/AIEnhancedContactCard';
 import { CustomizableAIToolbar } from '../components/ui/CustomizableAIToolbar';
 
-// Mock services
-vi.mock('../services/webSearchService');
-vi.mock('../contexts/AIContext');
-vi.mock('../services/contactService');
+const makeContact = (i: number): any => ({
+  id: `perf-${i}`,
+  name: `Performance User ${i}`,
+  firstName: 'Performance',
+  lastName: `User${i}`,
+  email: `perf${i}@test.com`,
+  company: 'Test Corp',
+  title: 'Tester',
+  phone: '+1-555-0123',
+  industry: 'Technology',
+  sources: ['Test'],
+  interestLevel: 'hot',
+  status: 'lead',
+  createdBy: 'user',
+});
 
-describe('AI Buttons Performance Benchmarks', () => {
-  const mockContact = {
-    id: 'perf-test-contact',
-    name: 'Performance Test User',
-    firstName: 'Performance',
-    lastName: 'Test',
-    email: 'perf@test.com',
-    company: 'Test Corp',
-    title: 'Test User',
-    phone: '+1-555-0123',
-    industry: 'Technology',
-    aiScore: 0,
-    sources: ['Test'],
-    socialProfiles: {},
-    customFields: {},
-    interestLevel: 'hot' as const,
-    status: 'lead',
-    createdBy: 'test',
-    dataSource: 'test'
-  };
+const setStore = (contacts: any[]) => storeContacts.splice(0, storeContacts.length, ...contacts);
 
-  describe('AI Analysis Button Performance', () => {
-    it('should complete AI analysis within 2 seconds', async () => {
-      const startTime = performance.now();
+beforeEach(() => {
+  scoreContactAI.mockReset();
+  updateContact.mockReset();
+  searchWithAI.mockReset();
+  updateContact.mockResolvedValue({});
+  scoreContactAI.mockResolvedValue({ overall: 80, reasoning: ['ok'] });
+  searchWithAI.mockResolvedValue({ content: 'research', sources: [] });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
 
-      render(<AIEnhancedContactCard
-        contact={mockContact}
-        isSelected={false}
-        onSelect={() => {}}
-        onClick={() => {}}
-      />);
+const card = (c: any) => (
+  <AIEnhancedContactCard key={c.id} contact={c} isSelected={false} onSelect={() => {}} onClick={() => {}} />
+);
 
-      const aiButton = screen.getByTitle('Analyze with AI');
-      fireEvent.click(aiButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('AI analysis complete')).toBeInTheDocument();
-      }, { timeout: 3000 });
-
-      const endTime = performance.now();
-      const duration = endTime - startTime;
-
-      expect(duration).toBeLessThan(2000); // Should complete within 2 seconds
-      console.log(`AI Analysis completed in ${duration.toFixed(2)}ms`);
-    });
-
-    it('should handle multiple simultaneous AI requests', async () => {
-      const startTime = performance.now();
-
-      // Render multiple contact cards
-      const contacts = Array.from({ length: 5 }, (_, i) => ({
-        ...mockContact,
-        id: `perf-contact-${i}`,
-        name: `Performance User ${i}`
-      }));
-
-      const { rerender } = render(
-        <>
-          {contacts.map(contact => (
-            <AIEnhancedContactCard
-              key={contact.id}
-              contact={contact}
-              isSelected={false}
-              onSelect={() => {}}
-              onClick={() => {}}
-            />
-          ))}
-        </>
-      );
-
-      // Click all AI buttons simultaneously
-      const aiButtons = screen.getAllByTitle('Analyze with AI');
-      aiButtons.forEach(button => fireEvent.click(button));
-
-      // Wait for all to complete
-      await waitFor(() => {
-        expect(screen.getAllByText('AI analysis complete')).toHaveLength(5);
-      }, { timeout: 10000 });
-
-      const endTime = performance.now();
-      const duration = endTime - startTime;
-
-      expect(duration).toBeLessThan(5000); // Should handle 5 concurrent requests within 5 seconds
-      console.log(`5 concurrent AI analyses completed in ${duration.toFixed(2)}ms`);
-    });
-
-    it('should maintain performance under load', async () => {
-      const results: number[] = [];
-
-      // Run 10 sequential AI analyses
-      for (let i = 0; i < 10; i++) {
-        const startTime = performance.now();
-
-        const { rerender } = render(<AIEnhancedContactCard
-          contact={{ ...mockContact, id: `load-test-${i}` }}
-          isSelected={false}
-          onSelect={() => {}}
-          onClick={() => {}}
-        />);
-
-        const aiButton = screen.getByTitle('Analyze with AI');
-        fireEvent.click(aiButton);
-
-        await waitFor(() => {
-          expect(screen.getByText('AI analysis complete')).toBeInTheDocument();
-        });
-
-        const endTime = performance.now();
-        results.push(endTime - startTime);
-
-        // Cleanup for next iteration
-        rerender(<></>);
-      }
-
-      const avgTime = results.reduce((a, b) => a + b, 0) / results.length;
-      const maxTime = Math.max(...results);
-      const minTime = Math.min(...results);
-
-      console.log(`Load test results:`, {
-        average: `${avgTime.toFixed(2)}ms`,
-        max: `${maxTime.toFixed(2)}ms`,
-        min: `${minTime.toFixed(2)}ms`,
-        totalRuns: results.length
-      });
-
-      expect(avgTime).toBeLessThan(1500); // Average should be under 1.5 seconds
-      expect(maxTime).toBeLessThan(3000); // Max should be under 3 seconds
-    });
+describe('AI buttons responsiveness', () => {
+  it('renders 50 contact cards within a generous time budget', () => {
+    const contacts = Array.from({ length: 50 }, (_, i) => makeContact(i));
+    setStore(contacts);
+    const start = performance.now();
+    render(<>{contacts.map(card)}</>);
+    const duration = performance.now() - start;
+    expect(screen.getAllByTestId('contact-card')).toHaveLength(50);
+    expect(duration).toBeLessThan(10000);
   });
 
-  describe('AI Toolbar Performance', () => {
-    it('should complete toolbar actions within 3 seconds', async () => {
-      const startTime = performance.now();
+  it('scores several cards concurrently and each shows its own score', async () => {
+    const contacts = Array.from({ length: 5 }, (_, i) => makeContact(i));
+    setStore(contacts);
+    render(<>{contacts.map(card)}</>);
 
-      render(<CustomizableAIToolbar
-        entityType="contact"
-        entityId={mockContact.id}
-        entityData={mockContact}
-        location="contactCards"
-        layout="grid"
-        size="sm"
-      />);
+    screen.getAllByTestId('ai-score-button').forEach((b) => fireEvent.click(b));
 
-      const leadScoreButton = screen.getByText('Lead Score');
-      fireEvent.click(leadScoreButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('Done!')).toBeInTheDocument();
-      }, { timeout: 5000 });
-
-      const endTime = performance.now();
-      const duration = endTime - startTime;
-
-      expect(duration).toBeLessThan(3000); // Should complete within 3 seconds
-      console.log(`AI Toolbar action completed in ${duration.toFixed(2)}ms`);
-    });
+    await waitFor(() => expect(screen.getAllByTestId('ai-score-display')).toHaveLength(5), { timeout: 5000 });
+    expect(scoreContactAI).toHaveBeenCalledTimes(5);
+    expect(updateContact).toHaveBeenCalledTimes(5);
+    screen.getAllByTestId('ai-score-display').forEach((el) => expect(el).toHaveTextContent('80'));
   });
 
-  describe('Memory Usage Benchmarks', () => {
-    it('should not cause memory leaks during repeated AI operations', async () => {
-      // This is a basic memory leak test - in a real scenario,
-      // you'd use tools like memlab or chrome dev tools
-      const initialMemory = performance.memory ?
-        (performance as any).memory.usedJSHeapSize : 0;
-
-      // Perform multiple AI operations
-      for (let i = 0; i < 20; i++) {
-        const { rerender } = render(<AIEnhancedContactCard
-          contact={{ ...mockContact, id: `memory-test-${i}` }}
-          isSelected={false}
-          onSelect={() => {}}
-          onClick={() => {}}
-        />);
-
-        const aiButton = screen.getByTitle('Analyze with AI');
-        fireEvent.click(aiButton);
-
-        await waitFor(() => {
-          expect(screen.getByText('AI analysis complete')).toBeInTheDocument();
-        });
-
-        rerender(<></>);
-      }
-
-      const finalMemory = performance.memory ?
-        (performance as any).memory.usedJSHeapSize : 0;
-
-      if (performance.memory) {
-        const memoryIncrease = finalMemory - initialMemory;
-        console.log(`Memory usage: ${memoryIncrease} bytes increase over 20 operations`);
-
-        // Allow for some memory increase but not excessive
-        expect(memoryIncrease).toBeLessThan(50 * 1024 * 1024); // Less than 50MB increase
-      }
-    });
+  it('repeated mount, score and unmount cycles stay correct', async () => {
+    for (let i = 0; i < 10; i++) {
+      const c = makeContact(i);
+      setStore([c]);
+      render(card(c));
+      fireEvent.click(screen.getByTestId('ai-score-button'));
+      await waitFor(() => expect(screen.getByTestId('ai-score-display')).toBeInTheDocument());
+      cleanup();
+    }
+    expect(scoreContactAI).toHaveBeenCalledTimes(10);
   });
 
-  describe('Error Recovery Performance', () => {
-    it('should recover quickly from API failures', async () => {
-      // Mock network failure
-      const originalFetch = global.fetch;
-      global.fetch = vi.fn().mockRejectedValue(new Error('Network error'));
+  it('toolbar Lead Score finishes (research + scoring) promptly', async () => {
+    const c = makeContact(0);
+    render(
+      <CustomizableAIToolbar entityType="contact" entityId={c.id} entityData={c} location="contactCards" layout="grid" size="sm" />
+    );
+    const start = performance.now();
+    fireEvent.click(screen.getByText('Lead Score'));
+    await screen.findByText('Done!', undefined, { timeout: 5000 });
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
 
-      const startTime = performance.now();
+  it('reports a failed analysis immediately and allows a retry', async () => {
+    const c = makeContact(0);
+    setStore([c]);
+    scoreContactAI.mockRejectedValueOnce(new Error('Network error'));
+    render(card(c));
 
-      render(<AIEnhancedContactCard
-        contact={mockContact}
-        isSelected={false}
-        onSelect={() => {}}
-        onClick={() => {}}
-      />);
+    const start = performance.now();
+    fireEvent.click(screen.getByTestId('ai-score-button'));
+    expect(await screen.findByText('Network error')).toBeInTheDocument();
+    expect(performance.now() - start).toBeLessThan(1000);
 
-      const aiButton = screen.getByTitle('Analyze with AI');
-      fireEvent.click(aiButton);
-
-      await waitFor(() => {
-        expect(window.alert).toHaveBeenCalledWith(
-          'AI analysis failed. Please check your internet connection and try again.'
-        );
-      });
-
-      const endTime = performance.now();
-      const duration = endTime - startTime;
-
-      // Error handling should be fast
-      expect(duration).toBeLessThan(1000);
-
-      // Restore fetch
-      global.fetch = originalFetch;
-    });
+    fireEvent.click(screen.getByTestId('ai-score-button'));
+    expect(await screen.findByTestId('ai-score-display')).toHaveTextContent('80');
   });
 });

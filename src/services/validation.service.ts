@@ -272,6 +272,20 @@ class ValidationService {
       notes: this.sanitizeString(contact.notes),
     };
   }
+
+  /**
+   * Sanitize a partial update: only the fields that are present are touched.
+   * (sanitizeContact would blank every absent field, wiping stored data on a partial update.)
+   */
+  sanitizeContactUpdates(updates: any): any {
+    const out = { ...updates };
+    for (const key of ['firstName', 'lastName', 'title', 'company', 'industry', 'notes']) {
+      if (key in updates) out[key] = this.sanitizeString(updates[key]);
+    }
+    if ('email' in updates) out.email = this.sanitizeEmail(updates.email);
+    if ('phone' in updates && updates.phone) out.phone = this.sanitizePhone(updates.phone);
+    return out;
+  }
 }
 
 export const validationService = new ValidationService();

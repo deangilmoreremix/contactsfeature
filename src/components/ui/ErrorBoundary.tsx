@@ -91,3 +91,21 @@ export const withErrorBoundary = <P extends object>(
     </ErrorBoundary>
   );
 };
+/**
+ * Error boundary for AI-powered widgets (contact cards, insights panels): a failure in the AI section shows a small
+ * inline message instead of taking the surrounding view down. Imported by AIEnhancedContactCard and AIInsightsPanel.
+ */
+export const AIErrorBoundary: React.FC<Props> = ({ children, fallback, onError }) => (
+  <ErrorBoundary
+    {...(onError ? { onError } : {})}
+    fallback={
+      fallback ?? (
+        <div role="alert" className="p-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg">
+          AI features are temporarily unavailable for this item.
+        </div>
+      )
+    }
+  >
+    {children}
+  </ErrorBoundary>
+);

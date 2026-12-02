@@ -274,8 +274,11 @@ describe('Performance Monitor', () => {
       expect(cacheMetrics).toHaveLength(1);
       expect(processingMetrics).toHaveLength(1);
 
-      // Search operation should include all phases
-      expect(searchMetrics[0].value).toBeGreaterThanOrEqual(145); // 120 + 15 + 10 + buffer
+      // The timer measures wall-clock time between start and stop: the 120ms API call + 10ms of extra work.
+      // Values passed to record() (cache check, result processing) are separate metrics and do not advance the clock.
+      expect(searchMetrics[0].value).toBe(130);
+      expect(apiMetrics[0].value).toBe(120);
+      expect(processingMetrics[0].value).toBe(15);
     });
 
     it('should track search performance thresholds', () => {

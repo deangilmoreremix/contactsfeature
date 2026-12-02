@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { HeatmapPanel } from '../components/HeatmapPanel';
+import { okJson, errJson, expectNetlifyCall, NETWORK_ERROR_TEXT } from './netlifyTestUtils';
 
 // Mock dependencies
 vi.mock('../services/sdrPreferencesService', () => ({
@@ -15,9 +16,7 @@ vi.mock('../services/sdrPreferencesService', () => ({
   }
 }));
 
-vi.mock('../lib/supabase', () => ({
-  supabase: {}
-}));
+vi.mock('../lib/supabase', async () => (await import('./netlifyTestUtils')).signedInSupabaseModule());
 
 // Mock fetch globally
 const mockFetch = vi.fn();
@@ -77,10 +76,7 @@ describe('HeatmapPanel', () => {
 
   describe('Risk Computation', () => {
     it('should compute deal risk successfully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockHeatmapResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockHeatmapResponse));
 
       render(<HeatmapPanel />);
 
@@ -91,11 +87,7 @@ describe('HeatmapPanel', () => {
       fireEvent.click(computeButton);
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith('/.netlify/functions/deal-heatmap', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dealId: 'deal-123' })
-        });
+        expectNetlifyCall(mockFetch, 'deal-heatmap', { dealId: 'deal-123' });
       });
 
       await waitFor(() => {
@@ -106,10 +98,7 @@ describe('HeatmapPanel', () => {
     });
 
     it('should display risk score with correct color for high risk', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ ...mockHeatmapResponse, risk_score: 85 })
-      });
+      mockFetch.mockResolvedValueOnce(okJson({ ...mockHeatmapResponse, risk_score: 85 }));
 
       render(<HeatmapPanel />);
 
@@ -126,10 +115,7 @@ describe('HeatmapPanel', () => {
     });
 
     it('should display risk score with correct color for medium risk', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ ...mockHeatmapResponse, risk_score: 65 })
-      });
+      mockFetch.mockResolvedValueOnce(okJson({ ...mockHeatmapResponse, risk_score: 65 }));
 
       render(<HeatmapPanel />);
 
@@ -145,10 +131,7 @@ describe('HeatmapPanel', () => {
     });
 
     it('should display risk score with correct color for low risk', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ ...mockHeatmapResponse, risk_score: 25 })
-      });
+      mockFetch.mockResolvedValueOnce(okJson({ ...mockHeatmapResponse, risk_score: 25 }));
 
       render(<HeatmapPanel />);
 
@@ -164,10 +147,7 @@ describe('HeatmapPanel', () => {
     });
 
     it('should handle computation errors gracefully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        text: async () => 'API Error: Deal not found'
-      });
+      mockFetch.mockResolvedValueOnce(errJson('API Error: Deal not found'));
 
       render(<HeatmapPanel />);
 
@@ -194,16 +174,13 @@ describe('HeatmapPanel', () => {
       fireEvent.click(computeButton);
 
       await waitFor(() => {
-        expect(screen.getByText('⚠️ Network error')).toBeInTheDocument();
+        expect(screen.getByText(`⚠️ ${NETWORK_ERROR_TEXT}`)).toBeInTheDocument();
       });
     });
 
     it('should show loading state during computation', async () => {
       mockFetch.mockImplementationOnce(
-        () => new Promise(resolve => setTimeout(() => resolve({
-          ok: true,
-          json: async () => mockHeatmapResponse
-        }), 100))
+        () => new Promise(resolve => setTimeout(() => resolve(okJson(mockHeatmapResponse)), 100))
       );
 
       render(<HeatmapPanel />);
@@ -225,10 +202,7 @@ describe('HeatmapPanel', () => {
 
   describe('Result Display', () => {
     beforeEach(async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockHeatmapResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockHeatmapResponse));
 
       render(<HeatmapPanel />);
 
@@ -259,10 +233,7 @@ describe('HeatmapPanel', () => {
   describe('Error Handling', () => {
     it('should clear previous errors on successful computation', async () => {
       // First, trigger an error
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        text: async () => 'First error'
-      });
+      mockFetch.mockResolvedValueOnce(errJson('First error'));
 
       render(<HeatmapPanel />);
 
@@ -277,10 +248,7 @@ describe('HeatmapPanel', () => {
       });
 
       // Now successful call
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockHeatmapResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockHeatmapResponse));
 
       fireEvent.click(computeButton);
 
@@ -291,10 +259,7 @@ describe('HeatmapPanel', () => {
     });
 
     it('should clear previous results on new computation', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockHeatmapResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockHeatmapResponse));
 
       render(<HeatmapPanel />);
 

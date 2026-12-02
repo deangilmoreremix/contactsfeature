@@ -6,14 +6,23 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { VoiceAgentPanel } from '../components/VoiceAgentPanel';
+import { okJson, errJson, expectNetlifyCall } from './netlifyTestUtils';
+
+// Signed-in Supabase session for callNetlify
+vi.mock('../lib/supabase', async () => (await import('./netlifyTestUtils')).signedInSupabaseModule());
+
+// Preferences are persisted through SDRPreferencesService
+const saveUserPreferences = vi.fn();
+vi.mock('../services/sdrPreferencesService', () => ({
+  SDRPreferencesService: {
+    saveUserPreferences: (...a: unknown[]) => saveUserPreferences(...a),
+    getDefaultPreferences: vi.fn(() => ({})),
+  },
+}));
 
 // Mock fetch globally
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
-
-// Mock environment variables
-vi.stubEnv('VITE_SUPABASE_URL', 'https://test.supabase.co');
-vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'test-anon-key');
 
 describe('SDR Agent User Controls Integration', () => {
   const mockVoiceResponse = {
@@ -26,6 +35,7 @@ describe('SDR Agent User Controls Integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFetch.mockReset();
+    saveUserPreferences.mockReset();
   });
 
   afterEach(() => {
@@ -80,10 +90,7 @@ describe('SDR Agent User Controls Integration', () => {
 
   describe('Voice Generation with Settings', () => {
     it('should generate voice message successfully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockVoiceResponse
-      });
+      mockFetch.mockResolvedValueOnce(okJson(mockVoiceResponse));
 
       render(<VoiceAgentPanel />);
 
@@ -97,11 +104,7 @@ describe('SDR Agent User Controls Integration', () => {
       fireEvent.click(generateButton);
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledWith('/.netlify/functions/voice-agent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contactId: 'contact-123', script: 'Test voice script' })
-        });
+        expectNetlifyCall(mockFetch, 'voice-agent', { contactId: 'contact-123', script: 'Test voice script' });
       });
 
       await waitFor(() => {
@@ -111,10 +114,8 @@ describe('SDR Agent User Controls Integration', () => {
     });
 
     it('should handle API errors gracefully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        text: async () => 'API Error: Invalid request'
-      });
+      mockFetch.mockResolvedValueOnce(errJson('API Error: Invalid request'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
 
       render(<VoiceAgentPanel />);
 
@@ -134,10 +135,7 @@ describe('SDR Agent User Controls Integration', () => {
 
     it('should show loading state during generation', async () => {
       mockFetch.mockImplementationOnce(
-        () => new Promise(resolve => setTimeout(() => resolve({
-          ok: true,
-          json: async () => mockVoiceResponse
-        }), 100))
+        () => new Promise(resolve => setTimeout(() => resolve(okJson(mockVoiceResponse)), 100))
       );
 
       render(<VoiceAgentPanel />);
@@ -183,8 +181,8 @@ describe('SDR Agent User Controls Integration', () => {
       fireEvent.click(campaignBuilderButton);
 
       expect(screen.getByText('Day 0')).toBeInTheDocument();
-      expect(screen.getByText('Email')).toBeInTheDocument();
-      expect(screen.getByText('introduction')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Email')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Introduction')).toBeInTheDocument();
     });
 
     it('should allow adding campaign steps', () => {
@@ -198,48 +196,32 @@ describe('SDR Agent User Controls Integration', () => {
       const addButton = screen.getByText('Add Campaign Step');
       fireEvent.click(addButton);
 
-      expect(screen.getAllByText('Day')).toHaveLength(2);
+      expect(screen.getByText('Day 0')).toBeInTheDocument();
+      expect(screen.getByText('Day 3')).toBeInTheDocument();
     });
   });
 
   describe('Settings Persistence', () => {
     it('should save configuration when Save button is clicked', async () => {
-      // Mock the SDRPreferencesService
-      const mockSave = vi.fn().mockResolvedValue({});
-      vi.doMock('../services/sdrPreferencesService', () => ({
-        SDRPreferencesService: {
-          saveUserPreferences: mockSave
-        }
-      }));
+      saveUserPreferences.mockResolvedValue({});
 
       render(<VoiceAgentPanel />);
-      const settingsButton = screen.getByTitle('Configure Voice Agent Settings');
-      fireEvent.click(settingsButton);
-
-      const saveButton = screen.getByText('Save Configuration');
-      fireEvent.click(saveButton);
+      fireEvent.click(screen.getByTitle('Configure Voice Agent Settings'));
+      fireEvent.click(screen.getByText('Save Configuration'));
 
       await waitFor(() => {
-        expect(mockSave).toHaveBeenCalled();
+        expect(saveUserPreferences).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ agentId: 'voice-agent', campaignLength: 5 }));
       });
     });
 
     it('should close settings modal after successful save', async () => {
-      const mockSave = vi.fn().mockResolvedValue({});
-      vi.doMock('../services/sdrPreferencesService', () => ({
-        SDRPreferencesService: {
-          saveUserPreferences: mockSave
-        }
-      }));
+      saveUserPreferences.mockResolvedValue({});
 
       render(<VoiceAgentPanel />);
-      const settingsButton = screen.getByTitle('Configure Voice Agent Settings');
-      fireEvent.click(settingsButton);
-
+      fireEvent.click(screen.getByTitle('Configure Voice Agent Settings'));
       expect(screen.getByText('Configure Voice Agent')).toBeInTheDocument();
 
-      const saveButton = screen.getByText('Save Configuration');
-      fireEvent.click(saveButton);
+      fireEvent.click(screen.getByText('Save Configuration'));
 
       await waitFor(() => {
         expect(screen.queryByText('Configure Voice Agent')).not.toBeInTheDocument();
@@ -250,38 +232,29 @@ describe('SDR Agent User Controls Integration', () => {
   describe('Error Handling', () => {
     it('should show validation errors for invalid configuration', () => {
       render(<VoiceAgentPanel />);
-      const settingsButton = screen.getByTitle('Configure Voice Agent Settings');
-      fireEvent.click(settingsButton);
+      fireEvent.click(screen.getByTitle('Configure Voice Agent Settings'));
 
-      // Try to save with invalid campaign length
-      const campaignLengthInput = screen.getByDisplayValue('3');
-      fireEvent.change(campaignLengthInput, { target: { value: '25' } }); // Invalid: too high
+      // The campaign length select only offers valid values; open the timing tab and use an invalid delay instead
+      fireEvent.click(screen.getByText('Timing & Schedule'));
+      const delayInput = screen.getByDisplayValue('48'); // hours between messages (default)
+      fireEvent.change(delayInput, { target: { value: '0' } });
 
-      const saveButton = screen.getByText('Save Configuration');
-      fireEvent.click(saveButton);
+      fireEvent.click(screen.getByText('Save Configuration'));
 
-      // Should show validation error
-      expect(screen.getByText('Campaign length must be between 1 and 20 messages')).toBeInTheDocument();
+      expect(screen.getByText('Message delay must be at least 1 hour')).toBeInTheDocument();
+      expect(saveUserPreferences).not.toHaveBeenCalled();
     });
 
-    it('should handle network errors during save', async () => {
-      const mockSave = vi.fn().mockRejectedValue(new Error('Network error'));
-      vi.doMock('../services/sdrPreferencesService', () => ({
-        SDRPreferencesService: {
-          saveUserPreferences: mockSave
-        }
-      }));
+    it('should show the real error when saving fails and keep the modal open', async () => {
+      saveUserPreferences.mockRejectedValue(new Error('Network error'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
 
       render(<VoiceAgentPanel />);
-      const settingsButton = screen.getByTitle('Configure Voice Agent Settings');
-      fireEvent.click(settingsButton);
+      fireEvent.click(screen.getByTitle('Configure Voice Agent Settings'));
+      fireEvent.click(screen.getByText('Save Configuration'));
 
-      const saveButton = screen.getByText('Save Configuration');
-      fireEvent.click(saveButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('Failed to save configuration. Please try again.')).toBeInTheDocument();
-      });
+      expect(await screen.findByText('Failed to save configuration: Network error')).toBeInTheDocument();
+      expect(screen.getByText('Configure Voice Agent')).toBeInTheDocument();
     });
   });
 

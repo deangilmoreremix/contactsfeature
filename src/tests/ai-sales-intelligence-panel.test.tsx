@@ -1,534 +1,214 @@
 /**
- * Comprehensive tests for AISalesIntelligencePanel component
- * Tests contact analysis, tab navigation, nurture status, and insights
+ * Tests for AISalesIntelligencePanel.
+ * Analysis calls the `lead-nurturing` edge function through invokeEdge (mocked here); real failures are shown to the
+ * user (no fabricated nurture status), and demo contacts ask the backend for demo output with `demo: true`.
  */
-
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import React from 'react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+
+const invokeEdge = vi.fn();
+
+vi.mock('../utils/authedFetch', async () => {
+  const actual = await vi.importActual<typeof import('../utils/authedFetch')>('../utils/authedFetch');
+  return { ...actual, invokeEdge: (...a: unknown[]) => invokeEdge(...a) };
+});
+
 import { AISalesIntelligencePanel } from '../components/ai-sales-intelligence/AISalesIntelligencePanel';
 
-// Mock dependencies
-vi.mock('../services/supabaseClient', () => ({
-  supabase: {
-    functions: {
-      invoke: vi.fn()
-    }
-  }
-}));
+const contact = {
+  id: 'contact-123',
+  name: 'John Doe',
+  email: 'john@techcorp.com',
+  company: 'TechCorp',
+  role: 'CTO',
+  industry: 'Technology',
+  companySize: 150,
+  currentStage: 'consideration',
+  engagementScore: 75,
+  lastContactedAt: '2024-01-15T10:00:00Z',
+  painPoints: ['Scalability', 'Integration'],
+  budget: '$50k-100k',
+  timeline: 'Q2 2024',
+};
 
-vi.mock('../components/ui/GlassCard', () => ({
-  GlassCard: ({ children, className }: any) => (
-    <div data-testid="glass-card" className={className}>
-      {children}
-    </div>
-  )
-}));
+const nurtureResponse = (probability = 0.75) => ({
+  nurtureStrategy: {
+    contentSequence: [
+      { sendDate: '2024-01-16T10:00:00Z', type: 'email', subject: 'Follow up' },
+      { sendDate: '2024-01-18T10:00:00Z', type: 'call', subject: 'Demo call' },
+    ],
+    conversionPrediction: { probability },
+  },
+});
 
-vi.mock('../components/ui/ModernButton', () => ({
-  ModernButton: ({ children, onClick, loading, variant, size, className }: any) => (
-    <button
-      onClick={onClick}
-      disabled={loading}
-      data-variant={variant}
-      data-size={size}
-      className={className}
-    >
-      {children}
-    </button>
-  )
-}));
-
-vi.mock('lucide-react', () => ({
-  Loader2: () => <div data-testid="loader-icon" />,
-  TrendingUp: () => <div data-testid="trending-icon" />,
-  MessageSquare: () => <div data-testid="message-icon" />,
-  Target: () => <div data-testid="target-icon" />,
-  Zap: () => <div data-testid="zap-icon" />
-}));
+const callbacks = () => ({
+  onNurturePlan: vi.fn(),
+  onOptimizeMessage: vi.fn(),
+  onGenerateDiscovery: vi.fn(),
+  onAnalyzeHealth: vi.fn(),
+});
 
 describe('AISalesIntelligencePanel', () => {
-  const mockContact = {
-    id: 'contact-123',
-    name: 'John Doe',
-    email: 'john@techcorp.com',
-    company: 'TechCorp',
-    role: 'CTO',
-    industry: 'Technology',
-    companySize: 150,
-    currentStage: 'consideration',
-    engagementScore: 75,
-    lastContactedAt: '2024-01-15T10:00:00Z',
-    painPoints: ['Scalability', 'Integration'],
-    budget: '$50k-100k',
-    timeline: 'Q2 2024'
-  };
-
-  const mockNurtureResponse = {
-    data: {
-      nurtureStrategy: {
-        contentSequence: [
-          { sendDate: '2024-01-16T10:00:00Z', type: 'email', subject: 'Follow up' },
-          { sendDate: '2024-01-18T10:00:00Z', type: 'call', subject: 'Demo call' }
-        ],
-        conversionPrediction: {
-          probability: 0.75
-        }
-      }
-    }
-  };
-
-  const mockCallbacks = {
-    onNurturePlan: vi.fn(),
-    onOptimizeMessage: vi.fn(),
-    onGenerateDiscovery: vi.fn(),
-    onAnalyzeHealth: vi.fn()
-  };
-
   beforeEach(() => {
-    vi.clearAllMocks();
+    invokeEdge.mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  afterEach(() => {
-    vi.resetAllMocks();
-  });
-
-  describe('Initial Render', () => {
-    it('should render component with contact information', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
+  describe('initial render', () => {
+    it('renders the header, analyze button and engagement score', () => {
+      render(<AISalesIntelligencePanel contact={contact} {...callbacks()} />);
       expect(screen.getByText('AI Sales Intelligence')).toBeInTheDocument();
-      expect(screen.getByText('Powered by advanced analytics')).toBeInTheDocument();
       expect(screen.getByText('🔍 Analyze')).toBeInTheDocument();
-      expect(screen.getByTestId('zap-icon')).toBeInTheDocument();
-    });
-
-    it('should display engagement score', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
       expect(screen.getByText('75%')).toBeInTheDocument();
       expect(screen.getByText('Engagement Score')).toBeInTheDocument();
     });
 
-    it('should show default values when data is missing', () => {
-      const incompleteContact = {
-        id: 'contact-456',
-        name: 'Jane Smith',
-        email: 'jane@company.com',
-        company: 'Company Inc'
-      };
-
-      render(
-        <AISalesIntelligencePanel
-          contact={incompleteContact}
-          {...mockCallbacks}
-        />
-      );
-
+    it('shows defaults when engagement data is missing and does not call the backend by itself', () => {
+      render(<AISalesIntelligencePanel contact={{ id: '2', name: 'Jane', email: 'j@c.com', company: 'C' }} />);
       expect(screen.getByText('0%')).toBeInTheDocument();
       expect(screen.getByText('--')).toBeInTheDocument();
+      expect(invokeEdge).not.toHaveBeenCalled();
     });
   });
 
-  describe('Tab Navigation', () => {
-    it('should default to overview tab', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      expect(screen.getByText('Overview')).toBeInTheDocument();
-      expect(screen.getByText('Generate Nurture Plan')).toBeInTheDocument();
-      expect(screen.getByText('Optimize Message')).toBeInTheDocument();
-    });
-
-    it('should switch to nurture tab', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const nurtureTab = screen.getByText('Nurture');
-      fireEvent.click(nurtureTab);
-
-      expect(screen.getByText('Discovery Questions')).toBeInTheDocument();
-      expect(screen.getByText('Health Analysis')).toBeInTheDocument();
-    });
-
-    it('should switch to insights tab', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const insightsTab = screen.getByText('Insights');
-      fireEvent.click(insightsTab);
-
-      expect(screen.getByText('AI Insights')).toBeInTheDocument();
-      expect(screen.getByText('Message Optimization')).toBeInTheDocument();
-    });
-
-    it('should highlight active tab', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const overviewTab = screen.getByText('Overview');
-      const nurtureTab = screen.getByText('Nurture');
-
-      // Overview should be active by default
-      expect(overviewTab).toHaveClass('bg-white', 'text-blue-600');
-
-      // Switch to nurture
-      fireEvent.click(nurtureTab);
-      expect(nurtureTab).toHaveClass('bg-white', 'text-blue-600');
-      expect(overviewTab).not.toHaveClass('bg-white');
-    });
-  });
-
-  describe('Contact Analysis', () => {
-    it('should analyze contact and update nurture status', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockResolvedValue(mockNurtureResponse);
-
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const analyzeButton = screen.getByText('🔍 Analyze');
-      fireEvent.click(analyzeButton);
-
-      await waitFor(() => {
-        expect(supabase.functions.invoke).toHaveBeenCalledWith('lead-nurturing', {
-          body: expect.objectContaining({
-            leadId: 'contact-123',
-            leadData: expect.objectContaining({
-              name: 'John Doe',
-              email: 'john@techcorp.com',
-              company: 'TechCorp',
-              role: 'CTO',
-              industry: 'Technology',
-              companySize: 150,
-              currentStage: 'consideration',
-              engagementScore: 75
-            }),
-            nurtureGoals: ['awareness', 'consideration'],
-            constraints: expect.objectContaining({
-              maxEmailsPerWeek: 3,
-              maxCallsPerWeek: 2,
-              preferredChannels: ['email']
-            })
-          })
-        });
-      });
-
-      // Switch to nurture tab to see results
-      const nurtureTab = screen.getByText('Nurture');
-      fireEvent.click(nurtureTab);
-
-      await waitFor(() => {
-        expect(screen.getByText('2/5 completed')).toBeInTheDocument();
-        expect(screen.getByText('75%')).toBeInTheDocument();
-      });
-    });
-
-    it('should handle analysis errors gracefully', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockRejectedValue(new Error('Analysis failed'));
-
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const analyzeButton = screen.getByText('🔍 Analyze');
-      fireEvent.click(analyzeButton);
-
-      await waitFor(() => {
-        expect(consoleSpy).toHaveBeenCalledWith('Failed to analyze contact:', expect.any(Error));
-      });
-
-      consoleSpy.mockRestore();
-    });
-
-    it('should show loading state during analysis', async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockImplementation(
-        () => new Promise(resolve => setTimeout(() => resolve(mockNurtureResponse), 100))
-      );
-
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const analyzeButton = screen.getByText('🔍 Analyze');
-      fireEvent.click(analyzeButton);
-
-      expect(screen.getByText('Analyzing...')).toBeInTheDocument();
-
-      await waitFor(() => {
-        expect(screen.getByText('🔍 Analyze')).toBeInTheDocument();
-      });
-    });
-  });
-
-  describe('Nurture Status Display', () => {
-    beforeEach(async () => {
-      const { supabase } = require('../services/supabaseClient');
-      supabase.functions.invoke.mockResolvedValue(mockNurtureResponse);
-
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      // Analyze contact first
-      const analyzeButton = screen.getByText('🔍 Analyze');
-      fireEvent.click(analyzeButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('75%')).toBeInTheDocument();
-      });
-    });
-
-    it('should display nurture sequence progress', () => {
-      const nurtureTab = screen.getByText('Nurture');
-      fireEvent.click(nurtureTab);
-
-      expect(screen.getByText('Nurture Sequence')).toBeInTheDocument();
-      expect(screen.getByText('2/5 completed')).toBeInTheDocument();
-      expect(screen.getByText('Next Touch')).toBeInTheDocument();
-      expect(screen.getByTestId('target-icon')).toBeInTheDocument();
-    });
-
-    it('should display conversion probability with color coding', () => {
-      const nurtureTab = screen.getByText('Nurture');
-      fireEvent.click(nurtureTab);
-
+  describe('tabs', () => {
+    it('defaults to overview and switches tabs', () => {
+      render(<AISalesIntelligencePanel contact={contact} {...callbacks()} />);
       expect(screen.getByText('Conversion Probability')).toBeInTheDocument();
-      expect(screen.getByText('🟢 75%')).toBeInTheDocument();
-      expect(screen.getByTestId('trending-icon')).toBeInTheDocument();
-    });
 
-    it('should show different probability colors', () => {
-      const testCases = [
-        { probability: 0.85, expectedIcon: '🟢', expectedColor: 'text-green-600' },
-        { probability: 0.65, expectedIcon: '🟡', expectedColor: 'text-yellow-600' },
-        { probability: 0.45, expectedIcon: '🔴', expectedColor: 'text-red-600' }
-      ];
+      fireEvent.click(screen.getByText('Nurture'));
+      expect(screen.getByText('No nurture sequence active')).toBeInTheDocument();
 
-      testCases.forEach(({ probability, expectedIcon }) => {
-        const responseWithProbability = {
-          data: {
-            nurtureStrategy: {
-              ...mockNurtureResponse.data.nurtureStrategy,
-              conversionPrediction: { probability }
-            }
-          }
-        };
-
-        const { supabase } = require('../services/supabaseClient');
-        supabase.functions.invoke.mockResolvedValue(responseWithProbability);
-
-        const { rerender } = render(
-          <AISalesIntelligencePanel
-            contact={mockContact}
-            {...mockCallbacks}
-          />
-        );
-
-        // This would need more complex testing for color classes
-        // For now, just verify the structure works
-      });
-    });
-  });
-
-  describe('Callback Functions', () => {
-    it('should call onNurturePlan when Generate Nurture Plan button is clicked', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const nurtureButton = screen.getByText('🚀 Generate Nurture Plan');
-      fireEvent.click(nurtureButton);
-
-      expect(mockCallbacks.onNurturePlan).toHaveBeenCalledTimes(1);
-    });
-
-    it('should call onOptimizeMessage when Optimize Message button is clicked', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const optimizeButton = screen.getByText('💬 Optimize Message');
-      fireEvent.click(optimizeButton);
-
-      expect(mockCallbacks.onOptimizeMessage).toHaveBeenCalledTimes(1);
-    });
-
-    it('should call onGenerateDiscovery when Discovery Questions button is clicked', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const nurtureTab = screen.getByText('Nurture');
-      fireEvent.click(nurtureTab);
-
-      const discoveryButton = screen.getByText('🔍 Discovery Questions');
-      fireEvent.click(discoveryButton);
-
-      expect(mockCallbacks.onGenerateDiscovery).toHaveBeenCalledTimes(1);
-    });
-
-    it('should call onAnalyzeHealth when Health Analysis button is clicked', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const nurtureTab = screen.getByText('Nurture');
-      fireEvent.click(nurtureTab);
-
-      const healthButton = screen.getByText('❤️ Health Analysis');
-      fireEvent.click(healthButton);
-
-      expect(mockCallbacks.onAnalyzeHealth).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('Insights Tab', () => {
-    it('should display AI insights based on contact data', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const insightsTab = screen.getByText('Insights');
-      fireEvent.click(insightsTab);
-
+      fireEvent.click(screen.getByText('Insights'));
       expect(screen.getByText('AI Insights')).toBeInTheDocument();
-      expect(screen.getByText('CTO typically responds well to technical deep-dives')).toBeInTheDocument();
-      expect(screen.getByText('Technology companies often prioritize ROI over features')).toBeInTheDocument();
-      expect(screen.getByTestId('message-icon')).toBeInTheDocument();
+      expect(screen.getByText(/CTO typically responds well/)).toBeInTheDocument();
+      expect(screen.getByText(/Technology companies often prioritize ROI/)).toBeInTheDocument();
     });
 
-    it('should show generic insights when contact data is missing', () => {
-      const incompleteContact = {
-        id: 'contact-456',
-        name: 'Jane Smith',
-        email: 'jane@company.com',
-        company: 'Company Inc'
-      };
-
-      render(
-        <AISalesIntelligencePanel
-          contact={incompleteContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const insightsTab = screen.getByText('Insights');
-      fireEvent.click(insightsTab);
-
+    it('asks for missing data in insights', () => {
+      render(<AISalesIntelligencePanel contact={{ id: '2', name: 'Jane', email: 'j@c.com', company: 'C' }} />);
+      fireEvent.click(screen.getByText('Insights'));
       expect(screen.getByText('Role information needed for better insights')).toBeInTheDocument();
       expect(screen.getByText('Industry context would improve recommendations')).toBeInTheDocument();
     });
   });
 
-  describe('No Nurture Status', () => {
-    it('should show empty state when no nurture sequence exists', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
+  describe('analysis', () => {
+    it('calls lead-nurturing with the contact data and shows the conversion probability', async () => {
+      invokeEdge.mockResolvedValue(nurtureResponse(0.75));
+      render(<AISalesIntelligencePanel contact={contact} {...callbacks()} />);
+      fireEvent.click(screen.getByText('🔍 Analyze'));
 
-      const nurtureTab = screen.getByText('Nurture');
-      fireEvent.click(nurtureTab);
+      await waitFor(() => expect(screen.getAllByText('75%').length).toBe(2)); // engagement + probability
+      expect(invokeEdge).toHaveBeenCalledTimes(1);
+      const [fn, body] = invokeEdge.mock.calls[0];
+      expect(fn).toBe('lead-nurturing');
+      expect(body).toMatchObject({
+        leadId: 'contact-123',
+        leadData: { name: 'John Doe', email: 'john@techcorp.com', company: 'TechCorp', currentStage: 'consideration', engagementScore: 75 },
+        nurtureGoals: ['awareness', 'consideration'],
+      });
+      expect(body.demo).toBeUndefined();
+    });
 
-      expect(screen.getByText('No nurture sequence active')).toBeInTheDocument();
-      expect(screen.getByText('🚀 Create Nurture Plan')).toBeInTheDocument();
-      expect(screen.getByTestId('target-icon')).toBeInTheDocument();
+    it('shows nurture sequence progress and next touch on the nurture tab', async () => {
+      invokeEdge.mockResolvedValue(nurtureResponse());
+      render(<AISalesIntelligencePanel contact={contact} {...callbacks()} />);
+      fireEvent.click(screen.getByText('🔍 Analyze'));
+      await waitFor(() => expect(invokeEdge).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByText('Analyzing...')).not.toBeInTheDocument());
+
+      fireEvent.click(screen.getByText('Nurture'));
+      expect(screen.getByText('2/5 completed')).toBeInTheDocument();
+      expect(screen.getByText('2024-01-16T10:00:00Z')).toBeInTheDocument();
+      expect(screen.getByText('🟡 75%')).toBeInTheDocument();
+    });
+
+    it.each([
+      [0.9, '🟢 90%'],
+      [0.65, '🟡 65%'],
+      [0.3, '🔴 30%'],
+    ])('uses the probability indicator for %s', async (p, label) => {
+      invokeEdge.mockResolvedValue(nurtureResponse(p));
+      render(<AISalesIntelligencePanel contact={contact} />);
+      fireEvent.click(screen.getByText('🔍 Analyze'));
+      await waitFor(() => expect(screen.queryByText('Analyzing...')).not.toBeInTheDocument());
+      fireEvent.click(screen.getByText('Nurture'));
+      expect(screen.getByText(label)).toBeInTheDocument();
+    });
+
+    it('shows a loading state while the request is in flight', async () => {
+      let resolve!: (v: unknown) => void;
+      invokeEdge.mockReturnValue(new Promise((r) => { resolve = r; }));
+      render(<AISalesIntelligencePanel contact={contact} />);
+      fireEvent.click(screen.getByText('🔍 Analyze'));
+      expect(await screen.findByText('Analyzing...')).toBeInTheDocument();
+      resolve(nurtureResponse());
+      await waitFor(() => expect(screen.getByText('🔍 Analyze')).toBeInTheDocument());
+    });
+
+    it('shows the real backend error and no nurture status when the request fails', async () => {
+      invokeEdge.mockRejectedValue(new Error('Daily AI quota exceeded'));
+      render(<AISalesIntelligencePanel contact={contact} />);
+      fireEvent.click(screen.getByText('🔍 Analyze'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Daily AI quota exceeded');
+      expect(screen.getByText('--')).toBeInTheDocument();
+    });
+
+    it('treats a response without a nurture strategy as an error instead of inventing one', async () => {
+      invokeEdge.mockResolvedValue({});
+      render(<AISalesIntelligencePanel contact={contact} />);
+      fireEvent.click(screen.getByText('🔍 Analyze'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('The analysis returned no nurture strategy.');
+      expect(screen.getByText('--')).toBeInTheDocument();
+    });
+
+    it('flags demo contacts so the backend returns demo output', async () => {
+      invokeEdge.mockResolvedValue(nurtureResponse());
+      render(<AISalesIntelligencePanel contact={{ ...contact, isMockData: true }} />);
+      fireEvent.click(screen.getByText('🔍 Analyze'));
+      await waitFor(() => expect(invokeEdge).toHaveBeenCalled());
+      expect(invokeEdge.mock.calls[0][1]).toMatchObject({ demo: true });
     });
   });
 
-  describe('Accessibility', () => {
-    it('should have proper button labels and states', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
-
-      const analyzeButton = screen.getByText('🔍 Analyze');
-      const nurtureButton = screen.getByText('🚀 Generate Nurture Plan');
-      const optimizeButton = screen.getByText('💬 Optimize Message');
-
-      expect(analyzeButton).toBeInTheDocument();
-      expect(nurtureButton).toBeInTheDocument();
-      expect(optimizeButton).toBeInTheDocument();
+  describe('callbacks', () => {
+    it('wires the overview buttons', () => {
+      const cb = callbacks();
+      render(<AISalesIntelligencePanel contact={contact} {...cb} />);
+      fireEvent.click(screen.getByText('🚀 Generate Nurture Plan'));
+      fireEvent.click(screen.getByText('💬 Optimize Message'));
+      expect(cb.onNurturePlan).toHaveBeenCalledTimes(1);
+      expect(cb.onOptimizeMessage).toHaveBeenCalledTimes(1);
     });
 
-    it('should support keyboard navigation for tabs', () => {
-      render(
-        <AISalesIntelligencePanel
-          contact={mockContact}
-          {...mockCallbacks}
-        />
-      );
+    it('wires the nurture tab buttons', () => {
+      const cb = callbacks();
+      render(<AISalesIntelligencePanel contact={contact} {...cb} />);
+      fireEvent.click(screen.getByText('Nurture'));
+      fireEvent.click(screen.getByText('🔍 Discovery Questions'));
+      fireEvent.click(screen.getByText('❤️ Health Analysis'));
+      fireEvent.click(screen.getByText('🚀 Create Nurture Plan'));
+      expect(cb.onGenerateDiscovery).toHaveBeenCalledTimes(1);
+      expect(cb.onAnalyzeHealth).toHaveBeenCalledTimes(1);
+      expect(cb.onNurturePlan).toHaveBeenCalledTimes(1);
+    });
 
-      const tabs = screen.getAllByRole('button').filter(button =>
-        ['Overview', 'Nurture', 'Insights'].includes(button.textContent || '')
-      );
+    it('wires the insights tab buttons', () => {
+      const cb = callbacks();
+      render(<AISalesIntelligencePanel contact={contact} {...cb} />);
+      fireEvent.click(screen.getByText('Insights'));
+      fireEvent.click(screen.getByText('💬 Message Optimization'));
+      fireEvent.click(screen.getByText('🔍 Generate Questions'));
+      expect(cb.onOptimizeMessage).toHaveBeenCalledTimes(1);
+      expect(cb.onGenerateDiscovery).toHaveBeenCalledTimes(1);
+    });
 
-      tabs.forEach(tab => {
-        expect(tab).toBeInTheDocument();
-      });
+    it('disables actions that have no handler', () => {
+      render(<AISalesIntelligencePanel contact={contact} />);
+      expect(screen.getByText('🚀 Generate Nurture Plan').closest('button')).toBeDisabled();
+      expect(screen.getByText('💬 Optimize Message').closest('button')).toBeDisabled();
     });
   });
 });
