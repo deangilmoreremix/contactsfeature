@@ -72,14 +72,12 @@ const SmartContactCardComponent: React.FC<SmartContactCardProps> = ({
 
   const handleQuickEmail = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    // Quick email action - could open email composer
-    console.log('Quick email to:', contact.email);
+    if (contact.email) window.location.href = `mailto:${contact.email}`;
   }, [contact.email]);
 
   const handleQuickCall = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    // Quick call action - could initiate call
-    console.log('Quick call to:', contact.phone);
+    if (contact.phone) window.location.href = `tel:${contact.phone}`;
   }, [contact.phone]);
 
   const handleOpenSDRModal = useCallback((e: React.MouseEvent) => {

@@ -44,6 +44,7 @@ export const EmailAgentsModal: React.FC<EmailAgentsModalProps> = ({ isOpen, onCl
   const [activeTab, setActiveTab] = useState<'agents' | 'create' | 'templates' | 'analytics'>('agents');
   const [agents, setAgents] = useState<Agent[]>([]);
   const [isCreatingAgent, setIsCreatingAgent] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [newAgentData, setNewAgentData] = useState({
     name: '',
     type: 'sales',
@@ -57,59 +58,18 @@ export const EmailAgentsModal: React.FC<EmailAgentsModalProps> = ({ isOpen, onCl
     { id: 'analytics', label: 'Analytics', icon: BarChart3 }
   ];
 
-  // Mock data for demonstration
+  // Dedicated mailbox agents depended on the removed AgentMail integration, so there is no
+  // backend to list them from. Never show invented agents or stats.
   useEffect(() => {
-    if (isOpen) {
-      setAgents([
-        {
-          id: '1',
-          name: 'Sales Assistant',
-          email: 'sales@smartcrm.agentmail.to',
-          type: 'sales',
-          status: 'active',
-          stats: {
-            emails_today: 12,
-            response_rate: 68,
-            contacts_added: 3
-          }
-        },
-        {
-          id: '2',
-          name: 'Lead Qualifier',
-          email: 'qualify@smartcrm.agentmail.to',
-          type: 'qualification',
-          status: 'active',
-          stats: {
-            emails_today: 8,
-            response_rate: 75,
-            contacts_added: 5
-          }
-        }
-      ]);
-    }
+    if (isOpen) setAgents([]);
   }, [isOpen]);
 
   const handleCreateAgent = async () => {
     setIsCreatingAgent(true);
-    // Simulate API call
-    setTimeout(() => {
-      const newAgent: Agent = {
-        id: Date.now().toString(),
-        name: newAgentData.name,
-        email: `${newAgentData.name.toLowerCase().replace(/\s+/g, '')}@smartcrm.agentmail.to`,
-        type: newAgentData.type,
-        status: 'active',
-        stats: {
-          emails_today: 0,
-          response_rate: 0,
-          contacts_added: 0
-        }
-      };
-      setAgents(prev => [...prev, newAgent]);
-      setNewAgentData({ name: '', type: 'sales', tools: [] });
-      setIsCreatingAgent(false);
-      setActiveTab('agents');
-    }, 2000);
+    setCreateError(
+      'Creating mailbox agents is not available: the AgentMail integration has been removed and no replacement backend is deployed. Use the SDR agents on a contact instead.'
+    );
+    setIsCreatingAgent(false);
   };
 
   const templates: AgentTemplate[] = [

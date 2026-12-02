@@ -1,12 +1,14 @@
 import React from 'react';
 import { AgentButton } from '../ai-sales-intelligence/AgentButton';
 import { Contact } from '../../types';
+import { isDemoContact } from '../../demo/demoFixtures';
 
 interface ContactAIToolbarProps {
   contact: Contact;
 }
 
 export const ContactAIToolbar: React.FC<ContactAIToolbarProps> = ({ contact }) => {
+  const demo = isDemoContact(contact as any);
   return (
     <div className="bg-white border-b border-gray-200 px-6 py-4">
       <div className="flex items-center justify-between">
@@ -18,6 +20,7 @@ export const ContactAIToolbar: React.FC<ContactAIToolbarProps> = ({ contact }) =
           <AgentButton
             agentId="ai-sdr-agent"
             contactId={contact.id}
+            demo={demo}
             variant="outline"
             size="sm"
           >
@@ -26,6 +29,7 @@ export const ContactAIToolbar: React.FC<ContactAIToolbarProps> = ({ contact }) =
           <AgentButton
             agentId="ai-dialer-agent"
             contactId={contact.id}
+            demo={demo}
             variant="outline"
             size="sm"
           >
@@ -34,6 +38,7 @@ export const ContactAIToolbar: React.FC<ContactAIToolbarProps> = ({ contact }) =
           <AgentButton
             agentId="signals-agent"
             contactId={contact.id}
+            demo={demo}
             variant="outline"
             size="sm"
           >
@@ -42,6 +47,7 @@ export const ContactAIToolbar: React.FC<ContactAIToolbarProps> = ({ contact }) =
           <AgentButton
             agentId="lead-db-agent"
             contactId={contact.id}
+            demo={demo}
             variant="outline"
             size="sm"
           >
@@ -50,6 +56,7 @@ export const ContactAIToolbar: React.FC<ContactAIToolbarProps> = ({ contact }) =
           <AgentButton
             agentId="meetings-agent"
             contactId={contact.id}
+            demo={demo}
             variant="outline"
             size="sm"
           >

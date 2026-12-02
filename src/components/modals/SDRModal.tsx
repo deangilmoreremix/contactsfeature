@@ -193,7 +193,6 @@ export const SDRModal: React.FC<SDRModalProps> = ({
               workspaceId="default-workspace"
               personaId="default-persona"
               contact={contact}
-              onSequenceGenerated={(sequence) => console.log('SDR sequence generated:', sequence)}
             />
           </div>
         );
@@ -203,7 +202,6 @@ export const SDRModal: React.FC<SDRModalProps> = ({
           <div className="space-y-6">
             <ContactOutboundAgentPanel
               contact={contact}
-              onSettingsChange={(settings) => console.log('Agent settings changed:', settings)}
             />
           </div>
         );

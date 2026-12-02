@@ -64,8 +64,15 @@ const AIEnhancedContactCardComponent: React.FC<AIEnhancedContactCardProps> = mem
   }, [onAnalyze, contact, scoreContact]);
 
   const handleFeedback = useCallback((type: 'positive' | 'negative') => {
-    console.log(`${type} AI feedback for contact:`, contact.id);
-    // TODO: Implement feedback collection
+    // Keep a local record of AI feedback per contact (no server table exists for it yet).
+    try {
+      const key = 'smartcrm:ai_feedback';
+      const all = JSON.parse(localStorage.getItem(key) || '{}');
+      all[contact.id] = { type, at: new Date().toISOString() };
+      localStorage.setItem(key, JSON.stringify(all));
+    } catch {
+      /* storage unavailable: feedback is best-effort */
+    }
   }, [contact.id]);
 
   const cardClassName = "bg-white dark:bg-gray-800 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 cursor-pointer group relative border border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 overflow-hidden text-gray-900 dark:text-gray-100 min-h-[280px] sm:min-h-[320px]";
@@ -190,8 +197,8 @@ const AIEnhancedContactCardComponent: React.FC<AIEnhancedContactCardProps> = mem
           {variant !== 'compact' && (
             <ContactActions
               contact={contact}
-              onEmail={() => console.log('Email contact:', contact.id)}
-              onCall={() => console.log('Call contact:', contact.id)}
+              onEmail={() => { if (contact.email) window.location.href = `mailto:${contact.email}`; }}
+              onCall={() => { if (contact.phone) window.location.href = `tel:${contact.phone}`; }}
               onView={onClick}
               variant="full"
             />
