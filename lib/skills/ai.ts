@@ -7,13 +7,17 @@ export interface ResponsesHelper {
 
 /**
  * Adapts the server-side OpenAI Responses helper (netlify/functions/_responses.js) to SkillAI.
+ * `key` ({ userId } or { apiKey }) selects whose OpenAI key the calls use (BYOK).
  * No temperature / max_tokens are sent; structured output goes through text.format json_schema.
  * Failures are thrown, never replaced by canned output.
  */
-export function createResponsesAI(responses: ResponsesHelper): SkillAI {
+export function createResponsesAI(responses: ResponsesHelper, key: { userId?: string; apiKey?: string } = {}): SkillAI {
+  // BYOK: every call runs with the key of the user the skill is executed for.
+  const byok = { userId: key.userId, apiKey: key.apiKey };
   return {
     async text(prompt, opts = {}) {
       const res = await responses.createResponse({
+        ...byok,
         tier: opts.tier || "default",
         instructions: opts.instructions,
         input: prompt,
@@ -26,6 +30,7 @@ export function createResponsesAI(responses: ResponsesHelper): SkillAI {
     },
     async json(prompt, opts) {
       const res = await responses.createResponse({
+        ...byok,
         tier: opts.tier || "default",
         instructions: opts.instructions,
         input: prompt,

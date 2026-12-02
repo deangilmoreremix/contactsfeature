@@ -93,7 +93,8 @@ function senderAuthVerdict(body) {
   return { present: true, ok, verdicts };
 }
 
-async function generateAutoReply(contact, inboundSubject, inboundBody, autopilotState) {
+// BYOK: background flow, so the AI reply runs with the OpenAI key of the tenant (data owner), never a platform key.
+async function generateAutoReply(contact, inboundSubject, inboundBody, autopilotState, tenantId) {
   const contactName = singleLine(contact.firstname || contact.name || 'there', 80);
 
   const { data: sentEmails } = await supabase
@@ -135,11 +136,18 @@ Return JSON with "subject" and "body" fields.`;
         { role: 'system', content: withUntrustedNotice('You are a skilled SDR handling inbound replies. Be helpful, concise, and human. Return valid JSON.') },
         { role: 'user', content: prompt },
       ],
-      { userId: user.id, tier: 'default', maxTokens: 800 }
+      { userId: tenantId, tier: 'default', maxTokens: 800 }
     );
 
     return parseJSONResponse(content, null);
-  } catch {
+  } catch (err) {
+    if (err && err.code === 'NO_API_KEY') {
+      // The inbound email is already stored; only the AI reply is skipped. Tell the owner why.
+      await supabase.from('agent_logs').insert({
+        user_id: tenantId, contact_id: contact.id, agent_type: 'inbound_webhook', level: 'warn',
+        message: 'Auto-reply skipped: add your OpenAI API key in Settings',
+      }).catch(() => {});
+    }
     return null;
   }
 }
@@ -333,7 +341,7 @@ exports.handler = async (event) => {
       if (autoReplyMode !== 'manual') {
         // The tenant pays for the AI reply: respect the daily quota (skip the reply, never the inbound record).
         const quota = await consumeQuota(tenantId);
-        const autoReply = quota.ok ? await generateAutoReply(contact, subject, text, autopilotState) : null;
+        const autoReply = quota.ok ? await generateAutoReply(contact, subject, text, autopilotState, tenantId) : null;
         const replyBody = autoReply ? stripTags(autoReply.body).slice(0, 10000) : '';
 
         if (autoReply && replyBody.trim()) {

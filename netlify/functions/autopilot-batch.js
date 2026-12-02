@@ -44,6 +44,10 @@ async function processInChunks(items, fn, concurrency) {
 exports.handler = withAuth(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
+  // BYOK: every due step calls the user's own OpenAI key; stop early with a 402 when none is saved.
+  const noKey = await require('./_quota').missingKey(user.id, ['openai']);
+  if (noKey) return noKey;
+
   const authHeader = event.headers?.authorization || event.headers?.Authorization;
 
   try {

@@ -105,7 +105,7 @@ exports.handler = withAuthQuota(async (event, user) => {
   } catch (error) {
     return serverError('video-call-scheduler', error, { message: 'Video call scheduling failed' });
   }
-});
+}, { keys: () => null }); // no provider call: no BYOK key needed
 
 async function scheduleZoomMeeting(meetingData) {
   try {

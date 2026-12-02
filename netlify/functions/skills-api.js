@@ -63,7 +63,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       deal: deal || null,
       lastMessage: typeof body.lastMessage === 'string' ? body.lastMessage.slice(0, 4000) : null,
       extra: body.extra && typeof body.extra === 'object' ? body.extra : undefined,
-      ai: createResponsesAI(responses),
+      ai: createResponsesAI(responses, { userId: user.id }),
     });
     return ok({ skillId, contactId: contact.id, dealId: deal ? deal.id : null, result: output.output });
   } catch (err) {

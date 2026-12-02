@@ -60,4 +60,4 @@ exports.handler = withAuthQuota(async (event, user) => {
     log.error('AI enrichment failed', { contactId, error: error.message });
     return errorResponse(500, 'AI enrichment failed');
   }
-});
+}, { keys: () => null }); // no provider call: no BYOK key needed

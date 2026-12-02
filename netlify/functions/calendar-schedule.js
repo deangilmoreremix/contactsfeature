@@ -127,7 +127,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       const events = await fetchUserEvents(supabase, user.id, now.toISOString(), new Date(now.getTime() + 16 * 86400000).toISOString(), { padHours: 0 });
       const result = await proposeTimes({
         contact, events, timezone, durationMinutes, now,
-        ai: body.useAi === false ? undefined : createResponsesAI(responses),
+        ai: body.useAi === false ? undefined : createResponsesAI(responses, { userId: user.id }),
       });
       return ok({ event: null, proposals: result.slots, source: result.source, timezone: result.timezone });
     }
@@ -148,4 +148,4 @@ exports.handler = withAuthQuota(async (event, user) => {
     }
     return failure('calendar-schedule', err, 'Calendar request failed');
   }
-}, { free: (b) => (b.action || 'schedule') !== 'propose' });
+}, { free: (b) => (b.action || 'schedule') !== 'propose', keys: (b) => (b.useAi === false ? null : ['openai']) });
