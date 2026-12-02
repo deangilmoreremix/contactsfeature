@@ -15,10 +15,10 @@ interface Contact {
   role?: string;
   industry?: string;
   companySize?: number;
-  isMockData?: boolean;
-  dataSource?: string;
-  createdBy?: string;
-  isExample?: boolean;
+  isMockData?: boolean | undefined;
+  dataSource?: string | undefined;
+  createdBy?: string | undefined;
+  isExample?: boolean | undefined;
 }
 
 interface MeetingContext {

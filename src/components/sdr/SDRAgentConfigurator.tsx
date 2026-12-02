@@ -58,7 +58,7 @@ export const SDRAgentConfigurator: React.FC<SDRAgentConfiguratorProps> = ({
       onClose();
     } catch (error) {
       console.error('Failed to save SDR configuration:', error);
-      setErrors(['Failed to save configuration. Please try again.']);
+      setErrors([`Failed to save configuration: ${error instanceof Error && error.message ? error.message : 'please try again.'}`]);
     } finally {
       setSaving(false);
     }
@@ -558,13 +558,7 @@ export const SDRAgentConfigurator: React.FC<SDRAgentConfiguratorProps> = ({
           agentId={agentId}
           agentName={agentName}
           preferences={config}
-          onSave={(template) => {
-            console.log('Campaign template saved:', template);
-            // Here you could integrate with the SDR preferences to store campaign sequences
-          }}
-          onPreview={(sequence) => {
-            console.log('Preview campaign sequence:', sequence);
-          }}
+          onSave={() => setShowCampaignBuilder(false)}
           onClose={() => setShowCampaignBuilder(false)}
         />
       )}

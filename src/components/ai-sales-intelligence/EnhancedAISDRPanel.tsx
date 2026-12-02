@@ -340,7 +340,6 @@ export const EnhancedAISDRPanel: React.FC = () => {
     : aiSdrFeatures.filter(feature => feature.category === selectedCategory);
 
   const handleAgentExecute = (agentId: string, result: any) => {
-    console.log(`Agent ${agentId} executed:`, result);
     setActiveAgents(prev => [...prev, agentId]);
     setTimeout(() => {
       setActiveAgents(prev => prev.filter(id => id !== agentId));

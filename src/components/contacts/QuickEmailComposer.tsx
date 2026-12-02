@@ -1,4 +1,6 @@
 import React, { useState, useCallback, useEffect } from 'react';
+import { saveSdrDraft } from '../../utils/sdrDraftUtils';
+import { isDemoContact } from '../../demo/demoFixtures';
 import { Contact } from '../../types';
 import { ModernButton } from '../ui/ModernButton';
 import { GlassCard } from '../ui/GlassCard';
@@ -123,7 +125,28 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
   const [scheduledDate, setScheduledDate] = useState('');
   const [scheduledTime, setScheduledTime] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [draftStatus, setDraftStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [isScheduling, setIsScheduling] = useState(false);
+
+  const handleSaveDraft = async () => {
+    if (!emailData.subject.trim() && !emailData.body.trim()) {
+      setDraftStatus({ type: 'error', message: 'Write a subject or message before saving a draft.' });
+      return;
+    }
+    if (isDemoContact(contact as any)) {
+      setDraftStatus({ type: 'error', message: 'Drafts are not saved for demo contacts.' });
+      return;
+    }
+    const res = await saveSdrDraft({
+      contactId: contact.id,
+      subject: emailData.subject,
+      body: emailData.body,
+      agentType: 'quick-email-composer',
+    });
+    setDraftStatus(res.success
+      ? { type: 'success', message: 'Draft saved.' }
+      : { type: 'error', message: res.error || 'Failed to save draft' });
+  };
 
   // Initialize with template if contact has specific context
   useEffect(() => {
@@ -322,12 +345,17 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
 
             <ModernButton
               variant="outline"
-              onClick={() => {/* Save as draft */}}
+              onClick={handleSaveDraft}
               className="flex items-center space-x-2"
             >
               <Save className="w-4 h-4" />
               <span>Save Draft</span>
             </ModernButton>
+            {draftStatus && (
+              <span role="status" className={`text-sm ${draftStatus.type === 'success' ? 'text-green-600' : 'text-red-600'}`}>
+                {draftStatus.message}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center space-x-3">

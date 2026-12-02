@@ -143,6 +143,9 @@ export const EmailAgentsModal: React.FC<EmailAgentsModalProps> = ({ isOpen, onCl
 
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-6">
+            {createError && (
+              <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{createError}</div>
+            )}
             {/* Active Agents Tab */}
             {activeTab === 'agents' && (
               <div className="space-y-4">
@@ -150,6 +153,12 @@ export const EmailAgentsModal: React.FC<EmailAgentsModalProps> = ({ isOpen, onCl
                   <h3 className="text-lg font-semibold text-gray-900">Active Email Agents</h3>
                   <span className="text-sm text-gray-500">{agents.length} agents running</span>
                 </div>
+
+                {agents.length === 0 && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">
+                    No email agents are configured. Mailbox agents are unavailable because the AgentMail integration was removed; use the SDR agents on a contact for AI outreach.
+                  </div>
+                )}
 
                 <div className="grid gap-4">
                   {agents.map((agent) => (
