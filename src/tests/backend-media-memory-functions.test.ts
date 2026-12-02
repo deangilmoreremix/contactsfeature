@@ -187,7 +187,7 @@ beforeAll(async () => {
   process.env['SUPABASE_URL'] = 'https://example.supabase.co';
   process.env['SUPABASE_SERVICE_ROLE_KEY'] = 'service-key';
   process.env['SUPABASE_ANON_KEY'] = 'anon-key';
-  process.env['OPENAI_API_KEY'] = 'test-key';
+  process.env['OPENAI_API_KEY'] = 'test-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
 });
 afterEach(() => {
   vi.unstubAllGlobals();

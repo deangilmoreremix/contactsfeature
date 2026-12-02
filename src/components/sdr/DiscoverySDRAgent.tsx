@@ -211,7 +211,7 @@ export const DiscoverySDRAgent: React.FC<DiscoverySDRAgentProps> = ({ contact })
               <Users size={16} />
               <strong>LinkedIn Profile:</strong>
             </div>
-            <p style={{ fontSize: 12, margin: 0, paddingLeft: 24 }}>{result.research.linkedin}</p>
+            <p style={{ fontSize: 12, margin: 0, paddingLeft: 24 }}>{result.research?.linkedin}</p>
           </div>
 
           <div style={{ marginBottom: 12 }}>
@@ -219,13 +219,13 @@ export const DiscoverySDRAgent: React.FC<DiscoverySDRAgentProps> = ({ contact })
               <Building size={16} />
               <strong>Company Intelligence:</strong>
             </div>
-            <p style={{ fontSize: 12, margin: 0, paddingLeft: 24 }}>{result.research.company}</p>
+            <p style={{ fontSize: 12, margin: 0, paddingLeft: 24 }}>{result.research?.company}</p>
           </div>
 
           <div style={{ marginBottom: 12 }}>
             <strong>Trigger Events:</strong>
             <ul style={{ fontSize: 12, margin: 4, paddingLeft: 20 }}>
-              {result.research.triggers.map((trigger, i) => (
+              {(result.research?.triggers ?? []).map((trigger, i) => (
                 <li key={i}>{trigger}</li>
               ))}
             </ul>
@@ -237,20 +237,20 @@ export const DiscoverySDRAgent: React.FC<DiscoverySDRAgentProps> = ({ contact })
               display: 'inline-block',
               padding: '2px 8px',
               borderRadius: 12,
-              background: result.qualification.score > 7 ? '#c6f6d5' : result.qualification.score > 4 ? '#fef5e7' : '#fed7d7',
-              color: result.qualification.score > 7 ? '#22543d' : result.qualification.score > 4 ? '#744210' : '#742a2a',
+              background: (result.qualification?.score ?? 0) > 7 ? '#c6f6d5' : (result.qualification?.score ?? 0) > 4 ? '#fef5e7' : '#fed7d7',
+              color: (result.qualification?.score ?? 0) > 7 ? '#22543d' : (result.qualification?.score ?? 0) > 4 ? '#744210' : '#742a2a',
               fontSize: 11,
               fontWeight: 600,
               marginLeft: 8
             }}>
-              {result.qualification.score}/10
+              {(result.qualification?.score ?? 0)}/10
             </div>
           </div>
 
           <div>
             <strong>Recommended Actions:</strong>
             <ul style={{ fontSize: 12, margin: 4, paddingLeft: 20 }}>
-              {result.nextActions.map((action, i) => (
+              {(result.nextActions ?? []).map((action, i) => (
                 <li key={i}>{action}</li>
               ))}
             </ul>

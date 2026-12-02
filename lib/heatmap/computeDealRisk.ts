@@ -50,10 +50,10 @@ const RISK_SCHEMA = {
   }
 };
 
-async function defaultGenerate(prompt: string, schema: { name: string; schema: any }) {
+async function defaultGenerate(prompt: string, schema: { name: string; schema: any }, userId?: string) {
   // Lazy import so server handlers that inject `generate` never load the OpenAI SDK.
   const { callOpenAI } = await import("../core/callOpenAI");
-  return callOpenAI(prompt, { tier: "thinking", jsonSchema: schema });
+  return callOpenAI(prompt, { tier: "thinking", jsonSchema: schema, userId });
 }
 
 /**
@@ -100,10 +100,11 @@ export async function loadDealContext(dealId: string, opts: Pick<HeatmapOptions,
 /** Asks the model for a risk score anchored on the deterministic factors. Does not persist. */
 export async function assessDealRisk(
   ctx: { deal: DealRecord; contact: any },
-  opts: Pick<HeatmapOptions, "generate"> = {}
+  opts: Pick<HeatmapOptions, "generate" | "userId"> = {}
 ) {
-  const generate: JsonGenerator = opts.generate ?? defaultGenerate;
   const { deal: typedDeal, contact } = ctx;
+  // BYOK: the default generator runs with the key of the user who owns the contact.
+  const generate: JsonGenerator = opts.generate ?? ((p, s) => defaultGenerate(p, s, contact?.user_id ?? opts.userId));
   const factors = computeRiskFactors(typedDeal);
 
   const prompt = `

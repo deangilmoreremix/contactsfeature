@@ -105,7 +105,7 @@ describe('netlify functions: demo mode vs real mode', () => {
   };
 
   beforeEach(() => {
-    process.env['OPENAI_API_KEY'] = 'test-key';
+    process.env['OPENAI_API_KEY'] = 'test-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
     process.env['SUPABASE_URL'] = 'http://localhost';
     process.env['SUPABASE_ANON_KEY'] = 'anon';
     vi.stubGlobal('fetch', fetchMock);
@@ -280,7 +280,8 @@ describe('flag name consistency', () => {
       const demoAt = src.indexOf('isDemoRequest(requestBody)');
       expect(demoAt, fn).toBeGreaterThan(-1);
       expect(demoAt, fn).toBeLessThan(src.indexOf('await createJson('));
-      expect(demoAt, fn).toBeLessThan(src.indexOf('OPENAI_API_KEY'));
+      const keyAt = src.indexOf('OPENAI_API_KEY'); // BYOK edge code resolves the user's key instead of the env var
+      if (keyAt > -1) expect(demoAt, fn).toBeLessThan(keyAt);
     }
   });
 });

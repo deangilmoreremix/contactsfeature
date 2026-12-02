@@ -37,6 +37,10 @@ Rules for Responses API code: do not send `temperature` or `max_tokens` (use `ma
 
 Environment variables: `SMARTCRM_MODEL`, `SMARTCRM_THINKING_MODEL`, `SMARTCRM_FAST_MODEL`, `SMARTCRM_PRO_MODEL`, plus optional `SMARTCRM_EFFORT`, `SMARTCRM_THINKING_EFFORT`, `SMARTCRM_FAST_EFFORT`, `SMARTCRM_PRO_EFFORT`.
 
+## BYOK (bring your own key)
+
+Users add their own OpenAI (required) and ElevenLabs (optional) keys in Settings → API Keys (`src/components/settings/ApiKeysPanel.tsx`, `netlify/functions/api-keys.js`). Keys are stored encrypted (AES-256-GCM, `API_KEY_ENCRYPTION_SECRET`) in `user_api_keys` and never returned to the browser. Every Netlify/edge/lib AI call must pass the user's id (`createResponse({ userId })`, edge `_shared/userKeys.ts`); background flows use the data owner's id. No key → HTTP 402 `{code:'NO_API_KEY',provider}`; the UI shows `<ApiKeyRequired />`. Never fall back to a platform key (`ALLOW_PLATFORM_KEY` is a dev-only escape hatch). Quota is optional (`AI_QUOTA_ENABLED`).
+
 ## Architecture
 
 ### Directory Structure

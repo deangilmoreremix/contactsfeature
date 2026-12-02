@@ -37,7 +37,7 @@ describe('deal -> contact ownership scoping', () => {
 
   for (const fn of ['deal-analysis-agent', 'negotiation-coach-agent']) {
     it(`${fn} never loads a contact owned by someone else through deal.contact_id`, async () => {
-      process.env['OPENAI_API_KEY'] = 'k';
+      process.env['OPENAI_API_KEY'] = 'k'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
       process.env['AI_DAILY_QUOTA'] = '100';
       const db = makeMemDb(seed() as any);
       const fetchMock = stubFetch((url) => (url.includes('openai.com')
@@ -68,7 +68,7 @@ describe('error responses contain no raw upstream or database text', () => {
   });
 
   it('adaptive-playbook (a Responses function) does not echo OpenAI errors', async () => {
-    process.env['OPENAI_API_KEY'] = 'k';
+    process.env['OPENAI_API_KEY'] = 'k'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
     process.env['AI_DAILY_QUOTA'] = '100';
     const db = makeMemDb({});
     stubFetch(() => ({ ok: false, status: 500, json: async () => ({ error: { message: 'internal: org-SECRET quota detail' } }) }));

@@ -28,7 +28,7 @@ const req = (body: unknown, headers: Record<string, string> = { 'x-webhook-secre
 describe('inbound-email-webhook', () => {
   beforeEach(() => {
     process.env['INBOUND_EMAIL_WEBHOOK_SECRET'] = SECRET;
-    process.env['OPENAI_API_KEY'] = 'k';
+    process.env['OPENAI_API_KEY'] = 'k'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
     process.env['AI_DAILY_QUOTA'] = '100';
     delete process.env['INBOUND_EMAIL_DEFAULT_USER_ID'];
   });

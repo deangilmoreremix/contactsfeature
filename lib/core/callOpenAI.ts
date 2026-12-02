@@ -29,6 +29,10 @@ interface CallOpenAIOptions {
   maxTurns?: number;
   /** Authenticated run context (user + contact). Required for any tool that acts on CRM data. */
   context?: ToolContext;
+  /** BYOK: whose saved OpenAI key to use. Defaults to context.userId when a run context is given. */
+  userId?: string | undefined;
+  /** BYOK: explicit key (takes precedence over userId). */
+  apiKey?: string | undefined;
 }
 
 /**
@@ -41,7 +45,8 @@ export async function callOpenAI(
   userPrompt: string,
   options: CallOpenAIOptions = {}
 ): Promise<string | any> {
-  const { model, tier, tools = [], systemPrompt, webSearch, jsonSchema, maxOutputTokens, maxTurns, context } = options || {};
+  const { model, tier, tools = [], systemPrompt, webSearch, jsonSchema, maxOutputTokens, maxTurns, context, apiKey } = options || {};
+  const userId: string | undefined = options?.userId ?? context?.userId;
 
   const apiTools: any[] = tools.map((t) => ({
     type: "function",
@@ -68,7 +73,9 @@ export async function callOpenAI(
     handlers,
     jsonSchema,
     maxOutputTokens: maxOutputTokens || 8000,
-    maxTurns: maxTurns || 4
+    maxTurns: maxTurns || 4,
+    userId,
+    apiKey
   });
 
   if (jsonSchema) return result.json;

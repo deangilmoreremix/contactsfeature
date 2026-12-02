@@ -105,7 +105,7 @@ describe('missing key handling', () => {
 
   it('demo contacts never call api-keys', async () => {
     const demo = { id: 'demo-1', name: 'Demo Person', email: 'demo@example.com', company: 'Demo Co', isMockData: true } as any;
-    mockFetch.mockResolvedValue(okJson({ summary: 'ok' }));
+    mockFetch.mockResolvedValue(okJson({ research: { linkedin: '-', company: '-', triggers: [] }, qualification: { score: 5 }, nextActions: [] }));
     render(<DiscoverySDRAgent contact={demo} />);
     fireEvent.click(screen.getByRole('button', { name: /discovery/i }));
     await waitFor(() => expect(mockFetch).toHaveBeenCalled());

@@ -87,7 +87,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: aeTools,
-    context: toolContextFor(contact),
+    context: toolContextFor(contact), // BYOK: the contact owner's OpenAI key (context.userId) pays for the run
     systemPrompt:
       "You are SmartCRM AE Autopilot. Use tools (schedule_meeting, send_email, save_activity)."
   });
@@ -134,7 +134,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: aeTools,
-    context: toolContextFor(contact),
+    context: toolContextFor(contact), // BYOK: the contact owner's OpenAI key (context.userId) pays for the run
     systemPrompt:
       "You are SmartCRM AE Autopilot. Use send_email + save_activity to prepare meeting."
   });
@@ -178,7 +178,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: aeTools,
-    context: toolContextFor(contact),
+    context: toolContextFor(contact), // BYOK: the contact owner's OpenAI key (context.userId) pays for the run
     systemPrompt:
       "You are SmartCRM AE Autopilot. Use tools (send_email, schedule_meeting, save_activity) for follow-up."
   });
@@ -225,7 +225,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: aeTools,
-    context: toolContextFor(contact),
+    context: toolContextFor(contact), // BYOK: the contact owner's OpenAI key (context.userId) pays for the run
     systemPrompt:
       "You are SmartCRM AE Autopilot. Use tools (send_email, save_activity) for relationship building."
   });

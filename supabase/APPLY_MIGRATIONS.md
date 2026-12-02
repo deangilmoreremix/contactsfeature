@@ -1,11 +1,13 @@
-# Applying the security & backend migrations (20260401 – 20260405)
+# Applying the security & backend migrations (20260401 – 20260406)
+
+> **SmartCRM is BYOK (bring your own key).** The platform holds no OpenAI/ElevenLabs key. Each user saves their own key in Settings → API Keys; it is encrypted server-side (AES-256-GCM) in `user_api_keys` and used for every AI call made for that user (including background autopilot / inbound auto-replies, which use the data owner's key). Without a key, AI endpoints answer HTTP 402 `NO_API_KEY`. **Migration 20260406 and the `API_KEY_ENCRYPTION_SECRET` secret are required before merging to `main`.** The AI quota (migrations 20260404/05) is now optional (`AI_QUOTA_ENABLED=true`).
 
 These five migrations were written but **not applied** to any database (the tooling used to build them
 had no access to your production Supabase project, `gadedbrnqzpfqtsdfzcg`). They tighten row-level security
 and add columns/functions the new Netlify and edge functions depend on.
 
 **Order matters. Do not merge the backend branch to `main` (production) before step 3 is done**:
-the new AI functions call `consume_ai_quota_for` and fail closed (HTTP 503) until it exists.
+`api-keys` and every AI function read `user_api_keys` (migration 20260406). Quota functions are only needed if you set `AI_QUOTA_ENABLED=true`.
 
 ## 0. Back up first
 Take a backup / point-in-time marker in the Supabase dashboard (Database → Backups) before step 3.
@@ -36,6 +38,7 @@ Or paste each file into the SQL editor, in this order:
 2. `20260402000000_calendar_skills_playbooks.sql` – `calendar_events.user_id/timezone`, overlap exclusion constraint (needs `btree_gist`), owner-scoped RLS.
 3. `20260403000000_ai_settings_and_agents.sql` – `user_ai_settings.settings` (JSONB, used by the AI settings panels), RLS, log indexes.
 4. `20260404000000_ai_quota_and_security_fixes.sql` – `ai_usage_quota` + `consume_ai_quota()` (edge functions), private image buckets, owner policies on `generated_images`, `playbooks`, `contact_agent_settings`; `outbound_agents` → service-role only.
+6. `20260406000000_user_api_keys_byok.sql` – `user_api_keys` (encrypted per-user OpenAI/ElevenLabs keys; RLS on, no user policies, service role only).
 5. `20260405000000_email_write_restrictions_and_quota_fn.sql` – end users may only write **draft** emails to their own contacts (only the server may queue/send); `consume_ai_quota_for()` (Netlify functions); unique index on inbound `message_id`; `contact_agent_settings.auto_send`.
 
 ## 3. Verify
@@ -53,10 +56,10 @@ They were edited but never deployed. `_shared/` is bundled automatically.
 supabase functions deploy --project-ref gadedbrnqzpfqtsdfzcg            # all functions
 # the gemini-image-generator edge function was deleted; remove it remotely:
 supabase functions delete gemini-image-generator --project-ref gadedbrnqzpfqtsdfzcg
-supabase secrets set AI_DAILY_QUOTA=500 SDR_FROM_EMAIL=you@yourdomain.com \
+supabase secrets set API_KEY_ENCRYPTION_SECRET="$(openssl rand -base64 32)" SDR_FROM_EMAIL=you@yourdomain.com \
   NETLIFY_FUNCTIONS_BASE_URL=https://contacts.smartcrm.vip --project-ref gadedbrnqzpfqtsdfzcg
 ```
-Edge functions need `OPENAI_API_KEY` as a Supabase secret too (`supabase secrets set OPENAI_API_KEY=…`).
+Edge functions need **no** OpenAI key (BYOK). They need `API_KEY_ENCRYPTION_SECRET` (**the same value as on Netlify**; generate once, store safely: losing it makes saved user keys undecryptable) and `SUPABASE_SERVICE_ROLE_KEY`. Optional: `AI_QUOTA_ENABLED=true`, `ALLOW_PLATFORM_KEY=true` (dev only).
 
 ## 5. Admin accounts
 `admin-user-management` now requires `app_metadata.role = 'admin'` (not user-editable):
@@ -70,7 +73,10 @@ update auth.users
 | Variable | Notes |
 |---|---|
 | `SUPABASE_SERVICE_ROLE_KEY` | **Must be the service key of the same project as `SUPABASE_URL`** (`gadedbrnqzpfqtsdfzcg`). It currently decodes to a different project (`bzxohkrxcwodllketcpz`); your older `SUPABASE_SERVICE_KEY` has the right project. |
-| `AI_DAILY_QUOTA` | per-user daily AI call budget (default 500) |
+| `API_KEY_ENCRYPTION_SECRET` | **Required.** ≥16 chars; same value as the Supabase secret. Encrypts users' saved keys. Never change it without re-saving keys. |
+| `AI_QUOTA_ENABLED` / `AI_DAILY_QUOTA` | optional per-user call budget (off by default; users spend their own credits) |
+| `ALLOW_PLATFORM_KEY` | dev only; lets `OPENAI_API_KEY` act as a fallback. Leave unset in production. |
+| `ELEVENLABS_MODEL`, `ELEVENLABS_DEFAULT_VOICE_ID` | optional voice defaults (users supply their own ElevenLabs key) |
 | `RESEND_API_KEY` or `SENDGRID_API_KEY`, `SDR_FROM_EMAIL` | needed for real email delivery; without them queued mail is not sent (HTTP 503) |
 | `INBOUND_EMAIL_WEBHOOK_SECRET` | inbound email webhook rejects everything without it |
 | `MCP_AUTH_TOKEN` | required once `MCP_BASE_URL` is set |
@@ -84,6 +90,6 @@ update auth.users
 **Function timeout:** heavy AI functions (deal heatmap, video agent, image generation) can exceed Netlify's default 10 s. Raise it under Site configuration → Functions → Timeout (up to 26 s on your plan); it cannot be set in `netlify.toml`.
 
 ## 7. Rotate exposed secrets
-- `VITE_ELEVENLABS_API_KEY` was baked into the **public** production JavaScript. Rotate the ElevenLabs key and delete this variable. (The build now allowlists which `VITE_` variables can reach the browser, see `vite.config.ts`.)
+- `VITE_ELEVENLABS_API_KEY` was baked into the **public** production JavaScript (variable since deleted). Rotate that ElevenLabs key. No platform ElevenLabs/OpenAI key is needed anymore. (The build now allowlists which `VITE_` variables can reach the browser, see `vite.config.ts`.)
 - Treat every value in the Netlify env list as exposed if it was ever shown in a shared log or chat: OpenAI, Gemini, OpenRouter, AgentMail, ElevenLabs, `DATABASE_URL` (contains a database password), and both service keys. Rotate them in each provider's dashboard.
 - Remove variables you no longer use (e.g. `AGENTMAIL_API_KEY`, `PUBLIC_API_URL` pointing at the removed AgentMail webhook).

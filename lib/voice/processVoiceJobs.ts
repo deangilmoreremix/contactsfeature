@@ -49,7 +49,7 @@ export async function processPendingVoiceJobs(limit = 10, db: DbClient = supabas
 
       const { data: contact, error: cErr } = await db
         .from("contacts")
-        .select("id, email")
+        .select("id, email, user_id")
         .eq("id", job.contact_id)
         .maybeSingle();
 
@@ -59,7 +59,8 @@ export async function processPendingVoiceJobs(limit = 10, db: DbClient = supabas
         continue;
       }
 
-      const audio = await synthesizeSpeech(job.script || "");
+      // BYOK: background worker, so the voice is synthesized with the keys of the user who owns the contact.
+      const audio = await synthesizeSpeech(job.script || "", { userId: (contact as any).user_id });
 
       if (!getEnv("MCP_BASE_URL")) {
         await db

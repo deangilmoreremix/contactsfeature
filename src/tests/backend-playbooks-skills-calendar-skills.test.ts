@@ -30,6 +30,7 @@ const call = (handler: any, body: any, auth = true) =>
   handler({ httpMethod: 'POST', headers: auth ? { authorization: 'Bearer t' } : {}, body: JSON.stringify(body) }).then((r: any) => ({ ...r, json: JSON.parse(r.body) }));
 
 beforeEach(() => {
+  process.env['OPENAI_API_KEY'] = 'test-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true'; // BYOK dev escape hatch for the pre-flight key check
   createResponse.mockReset();
   authUser = USER;
   tables = {

@@ -53,15 +53,17 @@ describe('voice helpers', () => {
   it('refuses empty, oversized or key-less synthesis and never returns fake audio', async () => {
     await expect(synthesizeSpeech('  ', { apiKey: 'k' })).rejects.toThrow(/empty/);
     await expect(synthesizeSpeech('x'.repeat(MAX_TTS_CHARS + 1), { apiKey: 'k' })).rejects.toThrow(/too long/);
-    const saved = process.env['OPENAI_API_KEY']; delete process.env['OPENAI_API_KEY'];
-    await expect(synthesizeSpeech('hello')).rejects.toThrow(/OPENAI_API_KEY/);
-    if (saved) process.env['OPENAI_API_KEY'] = saved;
+    const saved = { k: process.env['OPENAI_API_KEY'], a: process.env['ALLOW_PLATFORM_KEY'] };
+    delete process.env['OPENAI_API_KEY']; delete process.env['ALLOW_PLATFORM_KEY'];
+    await expect(synthesizeSpeech('hello')).rejects.toMatchObject({ code: 'NO_API_KEY', statusCode: 402 });
+    if (saved.k) process.env['OPENAI_API_KEY'] = saved.k;
+    if (saved.a) process.env['ALLOW_PLATFORM_KEY'] = saved.a;
   });
 
   it('calls the speech endpoint with the Responses-era audio contract', async () => {
     const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array([9, 9]).buffer })) as any;
     const out = await synthesizeSpeech('hello', { apiKey: 'k', fetchImpl });
-    expect(out).toEqual({ base64: Buffer.from([9, 9]).toString('base64'), mimeType: 'audio/mpeg' });
+    expect(out).toEqual({ base64: Buffer.from([9, 9]).toString('base64'), mimeType: 'audio/mpeg', provider: 'openai' });
     expect(fetchImpl.mock.calls[0][0]).toBe('https://api.openai.com/v1/audio/speech');
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toMatchObject({ input: 'hello', response_format: 'mp3' });
   });

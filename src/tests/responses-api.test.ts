@@ -40,7 +40,7 @@ const messageResponse = (text: string, extra: Record<string, unknown> = {}) => (
 describe('Responses API helper', () => {
   const fetchMock = vi.fn();
   beforeEach(() => {
-    process.env['OPENAI_API_KEY'] = 'test-key';
+    process.env['OPENAI_API_KEY'] = 'test-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
   });
@@ -111,9 +111,10 @@ describe('Responses API helper', () => {
     await expect(responses.createResponse({ input: 'x' })).rejects.toMatchObject({ message: 'AI provider error (400)', statusCode: 400, detail: 'bad effort' });
   });
 
-  it('fails clearly when the API key is missing', async () => {
-    delete process.env['OPENAI_API_KEY'];
-    await expect(responses.createResponse({ input: 'x' })).rejects.toThrow(/OPENAI_API_KEY/);
+  it('fails with a 402 NO_API_KEY error when no key is available (BYOK, no platform fallback)', async () => {
+    delete process.env['OPENAI_API_KEY']; delete process.env['ALLOW_PLATFORM_KEY'];
+    await expect(responses.createResponse({ input: 'x' })).rejects.toMatchObject({ statusCode: 402, code: 'NO_API_KEY', provider: 'openai' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('legacy SDR params (temperature, legacy model names) are translated, not forwarded', async () => {
@@ -130,7 +131,7 @@ describe('Responses API helper', () => {
 });
 
 describe('ai-respond proxy validation', () => {
-  beforeEach(() => { process.env['OPENAI_API_KEY'] = 'k'; });
+  beforeEach(() => { process.env['OPENAI_API_KEY'] = 'k'; process.env['ALLOW_PLATFORM_KEY'] = 'true'; });
 
   it('rejects unauthenticated requests', async () => {
     const { handler } = requireCjs('ai-respond.js', {
@@ -224,7 +225,7 @@ describe('strict schema normalization (required by OpenAI structured outputs)', 
   it('is applied to the request body when a jsonSchema is used', async () => {
     const fetchMock = vi.fn().mockResolvedValue(okJson(messageResponse('{"a":"1"}')));
     vi.stubGlobal('fetch', fetchMock);
-    process.env['OPENAI_API_KEY'] = 'k';
+    process.env['OPENAI_API_KEY'] = 'k'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
     await responses.createResponse({ input: 'x', jsonSchema: { name: 'n', schema: { type: 'object', properties: { a: { type: 'string' } } } } });
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.text.format.schema.additionalProperties).toBe(false);

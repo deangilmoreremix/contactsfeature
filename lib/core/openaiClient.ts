@@ -1,26 +1,15 @@
 import OpenAI from "openai";
-import { getEnv } from "./env";
+import { resolveOpenAIKey } from "./userKeys";
 
 /**
- * Server-side OpenAI client. The key comes from OPENAI_API_KEY only; it is never read from a
- * VITE_ variable and the client refuses to run in a browser, so the key cannot ship to users.
- * Chat/response generation goes through ./responsesClient (Responses API); this SDK instance is
- * only used for endpoints the Responses API does not cover (audio transcription / speech).
+ * Server-side OpenAI client, BYOK: the key is the calling user's own saved OpenAI key (`userId`), or an explicit
+ * `apiKey`. There is no shared client and no process-wide key (concurrent requests belong to different users).
+ * With neither, NoApiKeyError (HTTP 402, NO_API_KEY) is thrown; the platform OPENAI_API_KEY is used only when
+ * ALLOW_PLATFORM_KEY === 'true'. The key is never read from a VITE_ variable and the client refuses to run in a browser.
+ * Chat/response generation goes through ./responsesClient (Responses API); the SDK instance is also used for
+ * endpoints the Responses API does not cover (audio transcription / speech).
  */
-let client: OpenAI | null = null;
-
-export function getOpenAI(): OpenAI {
-  if (!client) {
-    const apiKey = getEnv("OPENAI_API_KEY");
-    if (!apiKey) throw new Error("OPENAI_API_KEY is not configured on the server");
-    client = new OpenAI({ apiKey });
-  }
-  return client;
+export async function getOpenAI(opts: { userId?: string | undefined; apiKey?: string | undefined } = {}): Promise<OpenAI> {
+  const apiKey = await resolveOpenAIKey(opts);
+  return new OpenAI({ apiKey });
 }
-
-/** Lazy proxy so importing this module never throws when the key is absent. */
-export const openai: OpenAI = new Proxy({} as OpenAI, {
-  get(_target, prop) {
-    return (getOpenAI() as any)[prop];
-  }
-});

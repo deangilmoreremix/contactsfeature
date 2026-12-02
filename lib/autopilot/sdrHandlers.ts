@@ -83,7 +83,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: sdrTools,
-    context: toolContextFor(contact),
+    context: toolContextFor(contact), // BYOK: the contact owner's OpenAI key (context.userId) pays for the run
     systemPrompt:
       "You are SmartCRM SDR Autopilot. Always call tools instead of outputting direct plain text emails."
   });
@@ -127,7 +127,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: sdrTools,
-    context: toolContextFor(contact),
+    context: toolContextFor(contact), // BYOK: the contact owner's OpenAI key (context.userId) pays for the run
     systemPrompt:
       "You are SmartCRM SDR Autopilot. Use tools (send_email, save_activity, update_contact_status)."
   });
@@ -171,7 +171,7 @@ ${memoryBlock}
 
   const res = await callOpenAI(finalPrompt, {
     tools: sdrTools,
-    context: toolContextFor(contact),
+    context: toolContextFor(contact), // BYOK: the contact owner's OpenAI key (context.userId) pays for the run
     systemPrompt:
       "You are SmartCRM SDR Autopilot. Use tools instead of raw email text."
   });

@@ -47,15 +47,15 @@ export const VIDEO_PLAN_SCHEMA = {
   }
 };
 
-async function defaultGenerate(prompt: string, schema: { name: string; schema: any }, ctx: { productUrl?: string | undefined }) {
+async function defaultGenerate(prompt: string, schema: { name: string; schema: any }, ctx: { productUrl?: string | undefined }, userId?: string) {
   const { callOpenAI } = await import("../core/callOpenAI");
-  return callOpenAI(prompt, { tier: "default", jsonSchema: schema, webSearch: !!ctx.productUrl });
+  return callOpenAI(prompt, { tier: "default", jsonSchema: schema, webSearch: !!ctx.productUrl, userId });
 }
 
 export async function createVideoScript(contactId: string, template: string, opts: CreateVideoScriptOptions) {
   if (!opts || !opts.userId) throw new Error("createVideoScript requires a userId");
   const db = opts.db ?? supabase;
-  const generate: VideoPlanGenerator = opts.generate ?? defaultGenerate;
+  const generate: VideoPlanGenerator = opts.generate ?? ((p, s, c) => defaultGenerate(p, s, c, opts.userId));
 
   const { contact, deal } = await loadOwnedContactAndDeal(db, contactId, opts.userId);
 

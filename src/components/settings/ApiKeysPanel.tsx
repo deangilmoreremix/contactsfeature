@@ -46,7 +46,7 @@ type Feedback = { kind: 'success' | 'error'; text: string } | null;
 
 const ProviderCard: React.FC<{
   info: ProviderInfo;
-  status?: ApiKeyStatus;
+  status?: ApiKeyStatus | undefined;
   highlighted: boolean;
   onChanged: () => void;
 }> = ({ info, status, highlighted, onChanged }) => {

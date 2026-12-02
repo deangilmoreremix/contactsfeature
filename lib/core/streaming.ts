@@ -10,7 +10,7 @@ import { logger } from "./logger";
 export async function streamOpenAIResponse(
   messages: Array<{ role: string; content: any }>,
   model?: string,
-  options: { tier?: ModelTier; onToken?: (token: string) => void; maxOutputTokens?: number } = {}
+  options: { tier?: ModelTier; onToken?: (token: string) => void; maxOutputTokens?: number; userId?: string; apiKey?: string } = {}
 ): Promise<string> {
   const resolved = resolveModelTier(model, options.tier || (model ? undefined : "fast"));
   const cfg = getTier(resolved.tier || "default");
@@ -29,7 +29,8 @@ export async function streamOpenAIResponse(
   if (instructions) body.instructions = instructions;
   if (options.maxOutputTokens) body.max_output_tokens = options.maxOutputTokens;
 
-  const stream: any = await getOpenAI().responses.create(body);
+  // BYOK: the stream runs with the calling user's own OpenAI key (options.userId / options.apiKey).
+  const stream: any = await (await getOpenAI({ userId: options.userId, apiKey: options.apiKey })).responses.create(body);
 
   let full = "";
   for await (const event of stream) {

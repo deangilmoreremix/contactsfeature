@@ -1,15 +1,16 @@
 import { logger } from "../core/logger";
 import { getEnv } from "../core/env";
+import { resolveOpenAIKey } from "../core/userKeys";
 
 /**
- * Transcribes base64 audio with the OpenAI transcription endpoint (server-side).
+ * Transcribes base64 audio with the OpenAI transcription endpoint (server-side), using the user's OpenAI key.
  */
 export async function transcribeAudio(
   base64: string,
-  opts: { apiKey?: string; filename?: string; mimeType?: string; fetchImpl?: typeof fetch } = {}
+  opts: { apiKey?: string | undefined; userId?: string | undefined; filename?: string; mimeType?: string; fetchImpl?: typeof fetch } = {}
 ): Promise<string> {
-  const apiKey = opts.apiKey || getEnv("OPENAI_API_KEY");
-  if (!apiKey) throw new Error("OPENAI_API_KEY is not configured on the server");
+  // BYOK: the caller's own OpenAI key (userId), or an explicit apiKey.
+  const apiKey = await resolveOpenAIKey({ userId: opts.userId, apiKey: opts.apiKey });
   logger.info("Transcribing audio");
 
   const buffer = Buffer.from(base64, "base64");

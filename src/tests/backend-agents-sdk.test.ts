@@ -42,6 +42,7 @@ function makeDb() {
                { id: OTHER_CONTACT_ID, user_id: 'someone-else', name: 'Other', email: 'o@x.test', company: 'X' }],
     deals: [{ id: DEAL_ID, user_id: USER, contact_id: CONTACT_ID, name: 'Real Deal', value: 5000, stage: 'proposal' }],
     emails: [],
+    user_api_keys: [], // BYOK key store (no saved keys)
   };
   const log = { filters: [] as Array<[string, string, unknown]>, inserts: [] as Array<[string, any]>, from: [] as string[] };
   const from = (table: string) => {
@@ -116,7 +117,7 @@ describe('agents-sdk-run (SDK mocked)', () => {
   const parse = (res: any) => JSON.parse(res.body);
 
   beforeEach(() => {
-    process.env['OPENAI_API_KEY'] = 'sk-server-key';
+    process.env['OPENAI_API_KEY'] = 'sk-server-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
     process.env['SUPABASE_URL'] = 'http://localhost';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
@@ -199,11 +200,11 @@ describe('agents-sdk-run (SDK mocked)', () => {
       expect((await post('{nope')).statusCode).toBe(400);
     });
 
-    it('fails clearly when the server has no OPENAI_API_KEY', async () => {
-      delete process.env['OPENAI_API_KEY'];
+    it('answers 402 NO_API_KEY when the user has no OpenAI key (BYOK) and never uses the platform key', async () => {
+      delete process.env['OPENAI_API_KEY']; delete process.env['ALLOW_PLATFORM_KEY'];
       const res = await post({ input: 'x' });
-      expect(res.statusCode).toBe(500);
-      expect(parse(res).error).toContain('OPENAI_API_KEY');
+      expect(res.statusCode).toBe(402);
+      expect(parse(res)).toMatchObject({ code: 'NO_API_KEY', provider: 'openai' });
     });
   });
 
@@ -274,11 +275,11 @@ describe('agents-sdk-run (SDK mocked)', () => {
       expect(sdk.run.mock.calls[1][0].name).toBe('SDR Win-Back Specialist');
     });
 
-    it('uses the server key with the Responses API and disables trace export', async () => {
+    it('uses the Responses API with trace export disabled and never sets a process-wide key', async () => {
       const { sdk } = makeFakeSdk();
       mod.__test.setSdk(sdk);
       await post({ input: 'x' });
-      expect(sdk.setDefaultOpenAIKey).toHaveBeenCalledWith('sk-server-key');
+      expect(sdk.setDefaultOpenAIKey).not.toHaveBeenCalled();
       expect(sdk.setOpenAIAPI).toHaveBeenCalledWith('responses');
       expect(sdk.setTracingDisabled).toHaveBeenCalledWith(true);
       expect(sdk.run).toHaveBeenCalledTimes(1);
@@ -427,7 +428,7 @@ describe('agents-sdk-run (real SDK, no network)', () => {
   const msg = (text: string) => ({ type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] });
 
   beforeEach(() => {
-    process.env['OPENAI_API_KEY'] = 'sk-server-key';
+    process.env['OPENAI_API_KEY'] = 'sk-server-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
     process.env['SUPABASE_URL'] = 'http://localhost';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
@@ -446,7 +447,9 @@ describe('agents-sdk-run (real SDK, no network)', () => {
     const agents = await import('@openai/agents');
     const seen: any[] = [];
     // Intercept run() to inspect the real Agent/tool objects without calling the model.
-    mod.__test.setSdk({ ...agents, run: async (agent: any, input: string, opts: any) => { seen.push({ agent, input, opts }); return { finalOutput: 'ok', lastAgent: agent, newItems: [], rawResponses: [] }; } }, z);
+    // The handler runs agents through a per-request Runner (BYOK model provider), so intercept Runner.run().
+    class FakeRunner { async run(agent: any, input: string, opts: any) { seen.push({ agent, input, opts }); return { finalOutput: 'ok', lastAgent: agent, newItems: [], rawResponses: [] }; } }
+    mod.__test.setSdk({ ...agents, Runner: FakeRunner }, z);
     const res = await mod.handler({ httpMethod: 'POST', headers: { authorization: 'Bearer good' }, body: JSON.stringify({ input: 'hello', contactId: CONTACT_ID, maxTurns: 50 }) });
     expect(res.statusCode).toBe(200);
     const { agent, opts } = seen[0];

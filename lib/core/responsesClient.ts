@@ -6,6 +6,7 @@
  */
 
 import { getOpenAI } from "./openaiClient";
+import { NoApiKeyError } from "./userKeys";
 import { logger } from "./logger";
 import { getTier, resolveModelTier, ModelTier, ReasoningEffort } from "./modelConfig";
 
@@ -33,6 +34,10 @@ export interface ResponsesAPIRequest {
   conversationId?: string;
   store?: boolean;
   maxOutputTokens?: number;
+  /** BYOK: whose saved OpenAI key to use (the authenticated user, or the data owner for background flows). */
+  userId?: string | undefined;
+  /** BYOK: explicit key (takes precedence over userId). */
+  apiKey?: string | undefined;
 }
 
 export interface FunctionCall {
@@ -112,6 +117,7 @@ function strictify(schema: any): any {
 }
 
 function buildBody(request: ResponsesAPIRequest): any {
+  // userId / apiKey are credentials selectors, never part of the request body.
   const { tier, model } = resolveModelTier(request.model, request.tier);
   const cfg = getTier(tier || "default");
   const body: any = {
@@ -147,7 +153,7 @@ export class ResponsesClient {
     const started = Date.now();
     const body = buildBody(request);
     try {
-      const response: any = await getOpenAI().responses.create(body);
+      const response: any = await (await getOpenAI({ userId: request.userId, apiKey: request.apiKey })).responses.create(body);
 
       if (response.status === "incomplete") {
         const reason = response.incomplete_details?.reason;
@@ -177,6 +183,12 @@ export class ResponsesClient {
       return result;
     } catch (error) {
       logger.error("Responses API request failed", { error: (error as Error).message, model: body.model, processingTime: Date.now() - started });
+      if (error instanceof NoApiKeyError) throw error;
+      const status = (error as any)?.status;
+      if (status === 401 || (status === 429 && (error as any)?.code === "insufficient_quota")) {
+        // Surface the user's own key problem with the same shape the Netlify layer maps to HTTP 402.
+        throw Object.assign(new Error(`AI provider error (${status})`), { statusCode: status, provider: "openai", upstreamCode: (error as any)?.code });
+      }
       throw error;
     }
   }

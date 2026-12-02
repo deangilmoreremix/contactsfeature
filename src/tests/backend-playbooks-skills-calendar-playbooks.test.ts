@@ -28,6 +28,7 @@ const PLAYBOOK = {
 };
 
 beforeEach(() => {
+  process.env['OPENAI_API_KEY'] = 'test-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true'; // BYOK dev escape hatch for the pre-flight key check
   createResponse.mockReset();
   authUser = { id: 'user-1' };
   tables = {

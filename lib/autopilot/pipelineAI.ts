@@ -35,6 +35,8 @@ Return JSON in this format:
   `;
 
   const res = await callOpenAI(prompt, {
+    // BYOK: background flow, runs with the key of the user who owns the contact/deal.
+    userId: (contact as any)?.user_id,
     tier: "thinking",
     jsonSchema: { name: "pipeline_ai", schema: { type: "object", properties: { summary: { type: "string" }, next_action: { type: "string" }, risk_score: { type: "number" }, reason: { type: "string" } }, required: ["summary", "next_action", "risk_score", "reason"] } }
   });

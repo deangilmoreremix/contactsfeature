@@ -7,8 +7,8 @@ const responsesOk = (text = 'hello') => okJson({
 });
 
 describe('ai-respond hardening', () => {
-  beforeEach(() => { process.env['OPENAI_API_KEY'] = 'k'; process.env['AI_DAILY_QUOTA'] = '2'; });
-  afterEach(() => { vi.unstubAllGlobals(); delete process.env['AI_DAILY_QUOTA']; });
+  beforeEach(() => { process.env['OPENAI_API_KEY'] = 'k'; process.env['ALLOW_PLATFORM_KEY'] = 'true'; process.env['AI_DAILY_QUOTA'] = '2'; process.env['AI_QUOTA_ENABLED'] = 'true'; });
+  afterEach(() => { vi.unstubAllGlobals(); delete process.env['AI_DAILY_QUOTA']; delete process.env['AI_QUOTA_ENABLED']; });
 
   const load = (db: any) => loadCjs('ai-respond.js', supabaseStubs(db)).handler;
 
@@ -73,7 +73,26 @@ describe('ai-respond hardening', () => {
   });
 });
 
+describe('quota is optional (BYOK: users spend their own credits)', () => {
+  beforeEach(() => { process.env['OPENAI_API_KEY'] = 'k'; process.env['ALLOW_PLATFORM_KEY'] = 'true'; delete process.env['AI_QUOTA_ENABLED']; });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('is off by default: no RPC at all, so functions work without the quota migration', async () => {
+    const db = makeMemDb({});
+    db.rpc = async () => { throw new Error('rpc must not be called'); };
+    const fetchMock = stubFetch(() => responsesOk());
+    const handler = loadCjs('ai-respond.js', supabaseStubs(db)).handler;
+    for (let i = 0; i < 3; i++) expect((await post(handler, U1, { input: `q${i}` })).statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const { consumeQuota } = loadCjs('_quota.js', supabaseStubs(db));
+    expect(await consumeQuota(U1, 3)).toMatchObject({ ok: true });
+  });
+});
+
 describe('quota wrapper', () => {
+  beforeEach(() => { process.env['AI_QUOTA_ENABLED'] = 'true'; });
+  afterEach(() => { delete process.env['AI_QUOTA_ENABLED']; });
+
   it('demo requests consume no quota; real requests do', async () => {
     const db = makeMemDb({});
     const { withQuota } = loadCjs('_quota.js', supabaseStubs(db));

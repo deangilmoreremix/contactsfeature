@@ -47,7 +47,7 @@ describe('runToolLoop', () => {
   const fetchMock = vi.fn();
   let responses: any;
   beforeEach(() => {
-    process.env['OPENAI_API_KEY'] = 'test-key';
+    process.env['OPENAI_API_KEY'] = 'test-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
     responses = loadCjs('_responses.js');
@@ -159,7 +159,7 @@ describe('Netlify functions require authentication', () => {
   };
 
   beforeEach(() => {
-    process.env['OPENAI_API_KEY'] = 'test-key';
+    process.env['OPENAI_API_KEY'] = 'test-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
     process.env['SUPABASE_URL'] = 'http://localhost';
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();

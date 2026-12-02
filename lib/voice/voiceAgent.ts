@@ -27,9 +27,9 @@ export interface VoiceAgentOptions {
   synthesize?: (script: string) => Promise<SynthesizedAudio>;
 }
 
-async function defaultGenerateText(prompt: string): Promise<string> {
+async function defaultGenerateText(prompt: string, userId?: string): Promise<string> {
   const { callOpenAI } = await import("../core/callOpenAI");
-  const out = await callOpenAI(prompt, { tier: "fast" });
+  const out = await callOpenAI(prompt, { tier: "fast", userId });
   return typeof out === "string" ? out : JSON.stringify(out);
 }
 
@@ -51,7 +51,7 @@ export function fillPlaceholders(text: string, contact: any): string {
 export async function runVoiceAgent(contactId: string, mode: "sdr" | "ae" = "sdr", opts: VoiceAgentOptions) {
   if (!opts || !opts.userId) throw new Error("runVoiceAgent requires a userId");
   const db = opts.db ?? supabase;
-  const generateText = opts.generateText ?? defaultGenerateText;
+  const generateText = opts.generateText ?? ((p: string) => defaultGenerateText(p, opts.userId));
 
   const { contact, deal } = await loadOwnedContactAndDeal(db, contactId, opts.userId);
 

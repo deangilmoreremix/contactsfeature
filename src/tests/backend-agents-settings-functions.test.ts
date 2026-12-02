@@ -3,7 +3,7 @@ import { loadFunction, makeDb, parse, openAiMessage, USER, OTHER_USER, CONTACT_I
 
 const fetchMock = vi.fn();
 beforeEach(() => {
-  process.env['OPENAI_API_KEY'] = 'test-key';
+  process.env['OPENAI_API_KEY'] = 'test-key'; process.env['ALLOW_PLATFORM_KEY'] = 'true';
   process.env['SUPABASE_URL'] = 'http://localhost';
   delete process.env['RESEND_API_KEY'];
   delete process.env['SENDGRID_API_KEY'];
