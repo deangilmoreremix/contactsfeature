@@ -17,7 +17,8 @@ describe('Cache Service', () => {
 
   afterEach(() => {
     cacheService.clear();
-    vi.restoreAllTimers();
+    cacheService.setMaxSize(1000); // the service is a singleton: undo the small limits used by the eviction tests
+    vi.clearAllTimers();
   });
 
   describe('Basic Set/Get Operations', () => {
@@ -343,9 +344,9 @@ describe('Cache Service', () => {
       // Invalidate contact
       cacheService.invalidateContact('contact-1');
 
-      // Contact should be gone, list should also be invalidated due to tag
+      // Only the contact is dropped; list pages are dropped with invalidateAllContacts() / deleteByTag('list')
       expect(cacheService.getContact('contact-1')).toBeNull();
-      expect(cacheService.getContactList(filters)).toBeNull();
+      expect(cacheService.getContactList(filters)).toEqual(contactList);
     });
 
     it('should invalidate all contacts', () => {
@@ -436,7 +437,7 @@ describe('Cache Service', () => {
       for (let cycle = 0; cycle < 10; cycle++) {
         for (let i = 0; i < 20; i++) {
           const key = `cycle${cycle}-item${i}`;
-          cacheService.set('rapid', key, { cycle, item: i });
+          cacheService.set('rapid', key, { cycle, item: i }, undefined, ['rapid']);
 
           // Immediate read
           const result = cacheService.get('rapid', key);

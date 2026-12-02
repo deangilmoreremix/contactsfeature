@@ -52,23 +52,26 @@ class CacheService {
   }
   
   private isExpired(entry: CacheEntry): boolean {
-    return Date.now() - entry.timestamp > entry.ttl;
+    return Date.now() - entry.timestamp >= entry.ttl;
   }
   
   private evictOldest(): void {
     if (this.cache.size === 0) return;
     
-    let oldestKey = '';
-    let oldestTime = Date.now();
-    
+    // Start from +Infinity so entries written in the same millisecond still have an "oldest" (the first inserted:
+    // Map iteration is in insertion order). Starting from Date.now() found nothing to evict in that case and made
+    // setMaxSize() loop forever.
+    let oldestKey: string | undefined;
+    let oldestTime = Infinity;
+
     for (const [key, entry] of this.cache.entries()) {
       if (entry.timestamp < oldestTime) {
         oldestTime = entry.timestamp;
         oldestKey = key;
       }
     }
-    
-    if (oldestKey) {
+
+    if (oldestKey !== undefined) {
       this.cache.delete(oldestKey);
     }
   }
@@ -97,7 +100,7 @@ class CacheService {
     const entry: CacheEntry<T> = {
       data,
       timestamp: Date.now(),
-      ttl: ttl || this.defaultTTL,
+      ttl: ttl ?? this.defaultTTL,
       key,
       tags,
     };
