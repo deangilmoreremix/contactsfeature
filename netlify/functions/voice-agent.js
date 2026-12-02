@@ -32,10 +32,10 @@ function statusFor(e) {
   return 500;
 }
 
-async function generateText(prompt) {
-  const res = await createResponse({ tier: 'fast', input: prompt, maxOutputTokens: 3000 });
+const generateTextFor = (userId) => async (prompt) => {
+  const res = await createResponse({ userId, tier: 'fast', input: prompt, maxOutputTokens: 3000 });
   return res.text;
-}
+};
 
 function demoResult(contactId, script, contact) {
   return {
@@ -73,7 +73,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       userId: user.id,
       talkingPoints: script,
       verbatim: body.verbatim === true,
-      generateText,
+      generateText: generateTextFor(user.id),
       synthesize: (text) => synthesizeSpeech(text),
     });
 

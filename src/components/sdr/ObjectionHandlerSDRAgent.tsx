@@ -4,6 +4,7 @@ import { callNetlify, isDemoContact } from "../../utils/authedFetch";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface ObjectionResponse {
   contactId: string;
@@ -31,11 +32,13 @@ export const ObjectionHandlerSDRAgent: React.FC<ObjectionHandlerSDRAgentProps> =
   const isDemo = isDemoContact(contact);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
   const [result, setResult] = useState<ObjectionResponse | null>(null);
   const [showSettings, setShowSettings] = useState(false);
 
   const handleRespond = async () => {
     setError(null);
+    clearKeyError();
     setResult(null);
 
     if (!contactId) {
@@ -57,7 +60,7 @@ export const ObjectionHandlerSDRAgent: React.FC<ObjectionHandlerSDRAgentProps> =
       setResult(json);
     } catch (e: any) {
       console.error("[ObjectionHandlerSDRAgent] error:", e);
-      setError(e.message || "Failed to handle objection");
+      if (!captureKeyError(e)) setError(e.message || "Failed to handle objection");
     } finally {
       setLoading(false);
     }
@@ -108,6 +111,8 @@ export const ObjectionHandlerSDRAgent: React.FC<ObjectionHandlerSDRAgentProps> =
       <p style={{ marginTop: 0, marginBottom: 12, fontSize: 13, color: "#4a5568" }}>
         Respond to objections like "too expensive", "not now", or "we're good with what we have."
       </p>
+
+      {keyError ? <ApiKeyRequired error={keyError} /> : null}
 
       {error && (
         <div

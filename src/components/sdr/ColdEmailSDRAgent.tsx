@@ -7,6 +7,7 @@ import { useSDRPreferences } from "../../hooks/useSDRPreferences";
 import { useStreamingAI } from "../../hooks/useStreamingAI";
 import { supabase } from "../../services/supabaseClient";
 import { isDemoContact } from "../../utils/authedFetch";
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface ColdEmailResponse {
   contactId: string;
@@ -27,6 +28,7 @@ export const ColdEmailSDRAgent: React.FC<ColdEmailSDRAgentProps> = ({ contact })
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
   const [result, setResult] = useState<ColdEmailResponse | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
@@ -56,8 +58,8 @@ export const ColdEmailSDRAgent: React.FC<ColdEmailSDRAgentProps> = ({ contact })
       setIsStreaming(false);
       setStreamingProgress(100);
     },
-    onError: (errorMsg) => {
-      setError(errorMsg);
+    onError: (errorMsg, cause) => {
+      if (!captureKeyError(cause)) setError(errorMsg);
       setIsStreaming(false);
     },
   });
@@ -113,6 +115,7 @@ export const ColdEmailSDRAgent: React.FC<ColdEmailSDRAgentProps> = ({ contact })
 
   const handleSend = async () => {
     setError(null);
+    clearKeyError();
     setResult(null);
     setStreamingContent('');
     setStreamingSubject('');
@@ -147,7 +150,7 @@ export const ColdEmailSDRAgent: React.FC<ColdEmailSDRAgentProps> = ({ contact })
 
     } catch (e: any) {
       console.error("[ColdEmailSDRAgent] error:", e);
-      setError(e.message || "Failed to send cold email");
+      if (!captureKeyError(e)) setError(e.message || "Failed to send cold email");
       setIsStreaming(false);
     } finally {
       setLoading(false);
@@ -203,6 +206,8 @@ export const ColdEmailSDRAgent: React.FC<ColdEmailSDRAgentProps> = ({ contact })
       <p style={{ marginTop: 0, marginBottom: 12, fontSize: 13, color: "#4a5568" }}>
         Send first-touch cold emails to brand new prospects with personalized messaging.
       </p>
+
+      {keyError ? <ApiKeyRequired error={keyError} /> : null}
 
       {error && (
         <div

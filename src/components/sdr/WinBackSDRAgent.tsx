@@ -5,6 +5,7 @@ import { Contact } from "../../types/contact";
 import { callNetlify, isDemoContact } from "../../utils/authedFetch";
 import { saveSdrDraft } from "../../utils/sdrDraftUtils";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface WinBackResponse {
   contactId: string;
@@ -32,6 +33,7 @@ export const WinBackSDRAgent: React.FC<WinBackSDRAgentProps> = ({ contact }) => 
   const isDemo = isDemoContact(contact);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
   const [result, setResult] = useState<WinBackResponse | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
@@ -61,6 +63,7 @@ export const WinBackSDRAgent: React.FC<WinBackSDRAgentProps> = ({ contact }) => 
 
   const handleWinBack = async () => {
     setError(null);
+    clearKeyError();
     setResult(null);
 
     if (!contactId) {
@@ -78,7 +81,7 @@ export const WinBackSDRAgent: React.FC<WinBackSDRAgentProps> = ({ contact }) => 
       setResult(json);
     } catch (e: any) {
       console.error("[WinBackSDRAgent] error:", e);
-      setError(e.message || "Failed to send win-back");
+      if (!captureKeyError(e)) setError(e.message || "Failed to send win-back");
     } finally {
       setLoading(false);
     }
@@ -146,7 +149,7 @@ export const WinBackSDRAgent: React.FC<WinBackSDRAgentProps> = ({ contact }) => 
             color: "#ffffff",
             fontSize: 10,
             fontWeight: 600
-          }}>GPT-5.2 THINKING</span>
+          }}>AI THINKING</span>
           <span style={{ fontSize: 12, color: "#1e40af", fontWeight: 500 }}>AI-Powered Win-Back SDR</span>
         </div>
         <p style={{ fontSize: 11, color: "#3730a3", margin: 0 }}>
@@ -178,6 +181,8 @@ export const WinBackSDRAgent: React.FC<WinBackSDRAgentProps> = ({ contact }) => 
           </p>
         </div>
       )}
+
+      {keyError ? <ApiKeyRequired error={keyError} /> : null}
 
       {error && (
         <div

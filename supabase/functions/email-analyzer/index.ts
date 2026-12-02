@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createJson } from "../_shared/responses.ts";
+import { keyForRequest } from "../_shared/userKeys.ts";
 import { isDemoRequest } from "../_shared/demo.ts";
 import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
@@ -68,10 +69,8 @@ Deno.serve(withCors(async (req: Request) => {
       );
     }
 
-    const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
-    if (!openaiApiKey) {
-      throw new Error("OpenAI API key not configured");
-    }
+    // BYOK: use the caller's own OpenAI key; no key -> HTTP 402 NO_API_KEY (via handleError).
+    const openaiApiKey = await keyForRequest(auth.user.id);
 
     const {
       emailSubject,
@@ -169,6 +168,7 @@ Consider:
 Return ONLY valid JSON, no other text.`;
 
     const analysis = await createJson({
+      apiKey: openaiApiKey,
       tier: "thinking",
       instructions: systemPrompt,
       input: userPrompt,

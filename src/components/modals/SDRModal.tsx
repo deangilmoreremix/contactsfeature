@@ -400,7 +400,7 @@ export const SDRModal: React.FC<SDRModalProps> = ({
             <SmartTooltip featureId="sdr-modal-info">
               <div className="flex items-center space-x-2">
                 <Settings className="w-4 h-4" />
-                <span>All SDR campaigns use GPT-5.2 AI for personalization</span>
+                <span>All SDR campaigns use AI (your OpenAI key) for personalization</span>
               </div>
             </SmartTooltip>
           </div>

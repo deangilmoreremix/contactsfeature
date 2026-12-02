@@ -157,6 +157,7 @@ Return ONLY valid JSON with an "insights" array. Example: {"insights": [{"type":
             let fullContent = '';
 
             for await (const chunk of createStreamingResponse({
+              userId: user.id,
               instructions: INSIGHTS_SYSTEM_PROMPT,
               input: userInput,
               model,
@@ -233,6 +234,7 @@ Return ONLY valid JSON with an "insights" array. Example: {"insights": [{"type":
     // Non-streaming response
     let fullContent = '';
     for await (const chunk of createStreamingResponse({
+      userId: user.id,
       instructions: INSIGHTS_SYSTEM_PROMPT,
       input: userInput,
       model,

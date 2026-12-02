@@ -1,6 +1,6 @@
 /**
  * Authenticated proxy to the OpenAI Responses API for browser clients.
- * The OpenAI key never leaves the server.
+ * The OpenAI key never leaves the server: it is the CALLER's own key (BYOK, saved via api-keys), 402 NO_API_KEY without one.
  *
  * POST body:
  *  {
@@ -49,7 +49,7 @@ function measureInput(input) {
   return { textChars, binaryChars };
 }
 
-exports.handler = withAuthQuota(async (event) => {
+exports.handler = withAuthQuota(async (event, user) => {
   let body;
   try {
     body = JSON.parse(event.body || '{}');
@@ -111,6 +111,7 @@ exports.handler = withAuthQuota(async (event) => {
 
   try {
     const result = await createResponse({
+      userId: user.id, // BYOK: the caller's own OpenAI key
       task: task || undefined,
       tier: tier || undefined,
       instructions,

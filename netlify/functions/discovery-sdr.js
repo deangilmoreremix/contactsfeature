@@ -84,7 +84,7 @@ Be specific and actionable in your analysis.${prefsBlock}`;
 
     const content = await callOpenAI(
       [{ role: 'user', content: prompt }],
-      { model: sdrModel, temperature, maxTokens, webSearch: true }
+      { userId: user.id, model: sdrModel, temperature, maxTokens, webSearch: true }
     );
 
     const fallback = {

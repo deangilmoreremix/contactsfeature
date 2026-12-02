@@ -7,7 +7,36 @@
  * - Reads output by concatenating every `output_text` part, never `output[0]`.
  */
 
+const { resolveKey } = require('./_userKeys');
+const { noteProviderError } = require('./_requestContext');
+
 const RESPONSES_URL = 'https://api.openai.com/v1/responses';
+
+/**
+ * BYOK: every call needs the key of the user it runs for. Pass `userId` (preferred; the authenticated user, or the
+ * data owner for background flows) or an explicit `apiKey`. With neither, the platform OPENAI_API_KEY is used ONLY
+ * when ALLOW_PLATFORM_KEY === 'true' (dev escape hatch); otherwise a NoApiKeyError (HTTP 402, NO_API_KEY) is thrown.
+ */
+async function resolveOpenAIKey(opts = {}) {
+  try {
+    return await resolveKey('openai', { userId: opts.userId, apiKey: opts.apiKey });
+  } catch (e) {
+    noteProviderError(e);
+    throw e;
+  }
+}
+
+/** Error for a non-2xx OpenAI reply. The raw upstream message stays on err.detail (server-side logging only). */
+function providerHttpError(res, data) {
+  const err = new Error(`AI provider error (${res.status})`);
+  err.statusCode = res.status;
+  err.provider = 'openai';
+  const e = data && data.error;
+  err.detail = e && e.message ? String(e.message).slice(0, 500) : undefined;
+  err.upstreamCode = e && (e.code || e.type) ? String(e.code || e.type) : undefined;
+  if (res.status === 401 || (res.status === 429 && err.upstreamCode === 'insufficient_quota')) noteProviderError(err);
+  return err;
+}
 
 const TIERS = {
   default: {
@@ -116,16 +145,11 @@ function extractFunctionCalls(response) {
 
 /**
  * Low-level call. Returns the raw Responses API object.
- * opts: { tier|task, model, effort, instructions, input, tools, toolChoice, jsonSchema,
+ * opts: { userId | apiKey (BYOK, see resolveOpenAIKey), tier|task, model, effort, instructions, input, tools, toolChoice, jsonSchema,
  *         maxOutputTokens, previousResponseId, store, metadata, signal }
  */
 async function createRawResponse(opts) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    const err = new Error('OPENAI_API_KEY is not configured on the server');
-    err.statusCode = 500;
-    throw err;
-  }
+  const apiKey = await resolveOpenAIKey(opts);
 
   const tier = resolveTier(opts.tier || opts.task || 'default');
   const body = {
@@ -161,52 +185,33 @@ async function createRawResponse(opts) {
   });
 
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    // Never surface the raw upstream message to clients; it is kept on err.detail for server-side logging only.
-    const err = new Error(`AI provider error (${res.status})`);
-    err.statusCode = res.status;
-    err.detail = data.error && data.error.message ? String(data.error.message).slice(0, 500) : undefined;
-    err.openai = undefined;
-    throw err;
-  }
+  if (!res.ok) throw providerHttpError(res, data); // never surface the raw upstream message to clients
   return data;
 }
 
 /** Create a server-side Conversation (replaces Assistants threads). Returns the `conv_...` id. */
-async function createConversation(metadata) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    const err = new Error('OPENAI_API_KEY is not configured on the server');
-    err.statusCode = 500;
-    throw err;
-  }
+async function createConversation(metadata, opts = {}) {
+  const apiKey = await resolveOpenAIKey(opts);
   const res = await fetch('https://api.openai.com/v1/conversations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify(metadata ? { metadata } : {}),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error((data.error && data.error.message) || `OpenAI error ${res.status}`);
-    err.statusCode = res.status;
-    throw err;
-  }
+  if (!res.ok) throw providerHttpError(res, data);
   return data.id;
 }
 
 /** Delete a Conversation. Missing/expired conversations are not an error. */
-async function deleteConversation(conversationId) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('OPENAI_API_KEY is not configured on the server');
+async function deleteConversation(conversationId, opts = {}) {
+  const apiKey = await resolveOpenAIKey(opts);
   const res = await fetch(`https://api.openai.com/v1/conversations/${encodeURIComponent(conversationId)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${apiKey}` },
   });
   if (!res.ok && res.status !== 404) {
     const data = await res.json().catch(() => ({}));
-    const err = new Error((data.error && data.error.message) || `OpenAI error ${res.status}`);
-    err.statusCode = res.status;
-    throw err;
+    throw providerHttpError(res, data);
   }
   return true;
 }
@@ -381,7 +386,7 @@ async function runToolLoop(opts) {
 }
 
 module.exports = {
-  RESPONSES_URL, TIERS, resolveTier,
+  RESPONSES_URL, TIERS, resolveTier, resolveOpenAIKey, providerHttpError,
   extractText, extractCitations, extractFunctionCalls, strictifySchema,
   createRawResponse, createResponse, createConversation, deleteConversation, runToolLoop, webSearchTool, toResponsesTool,
 };

@@ -61,11 +61,12 @@ function parseSeeds(seeds) {
   return seeds;
 }
 
-async function generateOne(prompt, size, seeds = []) {
+async function generateOne(prompt, size, seeds = [], userId) {
   const input = seeds.length
     ? [{ role: 'user', content: [{ type: 'input_text', text: prompt }, ...seeds.map((url) => ({ type: 'input_image', image_url: url }))] }]
     : prompt;
   const response = await createRawResponse({
+    userId,
     tier: 'fast',
     input,
     tools: [{ type: 'image_generation', size, output_format: 'png' }],
@@ -115,7 +116,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       if (!data) return errorResponse(404, 'Deal not found');
     }
 
-    const generated = await Promise.all(Array.from({ length: variants }, () => generateOne(body.prompt.trim(), size, seeds)));
+    const generated = await Promise.all(Array.from({ length: variants }, () => generateOne(body.prompt.trim(), size, seeds, user.id)));
 
     const images = [];
     const stamp = Date.now();

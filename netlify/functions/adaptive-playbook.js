@@ -110,10 +110,10 @@ exports.handler = withAuthQuota(async (event, user) => {
     // Route to appropriate AI provider
     switch (aiProvider) {
       case 'openai':
-        result = await generateWithOpenAI(contact, currentStage, businessGoals, automationType, playbookType);
+        result = await generateWithOpenAI(contact, currentStage, businessGoals, automationType, playbookType, user.id);
         break;
       default:
-        result = await generateWithOpenAI(contact, currentStage, businessGoals, automationType, playbookType);
+        result = await generateWithOpenAI(contact, currentStage, businessGoals, automationType, playbookType, user.id);
     }
 
     // Store playbook suggestions
@@ -163,13 +163,9 @@ exports.handler = withAuthQuota(async (event, user) => {
   }
 });
 
-async function generateWithOpenAI(contact, currentStage, businessGoals, automationType, playbookType) {
+async function generateWithOpenAI(contact, currentStage, businessGoals, automationType, playbookType, userId) {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
+    // BYOK: the call below uses the requesting user's own OpenAI key (userId).
     const systemPrompt = `You are an expert sales automation strategist. Create adaptive playbooks that respond to contact behavior and business objectives. Generate intelligent automation sequences with appropriate triggers and conditions.`;
 
     const userPrompt = `Create a ${playbookType} sales playbook for this contact:
@@ -244,6 +240,7 @@ Generate a detailed sales playbook with the following structure:
 }`;
 
     const { text } = await createResponse({
+      userId,
       task: 'sdr',
       instructions: systemPrompt,
       input: userPrompt,

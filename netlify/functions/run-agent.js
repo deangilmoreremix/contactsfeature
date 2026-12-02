@@ -81,7 +81,7 @@ Generate the next outreach message for step ${currentStep}. Return JSON with "su
 
     const content = await callOpenAI(
       [{ role: 'user', content: prompt }],
-      { model: sdrModel, temperature, maxTokens: 1500 }
+      { userId: user.id, model: sdrModel, temperature, maxTokens: 1500 }
     );
 
     const parsed = parseJSONResponse(content, {

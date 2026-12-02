@@ -27,6 +27,7 @@ import {
   Sparkles,
   Download
 } from 'lucide-react';
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 // Inline components for now - will be extracted later
 const InsightsView = ({ insights, filteredInsights, selectedCategory, feedbackGiven, handleFeedback, avgConfidence }: any) => (
@@ -348,6 +349,7 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => 
   const [feedbackGiven, setFeedbackGiven] = useState<Record<string, 'positive' | 'negative'>>({});
   const [activeView, setActiveView] = useState<'insights' | 'intelligence' | 'recommendations'>('insights');
   const [insightsError, setInsightsError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
 
   // Research state management
   const researchThinking = useResearchThinking();
@@ -385,6 +387,7 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => 
   const handleGenerateInsights = async () => {
     console.log('AIInsightsPanel: handleGenerateInsights called for contact:', contact.id);
     setInsightsError(null);
+    clearKeyError();
     researchThinking.startResearch('🔍 Researching contact and company for insights...');
 
     try {
@@ -442,7 +445,7 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => 
         contact: contact.id
       });
       researchThinking.complete('❌ Failed to generate insights');
-      setInsightsError(error instanceof Error ? error.message : 'Failed to generate insights');
+      if (!captureKeyError(error)) setInsightsError(error instanceof Error ? error.message : 'Failed to generate insights');
     }
   };
 
@@ -649,6 +652,7 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => 
       </div>
 
       {/* Content Based on Active View */}
+      {keyError ? <ApiKeyRequired error={keyError} className="mb-4" /> : null}
       {insightsError && (
         <div role="alert" className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
           {insightsError}

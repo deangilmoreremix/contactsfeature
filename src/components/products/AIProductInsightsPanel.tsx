@@ -144,7 +144,7 @@ export function AIProductInsightsPanel({
               <Brain className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h3 className="text-white font-semibold">GPT-5.2 Product Intelligence</h3>
+              <h3 className="text-white font-semibold">AI Product Intelligence</h3>
               <p className="text-slate-300 text-sm">AI-powered match analysis and insights</p>
             </div>
           </div>

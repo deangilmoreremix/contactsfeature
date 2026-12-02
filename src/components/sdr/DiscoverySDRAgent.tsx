@@ -4,6 +4,7 @@ import { callNetlify, isDemoContact } from "../../utils/authedFetch";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface DiscoveryResponse {
   contactId: string;
@@ -35,11 +36,13 @@ export const DiscoverySDRAgent: React.FC<DiscoverySDRAgentProps> = ({ contact })
   const isDemo = isDemoContact(contact);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
   const [result, setResult] = useState<DiscoveryResponse | null>(null);
   const [showSettings, setShowSettings] = useState(false);
 
   const handleResearch = async () => {
     setError(null);
+    clearKeyError();
     setResult(null);
 
     if (!contactId) {
@@ -57,7 +60,7 @@ export const DiscoverySDRAgent: React.FC<DiscoverySDRAgentProps> = ({ contact })
       setResult(json);
     } catch (e: any) {
       console.error("[DiscoverySDRAgent] error:", e);
-      setError(e.message || "Failed to perform discovery research");
+      if (!captureKeyError(e)) setError(e.message || "Failed to perform discovery research");
     } finally {
       setLoading(false);
     }
@@ -108,6 +111,8 @@ export const DiscoverySDRAgent: React.FC<DiscoverySDRAgentProps> = ({ contact })
       <p style={{ marginTop: 0, marginBottom: 12, fontSize: 13, color: "#4a5568" }}>
         Research prospects and qualify leads with AI-powered intelligence gathering.
       </p>
+
+      {keyError ? <ApiKeyRequired error={keyError} /> : null}
 
       {error && (
         <div

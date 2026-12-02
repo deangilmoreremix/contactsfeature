@@ -41,10 +41,10 @@ exports.handler = withAuthQuota(async (event, user) => {
     // Route to appropriate AI provider
     switch (aiProvider) {
       case 'openai':
-        result = await analyzeWithOpenAI(deal, healthMetrics, analysisDepth, riskFactors);
+        result = await analyzeWithOpenAI(deal, healthMetrics, analysisDepth, riskFactors, user.id);
         break;
       default:
-        result = await analyzeWithOpenAI(deal, healthMetrics, analysisDepth, riskFactors);
+        result = await analyzeWithOpenAI(deal, healthMetrics, analysisDepth, riskFactors, user.id);
     }
 
     // Store health analysis
@@ -92,13 +92,9 @@ exports.handler = withAuthQuota(async (event, user) => {
   }
 });
 
-async function analyzeWithOpenAI(deal, healthMetrics, analysisDepth, riskFactors) {
+async function analyzeWithOpenAI(deal, healthMetrics, analysisDepth, riskFactors, userId) {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
+    // BYOK: the call below uses the requesting user's own OpenAI key (userId).
     const systemPrompt = `You are an expert deal health analyst. Assess deal viability, identify risks, and provide actionable recommendations for deal progression and risk mitigation.`;
 
     const userPrompt = `Analyze the health of this deal:
@@ -144,6 +140,7 @@ Generate comprehensive health analysis with:
 }`;
 
     const { json: content } = await createResponse({
+      userId,
       task: 'analysis',
       instructions: systemPrompt,
       input: userPrompt,

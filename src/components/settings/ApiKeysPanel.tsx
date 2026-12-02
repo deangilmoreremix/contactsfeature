@@ -115,7 +115,7 @@ const ProviderCard: React.FC<{
 
   return (
     <section
-      aria-label={`${info.name} API key`}
+      aria-label={`${info.name} key settings`}
       className={`rounded-xl border p-4 bg-white dark:bg-gray-800 ${
         highlighted ? 'border-amber-400 ring-2 ring-amber-300 dark:ring-amber-600' : 'border-gray-200 dark:border-gray-700'
       }`}
@@ -151,7 +151,7 @@ const ProviderCard: React.FC<{
             <input
               ref={inputRef}
               id={inputId}
-              name={`${info.id}-key-${Math.random().toString(36).slice(2, 8)}`}
+              name={`${info.id}-secret`}
               type={show ? 'text' : 'password'}
               value={value}
               onChange={(e) => setValue(e.target.value)}

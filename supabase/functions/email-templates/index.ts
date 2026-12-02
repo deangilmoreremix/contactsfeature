@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createJson } from "../_shared/responses.ts";
+import { keyForRequest } from "../_shared/userKeys.ts";
 import { isDemoRequest } from "../_shared/demo.ts";
 import { HttpError, UUID_RE, capArray, capString, consumeQuota, handleError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
@@ -53,7 +54,6 @@ Deno.serve(withCors(async (req: Request) => {
     }
 
     if (req.method === "POST") {
-      const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
       const __body = await readJsonLimited(req, 1_000_000);
       const requestBody = __body
       const {
@@ -87,9 +87,10 @@ Deno.serve(withCors(async (req: Request) => {
         );
       }
 
-      if (action === "generate" && aiGenerate && openaiApiKey) {
-        // Charged before OpenAI; demo requests returned above.
+      if (action === "generate" && aiGenerate) {
+        // Optional quota (AI_QUOTA_ENABLED) then BYOK: the caller's own OpenAI key (no key -> HTTP 402).
         await consumeQuota(auth);
+        const openaiApiKey = await keyForRequest(auth.user.id);
         const systemPrompt = `You are an expert email template designer for B2B sales. Create professional, reusable email templates with:
 - Clear, engaging subject lines
 - Proper variable placeholders (use {{variable_name}} format)
@@ -121,6 +122,7 @@ Template should:
 Return ONLY valid JSON, no other text.`;
 
         const generatedTemplate = await createJson({
+          apiKey: openaiApiKey,
           tier: "fast",
           instructions: systemPrompt,
           input: userPrompt,

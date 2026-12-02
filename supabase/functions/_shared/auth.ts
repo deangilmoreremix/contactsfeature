@@ -3,12 +3,14 @@
  *
  * Why this exists: signup is open and the anon key is public, so a "valid JWT" is not a security
  * boundary. Every function that touches data or OpenAI must resolve the caller with
- * `auth.getUser()` (requireUser) and, for AI work, consume a per-user daily quota first.
+ * `auth.getUser()` (requireUser). AI calls use the CALLER's own OpenAI key (BYOK, see userKeys.ts);
+ * an optional per-user daily quota (AI_QUOTA_ENABLED === 'true') can additionally be enforced.
  *
  * Errors: never return raw upstream (OpenAI / Postgres) error text. Use `jsonError` / `handleError`,
  * which log the detail server-side with a request id and return a generic message.
  */
 import { createClient, type SupabaseClient, type User } from "https://esm.sh/@supabase/supabase-js@2";
+import { bindRequestUser, isUserKeyError, runWithKeyContext } from "./userKeys.ts";
 
 // ---------------------------------------------------------------------------
 // CORS
@@ -78,6 +80,15 @@ export function jsonOk(body: unknown, req?: Request, status = 200): Response {
  * (validation / auth / quota). Everything else is logged and replaced by a generic message.
  */
 export function handleError(err: unknown, requestId: string, fn: string, req?: Request): Response {
+  if (isUserKeyError(err)) {
+    // BYOK: 402 {error, code, provider} for NO_API_KEY / INVALID_API_KEY / PROVIDER_QUOTA (500 if the key store is misconfigured).
+    const body = err.toBody();
+    if (err.status >= 500) console.error(`[${fn}] ${requestId} key service unavailable`);
+    return new Response(JSON.stringify({ ...body, requestId }), {
+      status: err.status,
+      headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+    });
+  }
   if (err instanceof HttpError) {
     if (err.status >= 500) console.error(`[${fn}] ${requestId}`, err);
     return jsonError(err.status, err.message, requestId, req);
@@ -131,11 +142,22 @@ export async function requireUser(req: Request): Promise<AuthContext> {
   });
   const { data, error } = await userClient.auth.getUser(token);
   if (error || !data?.user) throw new HttpError(401, "Authentication required");
+  // BYOK: record the verified user for this request so shared AI helpers resolve THIS user's key.
+  bindRequestUser(data.user.id);
   return { user: data.user, userClient, token, authHeader };
 }
 
-/** Per-user daily AI quota (AI_DAILY_QUOTA, default 500). Throws 429 when exceeded. */
+/** The per-user AI quota is optional (users spend their own credits): enforced only when AI_QUOTA_ENABLED === 'true'. */
+export function isQuotaEnabled(): boolean {
+  return Deno.env.get("AI_QUOTA_ENABLED") === "true";
+}
+
+/**
+ * Optional per-user daily AI quota (AI_DAILY_QUOTA, default 500). A no-op, with no RPC, unless
+ * AI_QUOTA_ENABLED === 'true'. When enabled it fails closed: 503 if the quota RPC is unavailable, 429 when exceeded.
+ */
 export async function consumeQuota(ctx: AuthContext): Promise<void> {
+  if (!isQuotaEnabled()) return;
   const parsed = parseInt(Deno.env.get("AI_DAILY_QUOTA") ?? "", 10);
   const limit = Number.isFinite(parsed) && parsed > 0 ? parsed : 500;
   const { data, error } = await ctx.userClient.rpc("consume_ai_quota", { p_limit: limit });
@@ -147,7 +169,7 @@ export async function consumeQuota(ctx: AuthContext): Promise<void> {
   if (data !== true) throw new HttpError(429, "Daily AI usage limit reached. Please try again tomorrow.");
 }
 
-/** requireUser + consumeQuota. Call FIRST in the handler, before reading the body or calling OpenAI. */
+/** requireUser + (optional) consumeQuota. Call FIRST in the handler, before reading the body or calling OpenAI. */
 export async function requireUserWithQuota(req: Request): Promise<AuthContext> {
   const ctx = await requireUser(req);
   await consumeQuota(ctx);
@@ -235,7 +257,7 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 // Handler wrappers
 // ---------------------------------------------------------------------------
 
-/** Quota is charged unless the caller explicitly sent `demo: true` (demo paths never reach OpenAI). */
+/** Quota (when enabled) is charged unless the caller explicitly sent `demo: true` (demo paths never reach OpenAI). */
 export async function consumeQuotaUnlessDemo(ctx: AuthContext, body: unknown): Promise<void> {
   if (body && typeof body === "object" && (body as Record<string, unknown>)['demo'] === true) return;
   await consumeQuota(ctx);
@@ -251,7 +273,8 @@ export function withCors(
 ): (req: Request) => Promise<Response> {
   return async (req: Request) => {
     if (req.method === "OPTIONS") return preflight(req, methods);
-    const res = await handler(req);
+    // Per-request context so requireUser() can bind the verified user for BYOK key resolution.
+    const res = await runWithKeyContext(() => handler(req));
     const headers = new Headers(res.headers);
     for (const key of [...headers.keys()]) {
       if (key.toLowerCase().startsWith("access-control-")) headers.delete(key);

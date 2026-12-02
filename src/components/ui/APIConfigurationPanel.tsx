@@ -11,15 +11,17 @@ import {
   AlertCircle,
   Loader2,
   Eye,
-  EyeOff
+  EyeOff,
+  KeyRound
 } from 'lucide-react';
+import { ApiKeysPanel } from '../settings/ApiKeysPanel';
 
 interface APIConfigurationPanelProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-type ProviderType = 'email' | 'sms';
+type ProviderType = 'ai' | 'email' | 'sms';
 
 interface APIConfig {
   email: {
@@ -46,7 +48,7 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
   isOpen,
   onClose
 }) => {
-  const [activeTab, setActiveTab] = useState<ProviderType>('email');
+  const [activeTab, setActiveTab] = useState<ProviderType>('ai');
   const [config, setConfig] = useState<APIConfig>({
     email: {
       provider: 'sendgrid',
@@ -202,7 +204,7 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
                 API Configuration
               </h3>
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Configure email and SMS service integrations
+                Add your AI keys and configure email and SMS integrations
               </p>
             </div>
           </div>
@@ -216,6 +218,17 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
 
         {/* Tab Navigation */}
         <div className="flex border-b border-gray-200 dark:border-gray-700">
+          <button
+            onClick={() => setActiveTab('ai')}
+            className={`flex-1 flex items-center justify-center space-x-2 py-4 px-6 font-medium transition-colors ${
+              activeTab === 'ai'
+                ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50 dark:bg-purple-900/20'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            }`}
+          >
+            <KeyRound className="w-4 h-4" />
+            <span>AI Keys</span>
+          </button>
           <button
             onClick={() => setActiveTab('email')}
             className={`flex-1 flex items-center justify-center space-x-2 py-4 px-6 font-medium transition-colors ${
@@ -242,6 +255,8 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
+          {activeTab === 'ai' && <ApiKeysPanel />}
+
           {activeTab === 'email' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

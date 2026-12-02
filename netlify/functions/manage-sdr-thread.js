@@ -36,7 +36,7 @@ async function getOrCreateThread(leadId, user) {
   }
   if (existingThread) {
     // Legacy Assistants thread id (thread_...): replace with a Responses conversation.
-    const migrated = await createConversation({ lead_id: String(leadId), agent: 'sdr_autopilot' });
+    const migrated = await createConversation({ lead_id: String(leadId), agent: 'sdr_autopilot' }, { userId: user.id });
     const { error: updateError } = await supabase
       .from('agent_threads')
       .update({ thread_id: migrated, updated_at: new Date().toISOString() })
@@ -47,7 +47,7 @@ async function getOrCreateThread(leadId, user) {
   }
 
   // OpenAI Conversations (Responses API) replace the deprecated Assistants threads.
-  const conversationId = await createConversation({ lead_id: String(leadId), agent: 'sdr_autopilot' });
+  const conversationId = await createConversation({ lead_id: String(leadId), agent: 'sdr_autopilot' }, { userId: user.id });
 
   const { error: insertError } = await supabase
     .from('agent_threads')
@@ -96,7 +96,7 @@ async function cleanupOldThreads(daysOld, user) {
 
   for (const thread of oldThreads) {
     try {
-      if (String(thread.thread_id).startsWith('conv_')) await deleteConversation(thread.thread_id);
+      if (String(thread.thread_id).startsWith('conv_')) await deleteConversation(thread.thread_id, { userId: user.id });
     } catch (_deleteErr) {
       // conversations may already be expired/deleted
     }

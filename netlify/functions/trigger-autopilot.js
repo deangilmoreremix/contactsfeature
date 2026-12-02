@@ -76,6 +76,8 @@ async function logAgentActivity(contactId, userId, stateId, level, message) {
 }
 
 async function generateEmailWithAI(contact, stage, followUpCount, persona, customInstructions) {
+  // BYOK: the contact's owner pays with their own OpenAI key (also for background runs).
+  const ownerId = contact.user_id;
   const model = process.env.SMARTCRM_MODEL || 'gpt-5.2';
   const contactName = contact.firstname || contact.name || 'there';
   const company = contact.company || 'your company';
@@ -147,7 +149,7 @@ Return JSON with "subject" and "body" fields only.`;
       { role: 'system', content: withUntrustedNotice('You are an expert SDR (Sales Development Representative) AI. Generate personalized, human-sounding sales emails. Always return valid JSON with "subject" and "body" fields.') },
       { role: 'user', content: prompt },
     ],
-    { model, temperature: 0.7, maxTokens: 1000 }
+    { userId: ownerId, model, temperature: 0.7, maxTokens: 1000 }
   );
 
   return parseJSONResponse(content, {

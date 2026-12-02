@@ -135,7 +135,7 @@ Return JSON with "subject" and "body" fields.`;
         { role: 'system', content: withUntrustedNotice('You are a skilled SDR handling inbound replies. Be helpful, concise, and human. Return valid JSON.') },
         { role: 'user', content: prompt },
       ],
-      { tier: 'default', maxTokens: 800 }
+      { userId: user.id, tier: 'default', maxTokens: 800 }
     );
 
     return parseJSONResponse(content, null);

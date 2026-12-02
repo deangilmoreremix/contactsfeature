@@ -158,6 +158,7 @@ ${JSON.stringify(history || [], null, 2)}
 Provide: a short summary of why deals like this are won or lost, 3-5 top scripts, the likely objections with responses, and a follow-up cadence.`;
 
     const result = await createResponse({
+      userId: user.id,
       tier: 'thinking',
       instructions: 'You are a sales enablement strategist for a solo founder. Be concrete, concise and honest about what the data does not show.',
       input: prompt,

@@ -3,6 +3,7 @@
  * Works with SSE (Server-Sent Events) from Netlify functions
  */
 
+import { ApiCallError, apiKeyErrorFields } from '../utils/authedFetch';
 import { useState, useCallback, useRef } from 'react';
 import { logger } from '../services/logger.service';
 
@@ -17,7 +18,7 @@ export interface StreamingState<T = any> {
 
 export interface UseStreamingAIOptions {
   onComplete?: (data: any) => void;
-  onError?: (error: string) => void;
+  onError?: (error: string, cause?: unknown) => void;
   onProgress?: (progress: number, message?: string) => void;
 }
 
@@ -73,7 +74,8 @@ export function useStreamingAI<T = any>(options: UseStreamingAIOptions = {}) {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ error: 'Request failed' }));
-        throw new Error(errorData.error || errorData.details || `HTTP ${response.status}`);
+        const f = apiKeyErrorFields(response.status, errorData);
+        throw new ApiCallError(errorData.error || errorData.details || `HTTP ${response.status}`, response.status, f.code, f.provider);
       }
 
       options.onProgress?.(10, 'Connected to AI...');
@@ -156,7 +158,7 @@ export function useStreamingAI<T = any>(options: UseStreamingAIOptions = {}) {
         error: errorMessage,
       }));
 
-      options.onError?.(errorMessage);
+      options.onError?.(errorMessage, error);
       logger.error('Streaming AI request failed', error instanceof Error ? error : new Error(errorMessage));
       
       return null;

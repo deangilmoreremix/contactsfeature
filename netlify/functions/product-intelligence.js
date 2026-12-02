@@ -151,7 +151,7 @@ function toAnalysisResults(json, fileName) {
   };
 }
 
-exports.handler = withAuthQuota(async (event) => {
+exports.handler = withAuthQuota(async (event, user) => {
   const body = parseJsonBody(event);
   if (!body) return errorResponse(400, 'Invalid JSON body');
 
@@ -192,6 +192,7 @@ exports.handler = withAuthQuota(async (event) => {
 
   try {
     const response = await createResponse({
+      userId: user.id,
       tier: 'analysis',
       instructions: INSTRUCTIONS,
       input: [{ role: 'user', content }],

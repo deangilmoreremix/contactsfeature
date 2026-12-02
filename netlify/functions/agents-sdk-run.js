@@ -11,15 +11,16 @@
  *   (returns proposed times only, writes nothing).
  *
  * The SDK is ESM-only; it is loaded with a dynamic import() so this CommonJS file bundles under Netlify's esbuild.
- * It uses the server OPENAI_API_KEY (never the browser's) with the Responses API, and tracing export is disabled
- * so CRM data is not uploaded to the OpenAI traces dashboard.
+ * BYOK: each run gets its own Runner + OpenAIProvider built with the authenticated user's OpenAI key (never a
+ * process-wide default key, since concurrent requests belong to different users). It uses the Responses API, and
+ * tracing export is disabled so CRM data is not uploaded to the OpenAI traces dashboard.
  */
 const { supabase } = require('./_supabaseClient');
 const { CORS_HEADERS, errorResponse } = require('./_auth');
 const { serverError, aiError } = require('./_errors');
 const { UNTRUSTED_NOTICE, textToSafeHtml } = require('./_untrusted');
 const { withAuthQuota } = require('./_quota');
-const { resolveTier } = require('./_responses');
+const { resolveTier, resolveOpenAIKey } = require('./_responses');
 const { buildSdrSystemPrompt } = require('./_streamingUtils');
 const { getGTMPrompt } = require('./_gtmPrompts');
 const { AE_INSTRUCTIONS } = require('./run-ae-agent');
@@ -309,10 +310,9 @@ const AGENT_KEYS = [...Object.keys(SDR_SPECIALISTS), 'ae'];
 
 let sdkPromise = null;
 
-/** Composes the SDK namespace and points it at the server key / Responses API with trace export disabled. */
+/** Composes the SDK namespace (Responses API, trace export disabled). No API key is set globally: see runForUser. */
 function buildSdk(agents, zodMod) {
   const sdk = { ...agents, zod: zodMod || agents.zod };
-  if (typeof agents.setDefaultOpenAIKey === 'function') agents.setDefaultOpenAIKey(process.env.OPENAI_API_KEY);
   if (typeof agents.setOpenAIAPI === 'function') agents.setOpenAIAPI('responses');
   if (typeof agents.setTracingDisabled === 'function') agents.setTracingDisabled(true);
   return sdk;
@@ -324,6 +324,23 @@ async function loadSdk() {
       .catch((err) => { sdkPromise = null; throw err; });
   }
   return sdkPromise;
+}
+
+/**
+ * Runs an agent with ONE user's key: a fresh Runner whose model provider carries that key. Nothing global is
+ * mutated, so concurrent requests from different users can never see each other's key.
+ */
+async function runForUser(sdk, agent, input, apiKey, runOptions) {
+  if (typeof sdk.Runner === 'function' && typeof sdk.OpenAIProvider === 'function') {
+    const provider = new sdk.OpenAIProvider({ apiKey, useResponses: true });
+    const runner = new sdk.Runner({ modelProvider: provider, tracingDisabled: true });
+    try {
+      return await runner.run(agent, input, runOptions);
+    } finally {
+      if (typeof provider.close === 'function') await provider.close().catch(() => {});
+    }
+  }
+  return sdk.run(agent, input, runOptions); // injected test SDKs without Runner/OpenAIProvider
 }
 
 /* ------------------------------------------------------------------ trace summary */
@@ -376,7 +393,6 @@ exports.handler = withAuthQuota(async (event, user) => {
   if (body.tier !== undefined && !TIER_NAMES.includes(body.tier)) {
     return errorResponse(400, `tier must be one of: ${TIER_NAMES.join(', ')}`);
   }
-  if (!process.env.OPENAI_API_KEY) return errorResponse(500, 'OPENAI_API_KEY is not configured on the server');
 
   const maxTurns = clampMaxTurns(body.maxTurns);
   const prefs = extractPreferences(body);
@@ -384,6 +400,9 @@ exports.handler = withAuthQuota(async (event, user) => {
   const triageTier = resolveTier('default');
 
   try {
+    // BYOK: the user's own OpenAI key (402 NO_API_KEY when none is saved).
+    const apiKey = await resolveOpenAIKey({ userId: user.id });
+
     // Ownership checks up front so the model never sees another user's data.
     let contact = null;
     let deal = null;
@@ -410,7 +429,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       deal ? `Deal (id ${deal.id}): ${JSON.stringify(publicDeal(deal))}` : null,
     ].filter(Boolean).join('\n');
 
-    const result = await sdk.run(startAgent, `${context}\n\nRequest: ${input}`, { maxTurns });
+    const result = await runForUser(sdk, startAgent, `${context}\n\nRequest: ${input}`, apiKey, { maxTurns });
 
     return {
       statusCode: 200,

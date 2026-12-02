@@ -66,7 +66,7 @@ Return JSON with "overview", "swot" (object with arrays), "competitiveAdvantages
 
     const content = await callOpenAI(
       [{ role: 'user', content: prompt }],
-      { model: sdrModel, temperature, maxTokens, webSearch: true }
+      { userId: user.id, model: sdrModel, temperature, maxTokens, webSearch: true }
     );
 
     const parsed = parseJSONResponse(content, {

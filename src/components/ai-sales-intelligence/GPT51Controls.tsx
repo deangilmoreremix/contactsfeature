@@ -185,7 +185,7 @@ export const GPT51Controls: React.FC<GPT51ControlsProps> = ({
 
         {/* Settings Info */}
         <div className="text-xs text-gray-500 bg-gray-50 p-3 rounded-lg">
-          <strong>Current Settings:</strong> Reasoning: {reasoningEffort} | Verbosity: {verbosity} | Model: gpt-5.2
+          <strong>Current Settings:</strong> Reasoning: {reasoningEffort} | Verbosity: {verbosity} | Model: selected on the server
           <br />
           <strong>Note:</strong> These controls demonstrate GPT-5.1's new reasoning and verbosity parameters for optimized AI responses.
         </div>

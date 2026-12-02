@@ -17,6 +17,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer,
   PieChart, Pie, Cell, Area, AreaChart, Tooltip,
 } from 'recharts';
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface ContactAnalyticsProps {
   contact: Contact;
@@ -119,6 +120,7 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
   const [analysis, setAnalysis] = useState<AIAnalysis | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
 
   const loadActivities = useCallback(async () => {
     setLoadingData(true);
@@ -145,6 +147,7 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
   const handleGeneratePredictions = async () => {
     setAnalyzing(true);
     setAnalysisError(null);
+    clearKeyError();
     try {
       if (isDemoContact(contact)) {
         await demoDelay(1200);
@@ -174,7 +177,7 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
       setAnalysis(result);
     } catch (err) {
       console.error('Failed to generate predictions:', err);
-      setAnalysisError(err instanceof Error ? err.message : 'Failed to generate predictions');
+      if (!captureKeyError(err)) setAnalysisError(err instanceof Error ? err.message : 'Failed to generate predictions');
     } finally {
       setAnalyzing(false);
     }
@@ -258,6 +261,7 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
       {dataError && (
         <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">{dataError}</div>
       )}
+      {keyError ? <ApiKeyRequired error={keyError} /> : null}
       {analysisError && (
         <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">{analysisError}</div>
       )}

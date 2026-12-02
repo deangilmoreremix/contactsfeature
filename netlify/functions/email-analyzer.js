@@ -40,10 +40,10 @@ exports.handler = withAuthQuota(async (event, user) => {
     // Route to appropriate AI provider
     switch (aiProvider) {
       case 'openai':
-        result = await analyzeWithOpenAI(content, recipient, analysisType);
+        result = await analyzeWithOpenAI(content, recipient, analysisType, user.id);
         break;
       default:
-        result = await analyzeWithOpenAI(content, recipient, analysisType);
+        result = await analyzeWithOpenAI(content, recipient, analysisType, user.id);
     }
 
     // Store analysis results
@@ -92,13 +92,9 @@ exports.handler = withAuthQuota(async (event, user) => {
   }
 });
 
-async function analyzeWithOpenAI(content, recipient, analysisType) {
+async function analyzeWithOpenAI(content, recipient, analysisType, userId) {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
+    // BYOK: the call below uses the requesting user's own OpenAI key (userId).
     const systemPrompt = `You are an expert email analyst specializing in B2B sales communication. Analyze emails for sentiment, engagement potential, improvement opportunities, and response strategies.`;
 
     const userPrompt = `Analyze this email for ${analysisType} insights:
@@ -119,6 +115,7 @@ Provide analysis in JSON format with:
 }`;
 
     const { text } = await createResponse({
+      userId,
       task: 'analysis',
       instructions: systemPrompt,
       input: userPrompt,

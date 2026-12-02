@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createStructured, UNTRUSTED_DATA_NOTICE } from "../_shared/responses.ts";
+import { isUserKeyError } from "../_shared/userKeys.ts";
 import {
   consumeQuota,
   corsHeaders,
@@ -7,6 +8,7 @@ import {
   jsonError,
   newRequestId,
   preflight,
+  withCors,
   readJsonLimited,
   requireUser,
 } from "../_shared/auth.ts";
@@ -107,7 +109,7 @@ function demoResponse(agentKey: string, agentName: string, startedAt: number) {
   };
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return preflight(req);
   currentReq = req;
   currentRequestId = newRequestId();
@@ -215,11 +217,12 @@ Deno.serve(async (req: Request) => {
         summary: string; output_text: string;
         recommended_actions: Array<{ title: string; description: string; priority: string }>;
         insights: Array<{ type: string; detail: string }>;
-      }>({ tier: "thinking", instructions, input: prompt, schema: RESULT_SCHEMA, schemaName: "agent_result", maxOutputTokens: 2500 });
+      }>({ userId: user.id, tier: "thinking", instructions, input: prompt, schema: RESULT_SCHEMA, schemaName: "agent_result", maxOutputTokens: 2500 });
       result = out.data;
       model = out.model;
       responseId = out.responseId;
     } catch (err) {
+      if (isUserKeyError(err)) throw err; // BYOK: HTTP 402 via handleError (no audit row for a missing key)
       console.error(`[agent-runner] ${requestId} run failed:`, err);
       failure = "Agent run failed";
     }
@@ -263,4 +266,4 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     return handleError(error, requestId, "agent-runner", req);
   }
-});
+}));

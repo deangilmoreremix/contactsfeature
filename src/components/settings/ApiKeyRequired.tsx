@@ -44,3 +44,21 @@ export const ApiKeyRequired: React.FC<{ error: unknown; className?: string }> = 
 };
 
 export default ApiKeyRequired;
+
+/**
+ * Per-panel helper: `const { keyError, captureKeyError, clearKeyError } = useKeyError();`
+ * In a catch block: `if (!captureKeyError(err)) setError(msg);` then render `<ApiKeyRequired error={keyError} />`.
+ */
+export function useKeyError() {
+  const [keyError, setKeyError] = React.useState<unknown>(null);
+  const captureKeyError = React.useCallback((err: unknown): boolean => {
+    if (isApiKeyError(err)) {
+      setKeyError(err);
+      return true;
+    }
+    setKeyError(null);
+    return false;
+  }, []);
+  const clearKeyError = React.useCallback(() => setKeyError(null), []);
+  return { keyError, captureKeyError, clearKeyError };
+}

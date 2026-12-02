@@ -3,7 +3,8 @@ import { loadPanelSettings, savePanelSettings } from './settingsStorage';
 import { errorMessage } from '../../utils/authedFetch';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { Settings, Brain, Zap, Clock, Target, Save, RotateCcw } from 'lucide-react';
+import { useApiKeyPromptStore } from '../../store/apiKeyPromptStore';
+import { KeyRound, Settings, Brain, Zap, Clock, Target, Save, RotateCcw } from 'lucide-react';
 
 interface AISettings {
   model: 'gpt-5.2' | 'gpt-5.2-thinking' | 'gpt-5.2-instant' | 'gpt-5.2-pro';
@@ -132,25 +133,23 @@ export const AISettingsPanel: React.FC<AISettingsPanelProps> = ({
           </div>
         ) : (
           <div className="p-6 space-y-6">
-            {/* AI Model Selection */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-                <Brain className="w-4 h-4 inline mr-2" />
-                AI Model
-              </label>
-              <select
-                value={settings.model}
-                onChange={(e) => updateSetting('model', e.target.value as AISettings['model'])}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-              >
-                <option value="gpt-5.2">GPT-5.2 (Balanced, recommended)</option>
-                <option value="gpt-5.2-thinking">GPT-5.2 Thinking (Deep reasoning)</option>
-                <option value="gpt-5.2-instant">GPT-5.2 Instant (Fast)</option>
-                <option value="gpt-5.2-pro">GPT-5.2 Pro (Heavy analytics)</option>
-              </select>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Choose the AI model for generating content
+            {/* Models are chosen server-side; the user only supplies their own key */}
+            <div className="rounded-lg border border-purple-200 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/20 p-4">
+              <div className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-white">
+                <Brain className="w-4 h-4" />
+                AI provider key
+              </div>
+              <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">
+                Models are selected automatically for each task. AI features run on your own OpenAI key.
               </p>
+              <button
+                type="button"
+                onClick={() => useApiKeyPromptStore.getState().openPanel('openai')}
+                className="mt-2 inline-flex items-center gap-2 rounded-md bg-purple-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-purple-700"
+              >
+                <KeyRound className="w-3 h-3" />
+                Manage API keys
+              </button>
             </div>
 
             {/* Response Parameters */}

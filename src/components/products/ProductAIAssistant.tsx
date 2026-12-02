@@ -203,7 +203,7 @@ What would you like help with?`,
           </div>
           <div>
             <h3 className="text-white font-semibold text-sm">AI Product Assistant</h3>
-            <p className="text-blue-100 text-xs">Powered by GPT-5.2</p>
+            <p className="text-blue-100 text-xs">Powered by your OpenAI key</p>
           </div>
         </div>
         <div className="flex items-center gap-1">

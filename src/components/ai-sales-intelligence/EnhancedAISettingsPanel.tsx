@@ -50,7 +50,7 @@ export const EnhancedAISettingsPanel: React.FC<EnhancedAISettingsPanelProps> = (
             </div>
             <div>
               <h2 className="text-xl font-semibold text-gray-900">Enhanced AI Settings</h2>
-              <p className="text-sm text-gray-600">Configure AI models and GPT-5.2 SDR Autopilot</p>
+              <p className="text-sm text-gray-600">Configure AI and SDR Autopilot</p>
             </div>
           </div>
           <button

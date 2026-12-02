@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { createStructured } from "../_shared/responses.ts"
+import { createStructured, failFromResponse, resolveOpenAiKey } from "../_shared/responses.ts"
+import { isUserKeyError } from "../_shared/userKeys.ts"
 import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
@@ -50,13 +51,14 @@ serve(withCors(async (req) => {
     const instructions = buildChatInstructions(crmContext, chatContext)
 
     if (stream) {
-      return await streamAiChat(message, priorMessages, instructions)
+      return await streamAiChat(message, priorMessages, instructions, auth.user.id)
     }
 
     try {
-      const response = await generateAiChatResponse(message, priorMessages, instructions)
+      const response = await generateAiChatResponse(message, priorMessages, instructions, auth.user.id)
       return jsonResponse(response)
     } catch (aiError) {
+      if (isUserKeyError(aiError)) throw aiError // BYOK: surfaces as HTTP 402 via handleError
       return aiFailure(aiError)
     }
   } catch (error) {
@@ -533,8 +535,9 @@ function buildChatInstructions(crm: any, context: any): string {
   return lines.join('\n\n')
 }
 
-async function generateAiChatResponse(message: string, history: Array<{ role: string; content: string }>, instructions: string) {
+async function generateAiChatResponse(message: string, history: Array<{ role: string; content: string }>, instructions: string, userId: string) {
   const { data: result, model } = await createStructured<any>({
+    userId, // BYOK: the caller's own OpenAI key
     tier: 'default',
     instructions: `${instructions}\n\nReturn the reply in "content", up to 3 short follow-up suggestions, and proposed actions from the allowed list.`,
     input: [...history, { role: 'user', content: message.slice(0, 8000) }],
@@ -564,9 +567,9 @@ async function generateAiChatResponse(message: string, history: Array<{ role: st
  *   data: {"type":"done","content":"","done":true,"metadata":{...}}
  *   data: {"type":"error","content":"...","done":true}
  */
-async function streamAiChat(message: string, history: Array<{ role: string; content: string }>, instructions: string) {
-  const apiKey = Deno.env.get('OPENAI_API_KEY')
-  if (!apiKey) return jsonResponse({ error: 'AI request failed' }, 500)
+async function streamAiChat(message: string, history: Array<{ role: string; content: string }>, instructions: string, userId: string) {
+  // BYOK: the caller's own OpenAI key (throws NO_API_KEY -> HTTP 402 via handleError)
+  const apiKey = await resolveOpenAiKey({ userId })
 
   const abort = new AbortController()
   let upstream: Response
@@ -589,9 +592,8 @@ async function streamAiChat(message: string, history: Array<{ role: string; cont
     return aiFailure(err)
   }
 
-  if (!upstream.ok || !upstream.body) {
-    return aiFailure(new Error(`OpenAI API error: ${await upstream.text().catch(() => upstream.statusText)}`))
-  }
+  if (!upstream.ok) await failFromResponse(upstream, userId) // 401 -> INVALID_API_KEY, quota -> PROVIDER_QUOTA (402), else 502
+  if (!upstream.body) return aiFailure(new Error('OpenAI returned no response body'))
 
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()

@@ -41,10 +41,10 @@ exports.handler = withAuthQuota(async (event, user) => {
     // Route to appropriate AI provider
     switch (aiProvider) {
       case 'openai':
-        result = await generateWithOpenAI(contact, nurtureStrategy, timeframe, businessGoals);
+        result = await generateWithOpenAI(contact, nurtureStrategy, timeframe, businessGoals, user.id);
         break;
       default:
-        result = await generateWithOpenAI(contact, nurtureStrategy, timeframe, businessGoals);
+        result = await generateWithOpenAI(contact, nurtureStrategy, timeframe, businessGoals, user.id);
     }
 
     // Store nurturing strategy
@@ -91,13 +91,9 @@ exports.handler = withAuthQuota(async (event, user) => {
   }
 });
 
-async function generateWithOpenAI(contact, nurtureStrategy, timeframe, businessGoals) {
+async function generateWithOpenAI(contact, nurtureStrategy, timeframe, businessGoals, userId) {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
+    // BYOK: the call below uses the requesting user's own OpenAI key (userId).
     const systemPrompt = `You are an expert lead nurturing strategist. Create comprehensive nurture campaigns that build relationships, establish thought leadership, and guide prospects through the buyer's journey.`;
 
     const userPrompt = `Create a ${nurtureStrategy} lead nurturing strategy for this contact:
@@ -135,6 +131,7 @@ Generate nurturing strategy with:
 }`;
 
     const { text } = await createResponse({
+      userId,
       task: 'communication',
       instructions: systemPrompt,
       input: userPrompt,

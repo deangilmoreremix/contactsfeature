@@ -70,12 +70,22 @@ function withAuth(handler) {
     if (error) return withCors(event, error);
 
     // Every response (including early returns and uncaught errors) carries the CORS headers for this origin.
-    try {
-      return withCors(event, await handler(event, user));
-    } catch (err) {
-      const { serverError } = require('./_errors');
-      return withCors(event, serverError('withAuth', err));
-    }
+    const { runWithRequestContext, getProviderError } = require('./_requestContext');
+    return runWithRequestContext(async () => {
+      try {
+        const response = await handler(event, user);
+        // A handler that swallowed a BYOK key problem into a generic failure still reports it as a 402.
+        if (response && response.statusCode >= 400) {
+          const { byokResponse } = require('./_errors');
+          const byok = byokResponse(getProviderError());
+          if (byok) return withCors(event, byok);
+        }
+        return withCors(event, response);
+      } catch (err) {
+        const { serverError } = require('./_errors');
+        return withCors(event, serverError('withAuth', err));
+      }
+    });
   };
 }
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useEmailAI } from '../../hooks/useEmailAI';
+import { ApiKeyRequired } from '../settings/ApiKeyRequired';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types';
@@ -16,7 +17,7 @@ export const AIEmailGenerator: React.FC<AIEmailGeneratorProps> = ({
   onSave,
   className = ''
 }) => {
-  const { generateEmail, isGenerating, emailComposition, error } = useEmailAI();
+  const { generateEmail, isGenerating, emailComposition, error, keyError } = useEmailAI();
   
   const [emailPurpose, setEmailPurpose] = useState('introduction');
   const [emailTone, setEmailTone] = useState('professional');
@@ -201,7 +202,7 @@ export const AIEmailGenerator: React.FC<AIEmailGeneratorProps> = ({
         </ModernButton>
 
         {/* Error Message */}
-        {error && (
+        {keyError ? <ApiKeyRequired error={keyError} /> : error && (
           <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm flex items-center">
             <AlertCircle className="w-4 h-4 mr-2 flex-shrink-0" />
             <span>{error}</span>

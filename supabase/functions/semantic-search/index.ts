@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { HttpError, capString, consumeQuotaUnlessDemo, handleError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
-import { AiServiceError } from '../_shared/responses.ts'
+import { AiServiceError, failFromResponse, resolveOpenAiKey } from '../_shared/responses.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -71,9 +71,9 @@ const EMBED_BATCH = 128
 const embeddingCache = new Map<string, number[]>()
 const EMBEDDING_CACHE_LIMIT = 5000
 
-async function embedTexts(texts: string[]): Promise<number[][]> {
-  const apiKey = Deno.env.get('OPENAI_API_KEY')
-  if (!apiKey) throw new Error('OpenAI API key not configured')
+async function embedTexts(texts: string[], userId: string): Promise<number[][]> {
+  // BYOK: embeddings are billed to the caller's own OpenAI key (NO_API_KEY -> HTTP 402 via handleError)
+  const apiKey = await resolveOpenAiKey({ userId })
 
   const keyOf = (t: string) => `${EMBEDDING_MODEL}:${t}`
   const missing = Array.from(new Set(texts.filter((t) => !embeddingCache.has(keyOf(t)))))
@@ -85,10 +85,7 @@ async function embedTexts(texts: string[]): Promise<number[][]> {
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: EMBEDDING_MODEL, input: batch }),
     })
-    if (!res.ok) {
-      console.error('OpenAI embeddings HTTP', res.status, (await res.text()).slice(0, 1000))
-      throw new AiServiceError(`embeddings_http_${res.status}`)
-    }
+    if (!res.ok) await failFromResponse(res, userId) // 401 -> INVALID_API_KEY, quota -> PROVIDER_QUOTA, else AiServiceError
     const json = await res.json()
     const data: Array<{ index: number; embedding: number[] }> = json.data ?? []
     if (data.length !== batch.length) throw new AiServiceError('embeddings_bad_count')
@@ -306,7 +303,7 @@ async function performEmbeddingSearch(supabase: any, userId: string, query: stri
   let scored: Array<{ kind: Kind; item: any; score: number }> = []
   let embedded = false
   if (rows.length > 0) {
-    const vectors = await embedTexts([query, ...rows.map((r) => r.text)])
+    const vectors = await embedTexts([query, ...rows.map((r) => r.text)], userId)
     embedded = true
     const qv = vectors[0]
     scored = rows.map((r, i) => ({ kind: r.kind, item: r.item, score: Math.max(0, Math.min(1, cosine(qv, vectors[i + 1]))) }))

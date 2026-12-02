@@ -9,8 +9,10 @@ import {
   Shield,
   Save,
   RefreshCw,
-  Users
+  Users,
+  KeyRound
 } from 'lucide-react';
+import { ApiKeysPanel } from '../settings/ApiKeysPanel';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -18,7 +20,7 @@ interface SettingsModalProps {
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
-  const [activeTab, setActiveTab] = useState<'general' | 'ai' | 'notifications' | 'privacy' | 'users'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'keys' | 'ai' | 'notifications' | 'privacy' | 'users'>('general');
   const [settings, setSettings] = useState({
     // General Settings
     theme: 'system',
@@ -83,6 +85,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   const tabs = [
     { id: 'general', label: 'General', icon: Settings },
+    { id: 'keys', label: 'API Keys', icon: KeyRound },
     { id: 'ai', label: 'AI Settings', icon: Brain },
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'privacy', label: 'Privacy', icon: Shield },
@@ -189,6 +192,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
               </div>
             )}
 
+            {/* API Keys (bring your own key) */}
+            {activeTab === 'keys' && (
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">API Keys</h3>
+                <ApiKeysPanel />
+              </div>
+            )}
+
             {/* AI Settings */}
             {activeTab === 'ai' && (
               <div className="space-y-6">
@@ -228,18 +239,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       </label>
                     </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Preferred AI Provider</label>
-                      <select
-                        value={settings.preferredProvider}
-                        onChange={(e) => handleSettingChange('preferredProvider', e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      >
-                        <option value="auto">Auto (Recommended)</option>
-                        <option value="openai">OpenAI GPT-4</option>
-                        <option value="gemini">Google Gemini</option>
-                      </select>
-                    </div>
+                    <p className="text-xs text-gray-500">
+                      AI models are chosen automatically. Add your own OpenAI key under the API Keys tab to enable AI features.
+                    </p>
 
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Max Concurrent Requests</label>

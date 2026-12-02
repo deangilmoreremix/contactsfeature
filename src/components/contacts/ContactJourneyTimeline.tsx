@@ -29,6 +29,7 @@ import {
   Brain,
   BookOpen
 } from 'lucide-react';
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface JourneyEvent {
   id: string;
@@ -113,6 +114,7 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
     const [isUploading, setIsUploading] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [insightsError, setInsightsError] = useState<string | null>(null);
+    const { keyError, captureKeyError, clearKeyError } = useKeyError();
     const [showFileUpload, setShowFileUpload] = useState(false);
     const [filterType, setFilterType] = useState<string>('all');
     const [filterDateRange, setFilterDateRange] = useState<string>('all');
@@ -168,6 +170,7 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
     }
 
     setInsightsError(null);
+    clearKeyError();
     researchThinking.startResearch('Researching predictive journey insights...');
 
     try {
@@ -282,7 +285,7 @@ Ground every event in the contact record, their logged history, or the research.
     } catch (error) {
       console.error('Failed to generate predictive insights:', error);
       researchThinking.complete('❌ Failed to generate predictive insights');
-      setInsightsError(error instanceof Error ? error.message : 'Failed to generate predictive insights');
+      if (!captureKeyError(error)) setInsightsError(error instanceof Error ? error.message : 'Failed to generate predictive insights');
     }
   };
 
@@ -578,6 +581,7 @@ Ground every event in the contact record, their logged history, or the research.
             <User className="w-4 h-4" />
             <span>{contact.name}</span>
           </div>
+          {keyError ? <ApiKeyRequired error={keyError} /> : null}
           {insightsError && (
             <div role="alert" className="flex items-center space-x-2 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />

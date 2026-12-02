@@ -40,10 +40,10 @@ exports.handler = withAuthQuota(async (event, user) => {
     // Route to appropriate AI provider
     switch (aiProvider) {
       case 'openai':
-        result = await generateWithOpenAI(contact, meetingContext, questionType);
+        result = await generateWithOpenAI(contact, meetingContext, questionType, user.id);
         break;
       default:
-        result = await generateWithOpenAI(contact, meetingContext, questionType);
+        result = await generateWithOpenAI(contact, meetingContext, questionType, user.id);
     }
 
     // Store questions in database
@@ -88,13 +88,9 @@ exports.handler = withAuthQuota(async (event, user) => {
   }
 });
 
-async function generateWithOpenAI(contact, meetingContext, questionType) {
+async function generateWithOpenAI(contact, meetingContext, questionType, userId) {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
+    // BYOK: the call below uses the requesting user's own OpenAI key (userId).
     const systemPrompt = `You are an expert sales discovery specialist. Generate strategic discovery questions that uncover pain points, requirements, decision criteria, and success factors.`;
 
     const userPrompt = `Generate ${questionType} discovery questions for this contact:
@@ -115,6 +111,7 @@ Generate questions organized by category:
 Return as JSON with "questions" array containing objects with category, question, rationale, and priority.`;
 
     const { json: content } = await createResponse({
+      userId,
       task: 'communication',
       instructions: systemPrompt,
       input: userPrompt,

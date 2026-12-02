@@ -11,6 +11,7 @@ import {
   jsonOk,
   newRequestId,
   preflight,
+  withCors,
   readJsonLimited,
   requireUser,
 } from "../_shared/auth.ts";
@@ -25,7 +26,7 @@ interface AIAERequest {
   demo?: boolean;
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return preflight(req);
   const requestId = newRequestId();
 
@@ -105,6 +106,7 @@ ${customPrompt ? `Additional context: ${customPrompt}` : ""}
 Provide recommendations covering immediate tactics, strategic positioning, risk mitigation, timeline and milestones, and success metrics.`;
 
       const { data, model } = await createStructured<typeof content>({
+        userId: auth.user.id, // BYOK: the caller's own OpenAI key
         tier: "thinking",
         instructions,
         input,
@@ -153,4 +155,4 @@ Provide recommendations covering immediate tactics, strategic positioning, risk 
   } catch (error) {
     return handleError(error, requestId, "ai-ae", req);
   }
-});
+}));

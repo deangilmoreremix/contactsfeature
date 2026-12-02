@@ -54,9 +54,9 @@ function createStreamingHandler(generatorFn) {
 /**
  * Non-streaming handler for simple responses
  */
-async function createSimpleResponse({ instructions, input, model, tier, maxTokens = 2000, tools, jsonSchema }) {
+async function createSimpleResponse({ instructions, input, model, tier, maxTokens = 2000, tools, jsonSchema, userId, apiKey }) {
   // Non-streaming Responses API call (temperature is not supported on reasoning models).
-  return createResponse({ instructions, input, model, tier: tier || (model ? undefined : 'default'), maxTokens, tools, jsonSchema });
+  return createResponse({ instructions, input, model, tier: tier || (model ? undefined : 'default'), maxTokens, tools, jsonSchema, userId, apiKey });
 }
 
 /**

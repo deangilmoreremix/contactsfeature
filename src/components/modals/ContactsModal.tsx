@@ -8,6 +8,8 @@ import { ContactDetailView } from './ContactDetailView';
 import { ImportContactsModal } from './ImportContactsModal';
 import { NewContactModal } from './NewContactModal';
 import { SettingsModal } from './SettingsModal';
+import { ApiKeysModalHost } from '../settings/ApiKeysModal';
+import { ApiKeyFirstRunBanner } from '../settings/ApiKeyFirstRunBanner';
 import { ProductIntelligenceModal } from '../product-intelligence/ProductIntelligenceModal';
 import { EmailAgentsModal } from './EmailAgentsModal';
 import { SDRModal } from './SDRModal';
@@ -921,6 +923,8 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
             </div>
           </div>
 
+          <ApiKeyFirstRunBanner />
+
           {/* Contacts Content */}
           <div className="flex-1 overflow-hidden bg-gray-50 dark:bg-gray-900">
             {isLoadingContacts ? (
@@ -986,6 +990,8 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
           </AIProvider>
         </>
       )}
+
+      <ApiKeysModalHost />
 
       {/* Settings Modal */}
       <SettingsModal

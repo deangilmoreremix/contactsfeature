@@ -161,6 +161,7 @@ Return ONLY valid JSON with "subject" and "body" fields. Example: {"subject": "R
             let fullContent = '';
 
             for await (const chunk of createStreamingResponse({
+              userId: user.id,
               instructions: systemPrompt,
               input: userInput,
               model: sdrModel,
@@ -220,6 +221,7 @@ Return ONLY valid JSON with "subject" and "body" fields. Example: {"subject": "R
     // Non-streaming response
     let fullContent = '';
     for await (const chunk of createStreamingResponse({
+      userId: user.id,
       instructions: systemPrompt,
       input: userInput,
       model: sdrModel,

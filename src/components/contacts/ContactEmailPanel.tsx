@@ -35,6 +35,7 @@ import {
   Mail as MailIcon,
   Calendar
 } from 'lucide-react';
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface ContactEmailPanelProps {
   contact: Contact;
@@ -48,6 +49,7 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
   const [emailBody, setEmailBody] = useState('');
   const [isDrafting, setIsDrafting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
   const [isPreparingEmail, setIsPreparingEmail] = useState(false);
 
   // Toast notifications
@@ -79,6 +81,7 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
 
   const handleQuickGenerate = useCallback(async (purpose: 'introduction' | 'follow-up' | 'proposal') => {
     setError(null);
+    clearKeyError();
     researchThinking.startResearch(`🔍 Researching ${contact.company} for ${purpose} email...`);
 
     try {
@@ -128,7 +131,7 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : ERROR_MESSAGES.AI_ANALYSIS_FAILED;
       console.error('Quick email generation failed:', error);
-      setError(errorMessage);
+      if (!captureKeyError(error)) setError(errorMessage);
       researchThinking.complete('❌ Email generation failed');
     }
   }, [contact, performResearch, generateEmail, researchThinking]);
@@ -538,6 +541,7 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
       )}
 
       {/* Inline error display for specific operations */}
+      {keyError ? <ApiKeyRequired error={keyError} className="mt-4" /> : null}
       {error && (
         <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
           {error}

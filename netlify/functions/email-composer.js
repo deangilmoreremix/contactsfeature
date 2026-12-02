@@ -146,6 +146,7 @@ Return ONLY valid JSON with "subject" and "body" fields. Example: {"subject": "Q
             let fullContent = '';
 
             for await (const chunk of createStreamingResponse({
+              userId: user.id,
               instructions: systemPrompt,
               input: userInput,
               model,
@@ -225,6 +226,7 @@ Return ONLY valid JSON with "subject" and "body" fields. Example: {"subject": "Q
     // Non-streaming response
     let fullContent = '';
     for await (const chunk of createStreamingResponse({
+      userId: user.id,
       instructions: systemPrompt,
       input: userInput,
       model,

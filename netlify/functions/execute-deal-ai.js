@@ -80,7 +80,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       `Options: ${clip(options, MAX_OPTIONS_CHARS)}`,
     ].filter(Boolean).join('\n');
 
-    const response = await createResponse({ tier: 'fast', instructions: INSTRUCTIONS, input, maxOutputTokens: MAX_OUTPUT_TOKENS });
+    const response = await createResponse({ userId: user.id, tier: 'fast', instructions: INSTRUCTIONS, input, maxOutputTokens: MAX_OUTPUT_TOKENS });
     if (!response.text || !response.text.trim()) return errorResponse(502, 'The AI returned no text');
     return ok({ result: response.text, model: response.model });
   } catch (err) {

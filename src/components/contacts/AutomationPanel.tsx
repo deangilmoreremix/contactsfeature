@@ -32,6 +32,7 @@ import {
   Eye,
   X
 } from 'lucide-react';
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface AutomationRule {
     id: string;
@@ -461,6 +462,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
     const [suggestions, setSuggestions] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const { keyError, captureKeyError, clearKeyError } = useKeyError();
     const [isOptimizing, setIsOptimizing] = useState(false);
     const [ruleReviews, setRuleReviews] = useState<Record<string, { summary: string; improvements: string[] }>>({});
     const [draggedAction, setDraggedAction] = useState<{ automationId: string; actionIndex: number } | null>(null);
@@ -509,6 +511,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
     if (!rule) return;
     setIsOptimizing(true);
     setError(null);
+    clearKeyError();
     try {
       if (isDemoContact(contact)) {
         await demoDelay(1000);
@@ -532,7 +535,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
       setRuleReviews(prev => ({ ...prev, [ruleId]: review }));
     } catch (err) {
       console.error('Failed to optimize rule:', err);
-      setError(err instanceof Error ? err.message : 'Failed to review this automation');
+      if (!captureKeyError(err)) setError(err instanceof Error ? err.message : 'Failed to review this automation');
     } finally {
       setIsOptimizing(false);
     }
@@ -544,6 +547,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
      try {
        setLoading(true);
        setError(null);
+       clearKeyError();
 
        researchThinking.moveToAnalyzing('🌐 Analyzing company news and industry trends...');
 
@@ -635,7 +639,7 @@ Base them only on the contact data, the existing automations, and the research p
          contactId: contact.id
        });
        researchThinking.complete('❌ Failed to generate suggestions');
-       setError('Failed to generate automation suggestions');
+       if (!captureKeyError(error)) setError('Failed to generate automation suggestions');
      } finally {
        setLoading(false);
      }
@@ -948,6 +952,11 @@ Base them only on the contact data, the existing automations, and the research p
         position="top"
         size="md"
       />
+
+      {keyError ? <ApiKeyRequired error={keyError} className="mb-3" /> : null}
+      {error && (
+        <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>
+      )}
 
       {/* Template Edit Modal */}
       {showTemplateModal && (

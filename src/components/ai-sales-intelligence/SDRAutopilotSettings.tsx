@@ -109,13 +109,13 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
             <Bot className="w-5 h-5 text-blue-600" />
           </div>
           <div>
-            <h3 className="text-lg font-semibold text-gray-900">SDR Autopilot (GPT-5.2)</h3>
+            <h3 className="text-lg font-semibold text-gray-900">SDR Autopilot</h3>
             <p className="text-sm text-gray-600">AI-powered autonomous sales campaigns</p>
           </div>
         </div>
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
           <p className="text-sm text-blue-800">
-            <strong>GPT-5.2 SDR Autopilot</strong> enables fully autonomous sales campaigns with intelligent
+            <strong>SDR Autopilot</strong> enables fully autonomous sales campaigns with intelligent
             email sequencing, CRM updates, meeting scheduling, and adaptive responses to inbound replies.
           </p>
         </div>
@@ -190,7 +190,7 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-sm font-medium text-gray-700">Auto-Resume on Reply</div>
-                <div className="text-xs text-gray-500">Automatically respond to inbound emails using GPT-5.2</div>
+                <div className="text-xs text-gray-500">Automatically respond to inbound emails using AI</div>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
@@ -207,7 +207,7 @@ export const SDRAutopilotSettings: React.FC<SDRAutopilotSettingsProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-sm font-medium text-gray-700">AI Personalization</div>
-                <div className="text-xs text-gray-500">Use GPT-5.2 to personalize messaging based on lead context</div>
+                <div className="text-xs text-gray-500">Use AI to personalize messaging based on lead context</div>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
                 <input

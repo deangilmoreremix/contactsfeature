@@ -82,6 +82,7 @@ exports.handler = withAuthQuota(async (event, user) => {
 
     const generate = async (prompt, schema, ctx) => {
       const res = await createResponse({
+        userId: user.id,
         tier: 'default',
         input: prompt,
         tools: ctx.productUrl ? [webSearchTool({ allowedDomains: [url.hostname] })] : [],

@@ -78,7 +78,7 @@ Return JSON with "opening", "valueProposition", "discoveryQuestions" (array), "o
 
     const content = await callOpenAI(
       [{ role: 'user', content: prompt }],
-      { model: sdrModel, temperature, maxTokens }
+      { userId: user.id, model: sdrModel, temperature, maxTokens }
     );
 
     const parsed = parseJSONResponse(content, {

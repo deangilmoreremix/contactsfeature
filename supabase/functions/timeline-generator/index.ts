@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createStructured } from "../_shared/responses.ts"
+import { isUserKeyError } from "../_shared/userKeys.ts"
 import { HttpError, capArray, capString, consumeQuota, consumeQuotaUnlessDemo, handleError, jsonError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 
 const corsHeaders = {
@@ -53,6 +54,7 @@ serve(withCors(async (req) => {
       const timeline = await generateAiTimeline(entityId, entityType, events)
       return jsonResponse(timeline)
     } catch (aiError) {
+      if (isUserKeyError(aiError)) throw aiError // BYOK: surfaces as HTTP 402 via handleError
       return aiFailure(aiError)
     }
   } catch (error) {

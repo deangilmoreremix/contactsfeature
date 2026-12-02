@@ -170,7 +170,7 @@ export const SDRPersonaSelector: React.FC<SDRPersonaSelectorProps> = ({
       {/* AI Indicator */}
       <div className="mb-4 p-3 bg-blue-50 rounded-lg">
         <div className="flex items-center gap-2 mb-2">
-          <span className="px-2 py-1 bg-blue-600 text-white text-xs rounded">GPT-5.2 THINKING</span>
+          <span className="px-2 py-1 bg-blue-600 text-white text-xs rounded">AI THINKING</span>
           <span className="text-sm text-blue-700">AI-Powered SDR Personas</span>
         </div>
         <p className="text-xs text-blue-600">Click any "Run SDR" button to execute AI-powered outreach campaigns</p>

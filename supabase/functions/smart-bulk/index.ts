@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { HttpError, UUID_RE, capArray, capString, consumeQuota, handleError, newRequestId, readJsonLimited, requireUser, withCors } from '../_shared/auth.ts'
 import type { AuthContext } from '../_shared/auth.ts'
+import { keyForRequest } from '../_shared/userKeys.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -81,7 +82,11 @@ serve(withCors(async (req) => {
     }
 
     // Child functions charge their own quota; the wrapper charges one unit for AI operations (never for demo).
-    if (AI_OPERATIONS.has(operation) && options.demo !== true) await consumeQuota(auth)
+    if (AI_OPERATIONS.has(operation) && options.demo !== true) {
+      await consumeQuota(auth)
+      // BYOK: fail fast with HTTP 402 (NO_API_KEY) instead of one failed item per contact; child calls resolve the same key.
+      await keyForRequest(auth.user.id)
+    }
 
     const result = await performBulkOperation(supabaseClient, auth, contacts, operation, options)
 

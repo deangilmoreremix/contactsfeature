@@ -14,6 +14,7 @@ import {
   Target,
   RefreshCw
 } from 'lucide-react';
+import { ApiKeyRequired } from '../settings/ApiKeyRequired';
 
 interface EmailAnalyzerProps {
   contact?: Contact;
@@ -28,7 +29,7 @@ export const EmailAnalyzer: React.FC<EmailAnalyzerProps> = ({
   defaultBody = '',
   className = ''
 }) => {
-  const { analyzeEmail, isAnalyzing, emailAnalysis, error } = useEmailAI();
+  const { analyzeEmail, isAnalyzing, emailAnalysis, error, keyError } = useEmailAI();
   
   const [emailSubject, setEmailSubject] = useState(defaultSubject);
   const [emailBody, setEmailBody] = useState(defaultBody);
@@ -225,7 +226,7 @@ export const EmailAnalyzer: React.FC<EmailAnalyzerProps> = ({
           ) : null}
 
           {/* Error Message */}
-          {error && (
+          {keyError ? <ApiKeyRequired error={keyError} /> : error && (
             <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm flex items-center">
               <AlertCircle className="w-4 h-4 mr-2 flex-shrink-0" />
               <span>{error}</span>

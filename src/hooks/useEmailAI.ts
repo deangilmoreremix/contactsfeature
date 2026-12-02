@@ -4,6 +4,7 @@ import { logger } from '../services/logger.service';
 import { cacheService } from '../services/cache.service';
 import { supabase } from '../lib/supabase';
 import { Contact } from '../types';
+import { ApiCallError, apiKeyErrorFields, isApiKeyError } from '../utils/authedFetch';
 
 // Enhanced interfaces with streaming and caching support
 interface EmailComposition {
@@ -87,6 +88,8 @@ interface EmailAIState {
   isFetching: boolean;
   isStreaming: boolean;
   error: string | null;
+  /** Set when the failure is a missing/invalid/out-of-quota provider key (402) */
+  keyError: unknown;
   emailComposition: EmailComposition | null;
   emailAnalysis: EmailAnalysis | null;
   personalizedMessage: PersonalizedMessage | null;
@@ -106,6 +109,7 @@ export const useEmailAI = () => {
     isFetching: false,
     isStreaming: false,
     error: null,
+    keyError: null,
     emailComposition: null,
     emailAnalysis: null,
     personalizedMessage: null,
@@ -142,7 +146,7 @@ export const useEmailAI = () => {
     length: string = 'medium',
     includeSignature: boolean = true
   ): Promise<EmailComposition> => {
-    setState(prev => ({ ...prev, isGenerating: true, error: null }));
+    setState(prev => ({ ...prev, isGenerating: true, error: null, keyError: null }));
 
     try {
       const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'];
@@ -176,7 +180,10 @@ export const useEmailAI = () => {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-        throw new Error(errorData.error || errorData.details || 'Failed to generate email');
+        {
+          const f = apiKeyErrorFields(response.status, errorData);
+          throw new ApiCallError(errorData.error || errorData.details || 'Failed to generate email', response.status, f.code, f.provider);
+        }
       }
 
       const result = await response.json();
@@ -200,7 +207,8 @@ export const useEmailAI = () => {
       setState(prev => ({
         ...prev,
         isGenerating: false,
-        error: errorMessage
+        error: errorMessage,
+        keyError: isApiKeyError(error) ? error : null
       }));
 
       logger.error('Email generation failed', error as Error);
@@ -214,7 +222,7 @@ export const useEmailAI = () => {
     context?: string,
     recipient?: Contact
   ): Promise<EmailAnalysis> => {
-    setState(prev => ({ ...prev, isAnalyzing: true, error: null }));
+    setState(prev => ({ ...prev, isAnalyzing: true, error: null, keyError: null }));
 
     try {
       const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'];
@@ -246,7 +254,10 @@ export const useEmailAI = () => {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-        throw new Error(errorData.error || errorData.details || 'Failed to analyze email');
+        {
+          const f = apiKeyErrorFields(response.status, errorData);
+          throw new ApiCallError(errorData.error || errorData.details || 'Failed to analyze email', response.status, f.code, f.provider);
+        }
       }
 
       const result = await response.json();
@@ -269,7 +280,8 @@ export const useEmailAI = () => {
       setState(prev => ({
         ...prev,
         isAnalyzing: false,
-        error: errorMessage
+        error: errorMessage,
+        keyError: isApiKeyError(error) ? error : null
       }));
 
       logger.error('Email analysis failed', error as Error);
@@ -284,7 +296,7 @@ export const useEmailAI = () => {
     tone: string = 'professional',
     length: string = 'medium'
   ): Promise<PersonalizedMessage> => {
-    setState(prev => ({ ...prev, isGenerating: true, error: null }));
+    setState(prev => ({ ...prev, isGenerating: true, error: null, keyError: null }));
 
     try {
       // Get Supabase URL from environment
@@ -343,7 +355,8 @@ export const useEmailAI = () => {
       setState(prev => ({
         ...prev,
         isGenerating: false,
-        error: errorMessage
+        error: errorMessage,
+        keyError: isApiKeyError(error) ? error : null
       }));
 
       logger.error('Message generation failed', error as Error);
@@ -418,7 +431,8 @@ export const useEmailAI = () => {
       setState(prev => ({
         ...prev,
         isFetching: false,
-        error: errorMessage
+        error: errorMessage,
+        keyError: isApiKeyError(error) ? error : null
       }));
 
       logger.error('Email template fetching failed', error as Error);
@@ -569,7 +583,10 @@ export const useEmailAI = () => {
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-          throw new Error(errorData.error || errorData.details || 'Failed to generate email');
+          {
+          const f = apiKeyErrorFields(response.status, errorData);
+          throw new ApiCallError(errorData.error || errorData.details || 'Failed to generate email', response.status, f.code, f.provider);
+        }
         }
 
         yield { type: 'progress', progress: 70, data: 'Processing AI response...' };
@@ -602,7 +619,8 @@ export const useEmailAI = () => {
         setState(prev => ({
           ...prev,
           isStreaming: false,
-          error: errorMessage
+          error: errorMessage,
+          keyError: isApiKeyError(error) ? error : null
         }));
 
         throw error;

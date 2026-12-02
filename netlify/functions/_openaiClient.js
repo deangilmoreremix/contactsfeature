@@ -9,7 +9,7 @@
  *   - legacy tier-style names -> the configured tier model + reasoning effort
  */
 
-const { TIERS, resolveTier, createRawResponse, extractText } = require('./_responses');
+const { TIERS, resolveTier, createRawResponse, extractText, resolveOpenAIKey, providerHttpError } = require('./_responses');
 
 const MODEL_CONFIG = {
   default: TIERS.default.model,
@@ -31,9 +31,9 @@ const LEGACY_TIER_NAMES = {
 // Reasoning tokens count against max_output_tokens, so leave room for them.
 const REASONING_HEADROOM = 8000;
 
-function buildOptions({ instructions, input, model, tier, maxTokens, tools, jsonSchema }) {
+function buildOptions({ instructions, input, model, tier, maxTokens, tools, jsonSchema, userId, apiKey }) {
   const legacyTier = model && LEGACY_TIER_NAMES[model];
-  const opts = { instructions, input, tools, jsonSchema };
+  const opts = { instructions, input, tools, jsonSchema, userId, apiKey };
   if (legacyTier) opts.tier = legacyTier;
   else if (model) opts.model = model;
   else opts.tier = tier || 'default';
@@ -46,11 +46,8 @@ function buildOptions({ instructions, input, model, tier, maxTokens, tools, json
  * Yields { type: 'token', token } | { type: 'complete', content } | { type: 'error', error }
  */
 async function* createStreamingResponse(params) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    yield { type: 'error', error: { message: 'OPENAI_API_KEY is not configured on the server' } };
-    return;
-  }
+  // BYOK: the user's own key (params.userId / params.apiKey). Throws NoApiKeyError (402) when there is none.
+  const apiKey = await resolveOpenAIKey(params);
 
   const opts = buildOptions(params);
   const tierCfg = resolveTier(opts.tier || 'default');
@@ -74,7 +71,8 @@ async function* createStreamingResponse(params) {
 
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}));
-    yield { type: 'error', error: { message: `AI provider error (${res.status})` } };
+    const err = providerHttpError(res, data); // records 401 / insufficient_quota for the 402 mapping
+    yield { type: 'error', error: { message: err.message, status: res.status, ...(res.status === 401 ? { code: 'INVALID_API_KEY', provider: 'openai' } : {}), ...(err.upstreamCode === 'insufficient_quota' ? { code: 'PROVIDER_QUOTA', provider: 'openai' } : {}) } };
     return;
   }
 

@@ -43,10 +43,10 @@ exports.handler = withAuthQuota(async (event, user) => {
     // Route to appropriate AI provider
     switch (aiProvider) {
       case 'openai':
-        result = await forecastWithOpenAI(contact, interactionHistory, timeframe, predictionType, businessContext);
+        result = await forecastWithOpenAI(contact, interactionHistory, timeframe, predictionType, businessContext, user.id);
         break;
       default:
-        result = await forecastWithOpenAI(contact, interactionHistory, timeframe, predictionType, businessContext);
+        result = await forecastWithOpenAI(contact, interactionHistory, timeframe, predictionType, businessContext, user.id);
     }
 
     // Store forecasting results
@@ -94,13 +94,9 @@ exports.handler = withAuthQuota(async (event, user) => {
   }
 });
 
-async function forecastWithOpenAI(contact, interactionHistory, timeframe, predictionType, businessContext) {
+async function forecastWithOpenAI(contact, interactionHistory, timeframe, predictionType, businessContext, userId) {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
+    // BYOK: the call below uses the requesting user's own OpenAI key (userId).
     const systemPrompt = `You are an expert sales forecaster and predictive analytics specialist. Analyze contact data and interaction history to predict outcomes and recommend optimal actions.`;
 
     const userPrompt = `Generate sales forecast for this contact:
@@ -132,6 +128,7 @@ Generate comprehensive forecast with:
 }`;
 
     const { text } = await createResponse({
+      userId,
       task: 'analytics',
       instructions: systemPrompt,
       input: userPrompt,

@@ -26,6 +26,7 @@ import {
   Share2,
   Zap
 } from 'lucide-react';
+import { ApiKeyRequired, useKeyError } from './settings/ApiKeyRequired';
 
 /** --- CONFIG --- */
 const MODEL = "gemini-2.5-flash-image-preview";
@@ -97,6 +98,7 @@ export default function GeminiImageModal({ open, onClose, contactData }: Props) 
   const [images, setImages] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
 
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
@@ -201,6 +203,7 @@ export default function GeminiImageModal({ open, onClose, contactData }: Props) 
   async function generate(runFromHistoryId?: string, onProgress?: (update: StreamingUpdate) => void) {
     setLoading(true);
     setError(null);
+    clearKeyError();
     setImages([]);
     setStreamingProgress(0);
 
@@ -296,7 +299,7 @@ export default function GeminiImageModal({ open, onClose, contactData }: Props) 
 
     } catch (err: any) {
       const errorMessage = err?.message || "Generation failed";
-      setError(errorMessage);
+      if (!captureKeyError(err)) setError(errorMessage);
       onProgress?.({ type: 'error', error: errorMessage });
     } finally {
       setLoading(false);
@@ -759,6 +762,7 @@ export default function GeminiImageModal({ open, onClose, contactData }: Props) 
                </div>
              )}
 
+             {keyError ? <ApiKeyRequired error={keyError} /> : null}
              {error && <span className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 block">{error}</span>}
            </div>
 

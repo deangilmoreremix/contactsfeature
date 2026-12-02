@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createText } from "../_shared/responses.ts";
+import { keyForRequest } from "../_shared/userKeys.ts";
 import {
   HttpError,
   UUID_RE,
@@ -10,11 +11,12 @@ import {
   jsonOk,
   newRequestId,
   preflight,
+  withCors,
   readJsonLimited,
   requireUser,
 } from "../_shared/auth.ts";
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") return preflight(req);
   const requestId = newRequestId();
 
@@ -63,9 +65,9 @@ Deno.serve(async (req: Request) => {
       `Options: ${capJson(options, 4000)}`,
     ].filter(Boolean).join("\n");
 
-    const result = await createText({ tier: "fast", instructions, input, maxOutputTokens: 2000 });
+    const result = await createText({ apiKey: await keyForRequest(auth.user.id), tier: "fast", instructions, input, maxOutputTokens: 2000 });
     return jsonOk({ result }, req);
   } catch (error) {
     return handleError(error, requestId, "execute-deal-ai", req);
   }
-});
+}));

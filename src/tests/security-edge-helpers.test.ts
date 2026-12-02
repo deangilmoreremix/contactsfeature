@@ -24,6 +24,7 @@ beforeEach(async () => {
   getUser.mockReset();
   delete env['FUNCTION_ALLOW_ORIGINS'];
   delete env['AI_DAILY_QUOTA'];
+  delete env['AI_QUOTA_ENABLED'];
   auth = await import('../../supabase/functions/_shared/auth');
 });
 
@@ -54,8 +55,22 @@ describe('requireUser', () => {
   });
 });
 
-describe('consumeQuota', () => {
+describe('consumeQuota (optional: AI_QUOTA_ENABLED === "true")', () => {
   const ctx = () => ({ userClient: { rpc } }) as any;
+
+  it('is a no-op that never calls the RPC when the quota is not enabled (default)', async () => {
+    await expect(auth.consumeQuota(ctx())).resolves.toBeUndefined();
+    await expect(auth.consumeQuotaUnlessDemo(ctx(), { demo: false })).resolves.toBeUndefined();
+    expect(rpc).not.toHaveBeenCalled();
+    env['AI_QUOTA_ENABLED'] = 'false';
+    await auth.consumeQuota(ctx());
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  describe('when enabled', () => {
+  beforeEach(() => {
+    env['AI_QUOTA_ENABLED'] = 'true';
+  });
 
   it('passes the default limit of 500 and resolves when under quota', async () => {
     rpc.mockResolvedValue({ data: true, error: null });
@@ -86,6 +101,7 @@ describe('consumeQuota', () => {
     expect(rpc).not.toHaveBeenCalled();
     await auth.consumeQuotaUnlessDemo(ctx(), { demo: 'true', contact: { isMockData: true } });
     expect(rpc).toHaveBeenCalledTimes(1);
+  });
   });
 });
 

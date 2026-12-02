@@ -42,10 +42,10 @@ exports.handler = withAuthQuota(async (event, user) => {
     // Route to appropriate AI provider
     switch (aiProvider) {
       case 'openai':
-        result = await optimizeWithOpenAI(contact, interactionHistory, timeframe, optimizationType);
+        result = await optimizeWithOpenAI(contact, interactionHistory, timeframe, optimizationType, user.id);
         break;
       default:
-        result = await optimizeWithOpenAI(contact, interactionHistory, timeframe, optimizationType);
+        result = await optimizeWithOpenAI(contact, interactionHistory, timeframe, optimizationType, user.id);
     }
 
     // Store optimization results
@@ -92,13 +92,9 @@ exports.handler = withAuthQuota(async (event, user) => {
   }
 });
 
-async function optimizeWithOpenAI(contact, interactionHistory, timeframe, optimizationType) {
+async function optimizeWithOpenAI(contact, interactionHistory, timeframe, optimizationType, userId) {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
+    // BYOK: the call below uses the requesting user's own OpenAI key (userId).
     const systemPrompt = `You are an expert communication strategist specializing in B2B sales optimization. Analyze interaction patterns and provide personalized communication strategies.`;
 
     const userPrompt = `Analyze communication patterns and optimize strategy for this contact:
@@ -118,6 +114,7 @@ Provide optimization analysis with:
 }`;
 
     const { json: content } = await createResponse({
+      userId,
       task: 'analysis',
       instructions: systemPrompt,
       input: userPrompt,

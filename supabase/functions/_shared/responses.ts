@@ -4,6 +4,8 @@
  * no temperature/max_tokens, robust output parsing.
  */
 
+import { currentRequestUserId, invalidateUserKey, keyForRequest, userKeyErrorFromOpenAi } from "./userKeys.ts";
+
 type Tier = "default" | "thinking" | "fast" | "pro";
 
 const TIERS: Record<Tier, { model: string; effort: string; mode?: string }> = {
@@ -35,12 +37,32 @@ function withNotice(instructions: string): string {
   return instructions.includes(UNTRUSTED_DATA_NOTICE) ? instructions : `${instructions}\n\n${UNTRUSTED_DATA_NOTICE}`;
 }
 
-async function failFromResponse(res: Response): Promise<never> {
+/**
+ * BYOK: the OpenAI key to use. Preference order: explicit `apiKey`, then the user's stored key for
+ * `userId` (or, when omitted, the user authenticated by requireUser for this request). Never reads
+ * OPENAI_API_KEY itself; the ALLOW_PLATFORM_KEY dev escape hatch lives in userKeys.keyForRequest.
+ * Throws UserKeyError(NO_API_KEY) (-> HTTP 402) when there is no key.
+ */
+export async function resolveOpenAiKey(opts: { apiKey?: string; userId?: string }): Promise<string> {
+  if (opts.apiKey) return opts.apiKey;
+  return await keyForRequest(opts.userId ?? currentRequestUserId());
+}
+
+/** Maps an OpenAI failure to a typed 402 (invalid key / no quota) or an AiServiceError. Never leaks upstream text. */
+export async function failFromResponse(res: Response, userId?: string): Promise<never> {
   let detail = "";
   try {
     detail = (await res.text()).slice(0, 2000);
   } catch { /* ignore */ }
   console.error(`OpenAI HTTP ${res.status}:`, detail);
+  const keyErr = userKeyErrorFromOpenAi(res.status, detail);
+  if (keyErr) {
+    if (keyErr.code === "INVALID_API_KEY") {
+      const uid = userId ?? currentRequestUserId();
+      if (uid) invalidateUserKey(uid, "openai");
+    }
+    throw keyErr;
+  }
   throw new AiServiceError(`openai_http_${res.status}`);
 }
 
@@ -66,11 +88,14 @@ export interface ResponsesOptions {
   json?: boolean;
   /** Extra output tokens reserved for reasoning (default 8000). */
   maxReasoningHeadroom?: number;
+  /** BYOK: the user's decrypted OpenAI key (preferred when the caller already resolved it). */
+  apiKey?: string;
+  /** BYOK: verified user id whose stored key is used. Defaults to the user authenticated for this request. */
+  userId?: string;
 }
 
 export async function createText(opts: ResponsesOptions): Promise<string> {
-  const apiKey = Deno.env.get("OPENAI_API_KEY");
-  if (!apiKey) throw new Error("OpenAI API key not configured");
+  const apiKey = await resolveOpenAiKey(opts);
 
   const tier = TIERS[opts.tier ?? "default"];
   const body: Record<string, unknown> = {
@@ -89,7 +114,7 @@ export async function createText(opts: ResponsesOptions): Promise<string> {
     body: JSON.stringify(body),
   });
 
-  if (!res.ok) await failFromResponse(res);
+  if (!res.ok) await failFromResponse(res, opts.userId);
   const data = await res.json();
   if (data.status === "incomplete") {
     { console.error("OpenAI response incomplete"); throw new AiServiceError("incomplete"); }
@@ -155,6 +180,10 @@ export interface StructuredOptions {
   webSearch?: boolean | { searchContextSize?: "low" | "medium" | "high"; allowedDomains?: string[] };
   /** Extra output tokens reserved for reasoning (default 8000). */
   maxReasoningHeadroom?: number;
+  /** BYOK: the user's decrypted OpenAI key (preferred when the caller already resolved it). */
+  apiKey?: string;
+  /** BYOK: verified user id whose stored key is used. Defaults to the user authenticated for this request. */
+  userId?: string;
 }
 
 export interface StructuredResult<T> {
@@ -166,8 +195,7 @@ export interface StructuredResult<T> {
 
 /** Structured-output call with optional web search. Throws on API errors, incomplete or refused output. */
 export async function createStructured<T = any>(opts: StructuredOptions): Promise<StructuredResult<T>> {
-  const apiKey = Deno.env.get("OPENAI_API_KEY");
-  if (!apiKey) throw new Error("OpenAI API key not configured");
+  const apiKey = await resolveOpenAiKey(opts);
 
   const tier = TIERS[opts.tier ?? "default"];
   const tools: any[] = [];
@@ -196,7 +224,7 @@ export async function createStructured<T = any>(opts: StructuredOptions): Promis
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) await failFromResponse(res);
+  if (!res.ok) await failFromResponse(res, opts.userId);
 
   const data = await res.json();
   if (data.status === "incomplete") { console.error("OpenAI response incomplete"); throw new AiServiceError("incomplete"); }

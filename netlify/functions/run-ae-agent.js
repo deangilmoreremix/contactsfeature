@@ -142,6 +142,7 @@ exports.handler = withAuthQuota(async (event, user) => {
       .limit(10);
 
     const result = await runToolLoop({
+      userId: user.id,
       tier: 'ae',
       instructions: AE_INSTRUCTIONS,
       input: buildAEAgentPrompt(contact, deal, memory || []),

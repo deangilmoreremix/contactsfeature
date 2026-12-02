@@ -5,6 +5,7 @@ import { Contact } from "../../types/contact";
 import { callNetlify, isDemoContact } from "../../utils/authedFetch";
 import { saveSdrDraft } from "../../utils/sdrDraftUtils";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface ReactivationResponse {
   contactId: string;
@@ -31,6 +32,7 @@ export const ReactivationSDRAgent: React.FC<ReactivationSDRAgentProps> = ({ cont
   const isDemo = isDemoContact(contact);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
   const [result, setResult] = useState<ReactivationResponse | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
@@ -60,6 +62,7 @@ export const ReactivationSDRAgent: React.FC<ReactivationSDRAgentProps> = ({ cont
 
   const handleReactivate = async () => {
     setError(null);
+    clearKeyError();
     setResult(null);
 
     if (!contactId) {
@@ -77,7 +80,7 @@ export const ReactivationSDRAgent: React.FC<ReactivationSDRAgentProps> = ({ cont
       setResult(json);
     } catch (e: any) {
       console.error("[ReactivationSDRAgent] error:", e);
-      setError(e.message || "Failed to send reactivation");
+      if (!captureKeyError(e)) setError(e.message || "Failed to send reactivation");
     } finally {
       setLoading(false);
     }
@@ -128,6 +131,8 @@ export const ReactivationSDRAgent: React.FC<ReactivationSDRAgentProps> = ({ cont
       <p style={{ marginTop: 0, marginBottom: 12, fontSize: 13, color: "#4a5568" }}>
         Reaches out to leads who showed interest before but went quiet.
       </p>
+
+      {keyError ? <ApiKeyRequired error={keyError} /> : null}
 
       {error && (
         <div

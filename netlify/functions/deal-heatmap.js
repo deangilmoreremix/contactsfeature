@@ -33,10 +33,11 @@ function statusFor(e) {
 }
 
 // Responses API structured-output call, injected into the lib so it never touches the OpenAI SDK.
-async function generate(prompt, schema) {
-  const res = await createResponse({ tier: 'thinking', input: prompt, jsonSchema: schema, maxOutputTokens: 4000 });
+// BYOK: runs with the key of the user the request is for.
+const generateFor = (userId) => async (prompt, schema) => {
+  const res = await createResponse({ userId, tier: 'thinking', input: prompt, jsonSchema: schema, maxOutputTokens: 4000 });
   return res.json;
-}
+};
 
 function demoResult(dealId, deal) {
   const factors = computeRiskFactors(deal || { days_since_reply: 12, stage_stagnation: 9, objection_level: 4, stage: 'proposal' });
@@ -71,7 +72,7 @@ exports.handler = withAuthQuota(async (event, user) => {
     const ctx = await loadDealContext(dealId, { db: supabase, userId: user.id });
     if (isDemoRecord(ctx.contact)) return json(200, demoResult(dealId, ctx.deal));
 
-    const result = await assessDealRisk(ctx, { generate });
+    const result = await assessDealRisk(ctx, { generate: generateFor(user.id) });
     const saved = await persistDealRisk(dealId, result, { db: supabase });
 
     return json(200, {

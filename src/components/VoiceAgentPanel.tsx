@@ -5,6 +5,7 @@ import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 import { SDRPreferencesService } from "../services/sdrPreferencesService";
 import { SDRUserPreferences } from "../types/sdr-preferences";
+import { ApiKeyRequired, useKeyError } from './settings/ApiKeyRequired';
 
 interface VoiceAgentResponse {
   contactId?: string;
@@ -27,12 +28,14 @@ export const VoiceAgentPanel: React.FC = () => {
   const [script, setScript] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { keyError, captureKeyError, clearKeyError } = useKeyError();
   const [result, setResult] = useState<VoiceAgentResponse | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [userPreferences, setUserPreferences] = useState<SDRUserPreferences | null>(null);
 
   const handleGenerate = async () => {
     setError(null);
+    clearKeyError();
     setResult(null);
 
     if (!contactId) {
@@ -55,7 +58,7 @@ export const VoiceAgentPanel: React.FC = () => {
       setResult(json);
     } catch (e: any) {
       console.error("[VoiceAgentPanel] error:", e);
-      setError(errorMessage(e, "Failed to run voice agent"));
+      if (!captureKeyError(e)) setError(errorMessage(e, "Failed to run voice agent"));
     } finally {
       setLoading(false);
     }
@@ -98,6 +101,7 @@ export const VoiceAgentPanel: React.FC = () => {
         is generated and saved as a draft; it is not sent to the contact from here.
       </p>
 
+      {keyError ? <ApiKeyRequired error={keyError} /> : null}
       {error && (
         <div
           style={{

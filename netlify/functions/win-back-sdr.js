@@ -139,6 +139,7 @@ Email requirements:
             let fullContent = '';
 
             for await (const chunk of createStreamingResponse({
+              userId: user.id,
               instructions: systemPrompt,
               input: userInput,
               model: sdrModel,
@@ -200,6 +201,7 @@ Email requirements:
     // Non-streaming response
     let fullContent = '';
     for await (const chunk of createStreamingResponse({
+      userId: user.id,
       instructions: systemPrompt,
       input: userInput,
       model: sdrModel,

@@ -73,7 +73,7 @@ function sleep(ms) {
  * Responses API call used by most agent functions.
  *
  * messages: string | [{ role: 'system'|'developer'|'user'|'assistant', content }]
- * config:   { model, tier, maxTokens, webSearch, jsonSchema, tools }
+ * config:   { userId | apiKey (BYOK: whose OpenAI key to use), model, tier, maxTokens, webSearch, jsonSchema, tools }
  *           `temperature` is accepted for backwards compatibility but ignored
  *           (not supported on reasoning models / the Responses API).
  * Returns the response text. Throws (with err.statusCode) on upstream failures.
@@ -102,6 +102,8 @@ async function callOpenAI(messages, config = {}) {
     maxTokens: config.maxTokens ?? 1000,
     tools,
     jsonSchema: config.jsonSchema,
+    userId: config.userId,
+    apiKey: config.apiKey,
   };
 
   const maxRetries = config.maxRetries ?? 1;
@@ -111,7 +113,7 @@ async function callOpenAI(messages, config = {}) {
       return await createResponse(params);
     } catch (err) {
       lastError = err;
-      if (!RETRYABLE_STATUS_CODES.has(err.statusCode) || attempt >= maxRetries) break;
+      if (err.code === 'NO_API_KEY' || !RETRYABLE_STATUS_CODES.has(err.statusCode) || attempt >= maxRetries) break;
       await sleep(config.baseDelayMs ?? 1500);
     }
   }

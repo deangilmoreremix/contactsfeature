@@ -24,6 +24,7 @@ import {
   Brain,
   X
 } from 'lucide-react';
+import { ApiKeyRequired, useKeyError } from '../settings/ApiKeyRequired';
 
 interface CommunicationRecord {
   id: string;
@@ -109,6 +110,7 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
     const [communications, setCommunications] = useState<CommunicationRecord[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const { keyError, captureKeyError, clearKeyError } = useKeyError();
     const [generatedContent, setGeneratedContent] = useState<{
       type: GeneratedKind;
       content: string;
@@ -168,6 +170,7 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
     try {
       setLoading(true);
       setError(null);
+      clearKeyError();
 
       if (isDemoContact(contact)) {
         // Demo contacts use demo research/content so the demo works with no API key.
@@ -227,7 +230,7 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
     } catch (err) {
       console.error(`Failed to generate ${spec.label}:`, err);
       researchThinking.complete(`❌ Could not generate ${spec.label}`);
-      setError(err instanceof Error ? err.message : `Failed to generate ${spec.label}`);
+      if (!captureKeyError(err)) setError(err instanceof Error ? err.message : `Failed to generate ${spec.label}`);
     } finally {
       setLoading(false);
     }
@@ -362,6 +365,7 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
       )}
 
       <div className="space-y-6">
+      {keyError ? <ApiKeyRequired error={keyError} /> : null}
       {error && (
         <div role="alert" className="flex items-start justify-between p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
           <span>{error}</span>

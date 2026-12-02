@@ -104,7 +104,7 @@ Generate the content now.`;
         { role: 'system', content: withUntrustedNotice('You write sales content for the account owner from the prompt and CRM context they provide.') },
         { role: 'user', content: fullPrompt },
       ],
-      { model, temperature, maxTokens }
+      { userId: user.id, model, temperature, maxTokens }
     );
 
     let parsed;
