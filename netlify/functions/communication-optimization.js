@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { createResponse } = require('./_responses');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -109,23 +110,11 @@ Provide optimization analysis with:
   "nextSteps": ["immediate", "short_term", "long_term"]
 }`;
 
-    const response = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o',
-        instructions: systemPrompt,
-        input: userPrompt,
-        temperature: 0.2,
-        text: {
-          format: {
-            type: "json_schema",
-            name: "communication_optimization",
-            strict: true,
-            schema: {
+    const { json: content } = await createResponse({
+      task: 'analysis',
+      instructions: systemPrompt,
+      input: userPrompt,
+      jsonSchema: { name: 'communication_optimization', schema: {
               type: "object",
               properties: {
                 optimalTiming: {
@@ -168,30 +157,9 @@ Provide optimization analysis with:
                 nextSteps: { type: "array", items: { type: "string" } }
               },
               required: ["optimalTiming", "communicationStyle", "channelPreferences", "engagementPatterns", "recommendations", "nextSteps"]
-            }
-          }
-        }
-      })
+            } },
+      maxOutputTokens: 8000,
     });
-
-    if (!response.ok) {
-      throw new Error(`OpenAI API error: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-
-    // Handle Responses API format
-    let content;
-    if (data.output && data.output.length > 0) {
-      const textOutput = data.output.find(item => item.type === 'text');
-      if (textOutput && textOutput.text) {
-        content = JSON.parse(textOutput.text);
-      } else {
-        throw new Error('No text output found in response');
-      }
-    } else {
-      throw new Error('No response output found');
-    }
 
     return {
       optimalTiming: content.optimalTiming || { bestDay: 'Tuesday', bestTime: '10:00', timezone: 'UTC' },

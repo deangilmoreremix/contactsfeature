@@ -192,3 +192,43 @@ describe('ai-respond proxy validation', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('strict schema normalization (required by OpenAI structured outputs)', () => {
+  it('adds additionalProperties:false and requires every property, recursively', () => {
+    const out = responses.strictifySchema({
+      type: 'object',
+      properties: {
+        questions: { type: 'array', items: { type: 'object', properties: { q: { type: 'string' }, p: { type: 'string', enum: ['high', 'low'] } }, required: ['q'] } },
+      },
+      required: ['questions'],
+    });
+    expect(out.additionalProperties).toBe(false);
+    expect(out.required).toEqual(['questions']);
+    const item = out.properties.questions.items;
+    expect(item.additionalProperties).toBe(false);
+    expect(item.required).toEqual(['q', 'p']);
+  });
+
+  it('makes formerly-optional properties nullable so the model can answer "unknown"', () => {
+    const out = responses.strictifySchema({
+      type: 'object',
+      properties: { a: { type: 'string' }, b: { type: 'string', enum: ['x', 'y'] } },
+      required: ['a'],
+    });
+    expect(out.properties.a.type).toBe('string');
+    expect(out.properties.b.type).toEqual(['string', 'null']);
+    expect(out.properties.b.enum).toEqual(['x', 'y', null]);
+  });
+
+  it('is applied to the request body when a jsonSchema is used', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okJson(messageResponse('{"a":"1"}')));
+    vi.stubGlobal('fetch', fetchMock);
+    process.env.OPENAI_API_KEY = 'k';
+    await responses.createResponse({ input: 'x', jsonSchema: { name: 'n', schema: { type: 'object', properties: { a: { type: 'string' } } } } });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.text.format.schema.additionalProperties).toBe(false);
+    expect(body.text.format.schema.required).toEqual(['a']);
+    vi.unstubAllGlobals();
+  });
+});
+

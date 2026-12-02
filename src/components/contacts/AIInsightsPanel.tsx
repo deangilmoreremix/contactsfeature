@@ -349,96 +349,11 @@ const impactColors = {
   low: 'text-green-600 bg-green-50'
 };
 
-// Sample AI insights
-interface AIInsight {
-  id: string;
-  type: 'prediction' | 'recommendation' | 'risk' | 'opportunity' | 'pattern';
-  title: string;
-  description: string;
-  confidence: number;
-  impact: 'high' | 'medium' | 'low';
-  category: string;
-  actionable: boolean;
-  suggestedActions?: string[];
-}
-
-const generateInsights = (contact: Contact): AIInsight[] => [
-  {
-    id: '1',
-    type: 'prediction',
-    title: 'High Conversion Probability',
-    description: `Based on ${contact.name}'s engagement pattern and profile, there's an 85% likelihood of conversion within the next 30 days.`,
-    confidence: 85,
-    impact: 'high',
-    category: 'Sales Forecast',
-    actionable: true,
-    suggestedActions: [
-      'Schedule a follow-up call within 48 hours',
-      'Send personalized proposal with case studies',
-      'Offer a limited-time discount'
-    ]
-  },
-  {
-    id: '2',
-    type: 'opportunity',
-    title: 'Upsell Potential Identified',
-    description: `${contact.company} shows characteristics similar to clients who upgraded to enterprise plans. Potential additional revenue: $45K.`,
-    confidence: 72,
-    impact: 'high',
-    category: 'Revenue Growth',
-    actionable: true,
-    suggestedActions: [
-      'Present enterprise features comparison',
-      'Share ROI calculator for enterprise features',
-      'Connect with decision makers'
-    ]
-  },
-  {
-    id: '3',
-    type: 'recommendation',
-    title: 'Optimal Contact Time',
-    description: `AI analysis suggests ${contact.name} is most responsive on Tuesdays and Thursdays between 2-4 PM.`,
-    confidence: 78,
-    impact: 'medium',
-    category: 'Communication Strategy',
-    actionable: true,
-    suggestedActions: [
-      'Schedule calls during optimal time windows',
-      'Set automated follow-up reminders',
-      'Adjust email send times'
-    ]
-  },
-  {
-    id: '4',
-    type: 'risk',
-    title: 'Competitor Activity Detected',
-    description: `Recent LinkedIn activity suggests ${contact.name} may be evaluating competitor solutions. Immediate action recommended.`,
-    confidence: 65,
-    impact: 'high',
-    category: 'Competitive Intelligence',
-    actionable: true,
-    suggestedActions: [
-      'Schedule urgent competitive differentiation call',
-      'Send comparison document highlighting advantages',
-      'Offer exclusive demo of unique features'
-    ]
-  },
-  {
-    id: '5',
-    type: 'prediction',
-    title: 'Budget Approval Timeline',
-    description: `Based on ${contact.company}'s fiscal calendar and decision patterns, budget approval likely in Q2.`,
-    confidence: 70,
-    impact: 'medium',
-    category: 'Sales Planning',
-    actionable: false
-  }
-];
-
 export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [feedbackGiven, setFeedbackGiven] = useState<Record<string, 'positive' | 'negative'>>({});
   const [activeView, setActiveView] = useState<'insights' | 'intelligence' | 'recommendations'>('insights');
+  const [insightsError, setInsightsError] = useState<string | null>(null);
 
   // Research state management
   const researchThinking = useResearchThinking();
@@ -475,6 +390,7 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => 
 
   const handleGenerateInsights = async () => {
     console.log('AIInsightsPanel: handleGenerateInsights called for contact:', contact.id);
+    setInsightsError(null);
     researchThinking.startResearch('🔍 Researching contact and company for insights...');
 
     try {
@@ -515,7 +431,10 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => 
 
       console.log('AIInsightsPanel: Generating insights with AI context');
       // Generate insights with enhanced context from web research
-      await generateInsights(contact, ['opportunity', 'recommendation', 'risk', 'prediction']);
+      await generateInsights(contact, ['opportunity', 'recommendation', 'risk', 'prediction'], {
+        webResearch: searchResults.content,
+        companyContext: searchResults.sources
+      });
       console.log('AIInsightsPanel: Insights generated successfully');
 
       researchThinking.complete('✅ Web-enhanced insights generated successfully!');
@@ -528,6 +447,7 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => 
         contact: contact.id
       });
       researchThinking.complete('❌ Failed to generate insights');
+      setInsightsError(error instanceof Error ? error.message : 'Failed to generate insights');
     }
   };
 
@@ -734,6 +654,12 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ contact }) => 
       </div>
 
       {/* Content Based on Active View */}
+      {insightsError && (
+        <div role="alert" className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+          {insightsError}
+        </div>
+      )}
+
       {activeView === 'insights' && (
       <div className="space-y-4">
           {isContactProcessing ? (

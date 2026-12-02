@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createJson } from "../_shared/responses.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -141,36 +142,12 @@ ${length === "short" ? "Be extremely concise - every word must add value." : len
 
 Return ONLY valid JSON, no other text.`;
 
-    const openaiResponse = await fetch(
-      "https://api.openai.com/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${openaiApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "gpt-4o",
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          temperature: tone === "creative" || tone === "casual" ? 0.7 : 0.4,
-          max_tokens: length === "long" ? 800 : length === "medium" ? 500 : 300,
-          response_format: { type: "json_object" },
-        }),
-      }
-    );
-
-    if (!openaiResponse.ok) {
-      const errorData = await openaiResponse.text();
-      throw new Error(`OpenAI API error: ${errorData}`);
-    }
-
-    const openaiData = await openaiResponse.json();
-    const content = JSON.parse(
-      openaiData.choices[0].message.content
-    );
+    const content = await createJson({
+      tier: "default",
+      instructions: systemPrompt,
+      input: userPrompt,
+      maxOutputTokens: length === "long" ? 800 : length === "medium" ? 500 : 300,
+    });
 
     let generatedImages: any[] = [];
 

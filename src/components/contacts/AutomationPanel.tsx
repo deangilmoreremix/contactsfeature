@@ -3,6 +3,7 @@ import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchTh
 import { CitationBadge } from '../ui/CitationBadge';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { webSearchService } from '../../services/webSearchService';
+import { aiJson } from '../../services/aiResponsesClient';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types';
@@ -90,139 +91,6 @@ const actionColors = {
 };
 
 // Sample automation rules
-const sampleAutomations: AutomationRule[] = [
-   {
-     id: '1',
-     name: 'New Lead Welcome Sequence',
-     description: 'Automated welcome series for new leads with educational content',
-     trigger: 'Contact created with status "lead"',
-     isActive: true,
-     lastTriggered: '2024-01-20T10:30:00Z',
-     triggerCount: 15,
-     successRate: 78,
-     category: 'Lead Nurturing',
-     tags: ['welcome', 'onboarding'],
-     createdAt: '2024-01-15T09:00:00Z',
-     updatedAt: '2024-01-20T10:30:00Z',
-     actions: [
-       { id: 'action-1-1', type: 'email', description: 'Send welcome email', template: 'Welcome Template', isActive: true },
-       { id: 'action-1-2', type: 'wait', description: 'Wait 2 days', delay: '2 days', isActive: true },
-       { id: 'action-1-3', type: 'email', description: 'Send educational content', template: 'Education Template', isActive: true },
-       { id: 'action-1-4', type: 'wait', description: 'Wait 3 days', delay: '3 days', isActive: true },
-       { id: 'action-1-5', type: 'task', description: 'Schedule follow-up call', isActive: true }
-     ]
-   },
-   {
-     id: '2',
-     name: 'High-Value Prospect Nurturing',
-     description: 'Intensive follow-up sequence for high-value prospects',
-     trigger: 'AI score > 80 and interest level = "hot"',
-     isActive: true,
-     lastTriggered: '2024-01-25T14:15:00Z',
-     triggerCount: 8,
-     successRate: 92,
-     category: 'Sales Acceleration',
-     tags: ['priority', 'high-value'],
-     createdAt: '2024-01-10T11:00:00Z',
-     updatedAt: '2024-01-25T14:15:00Z',
-     actions: [
-       { id: 'action-2-1', type: 'task', description: 'Schedule immediate call', isActive: true },
-       { id: 'action-2-2', type: 'email', description: 'Send personalized proposal', template: 'Proposal Template', isActive: true },
-       { id: 'action-2-3', type: 'wait', description: 'Wait 1 day', delay: '1 day', isActive: true },
-       { id: 'action-2-4', type: 'call', description: 'Follow-up call reminder', isActive: true },
-       { id: 'action-2-5', type: 'tag', description: 'Add "Priority" tag', isActive: true }
-     ]
-   },
-   {
-     id: '3',
-     name: 'Engagement Recovery',
-     description: 'Re-engage contacts who haven\'t responded in 14 days',
-     trigger: 'No response in 14 days',
-     isActive: false,
-     lastTriggered: '2024-01-18T09:00:00Z',
-     triggerCount: 12,
-     successRate: 45,
-     category: 'Re-engagement',
-     tags: ['recovery', 'inactive'],
-     createdAt: '2024-01-05T14:00:00Z',
-     updatedAt: '2024-01-18T09:00:00Z',
-     actions: [
-       { id: 'action-3-1', type: 'email', description: 'Send re-engagement email', template: 'Re-engagement Template', isActive: true },
-       { id: 'action-3-2', type: 'wait', description: 'Wait 5 days', delay: '5 days', isActive: true },
-       { id: 'action-3-3', type: 'sms', description: 'Send follow-up SMS', isActive: true },
-       { id: 'action-3-4', type: 'wait', description: 'Wait 7 days', delay: '7 days', isActive: true },
-       { id: 'action-3-5', type: 'tag', description: 'Add "Unresponsive" tag', isActive: true }
-     ]
-   },
-   {
-     id: '4',
-     name: 'Customer Onboarding Flow',
-     description: 'Comprehensive onboarding sequence for new customers',
-     trigger: 'Deal closed and contract signed',
-     isActive: true,
-     lastTriggered: '2024-01-28T16:45:00Z',
-     triggerCount: 6,
-     successRate: 85,
-     category: 'Customer Success',
-     tags: ['onboarding', 'customer'],
-     createdAt: '2024-01-08T10:30:00Z',
-     updatedAt: '2024-01-28T16:45:00Z',
-     actions: [
-       { id: 'action-4-1', type: 'email', description: 'Send welcome package', template: 'Customer Welcome', isActive: true },
-       { id: 'action-4-2', type: 'task', description: 'Schedule onboarding call', isActive: true },
-       { id: 'action-4-3', type: 'wait', description: 'Wait 1 day', delay: '1 day', isActive: true },
-       { id: 'action-4-4', type: 'email', description: 'Send setup instructions', template: 'Setup Guide', isActive: true },
-       { id: 'action-4-5', type: 'wait', description: 'Wait 3 days', delay: '3 days', isActive: true },
-       { id: 'action-4-6', type: 'task', description: 'Check setup completion', isActive: true },
-       { id: 'action-4-7', type: 'notification', description: 'Notify team of new customer', isActive: true }
-     ]
-   },
-   {
-     id: '5',
-     name: 'Contract Renewal Reminder',
-     description: 'Automated reminders for upcoming contract renewals',
-     trigger: 'Contract expires in 60 days',
-     isActive: true,
-     lastTriggered: '2024-01-22T12:00:00Z',
-     triggerCount: 9,
-     successRate: 76,
-     category: 'Retention',
-     tags: ['renewal', 'contract'],
-     createdAt: '2024-01-12T08:15:00Z',
-     updatedAt: '2024-01-22T12:00:00Z',
-     actions: [
-       { id: 'action-5-1', type: 'email', description: 'Send renewal reminder', template: 'Renewal Notice', isActive: true },
-       { id: 'action-5-2', type: 'wait', description: 'Wait 30 days', delay: '30 days', isActive: true },
-       { id: 'action-5-3', type: 'task', description: 'Schedule renewal discussion', isActive: true },
-       { id: 'action-5-4', type: 'wait', description: 'Wait 15 days', delay: '15 days', isActive: true },
-       { id: 'action-5-5', type: 'email', description: 'Send final renewal notice', template: 'Final Renewal', isActive: true },
-       { id: 'action-5-6', type: 'tag', description: 'Add "Renewal Due" tag', isActive: true }
-     ]
-   },
-   {
-     id: '6',
-     name: 'Lead Qualification Sequence',
-     description: 'Progressive qualification steps for inbound leads',
-     trigger: 'Lead submitted contact form',
-     isActive: true,
-     lastTriggered: '2024-01-27T11:30:00Z',
-     triggerCount: 23,
-     successRate: 68,
-     category: 'Lead Qualification',
-     tags: ['qualification', 'scoring'],
-     createdAt: '2024-01-14T13:45:00Z',
-     updatedAt: '2024-01-27T11:30:00Z',
-     actions: [
-       { id: 'action-6-1', type: 'email', description: 'Send qualification questionnaire', template: 'Lead Qualifier', isActive: true },
-       { id: 'action-6-2', type: 'wait', description: 'Wait 2 days', delay: '2 days', isActive: true },
-       { id: 'action-6-3', type: 'task', description: 'Review qualification responses', isActive: true },
-       { id: 'action-6-4', type: 'tag', description: 'Apply qualification score', isActive: true },
-       { id: 'action-6-5', type: 'wait', description: 'Wait 1 day', delay: '1 day', isActive: true },
-       { id: 'action-6-6', type: 'email', description: 'Send personalized follow-up', template: 'Qualified Lead', isActive: true }
-     ]
-   }
-];
-
 interface AutomationTemplate {
    id: string;
    name: string;
@@ -594,11 +462,12 @@ const automationTemplates: AutomationTemplate[] = [
 
 export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => {
     const [activeTab, setActiveTab] = useState('active');
-    const [automations, setAutomations] = useState<AutomationRule[]>(sampleAutomations);
+    const [automations, setAutomations] = useState<AutomationRule[]>([]);
     const [suggestions, setSuggestions] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isOptimizing, setIsOptimizing] = useState(false);
+    const [ruleReviews, setRuleReviews] = useState<Record<string, { summary: string; improvements: string[] }>>({});
     const [draggedAction, setDraggedAction] = useState<{ automationId: string; actionIndex: number } | null>(null);
 
     // Modal states
@@ -640,17 +509,30 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
     ));
   };
 
-  const optimizeRule = async (ruleId: string, suggestions: any[]) => {
+  const optimizeRule = async (ruleId: string, _suggestions: any[]) => {
+    const rule = automations.find(a => a.id === ruleId);
+    if (!rule) return;
     setIsOptimizing(true);
+    setError(null);
     try {
-      console.log('Optimizing rule:', ruleId, suggestions);
-      // Update the automation with optimizations
-      setAutomations(prev => prev.map(auto =>
-        auto.id === ruleId ? { ...auto, successRate: Math.min(100, auto.successRate + 10) } : auto
-      ));
-      // In real implementation, call API to optimize
-    } catch (error) {
-      console.error('Failed to optimize rule:', error);
+      const review = await aiJson<{ summary: string; improvements: string[] }>({
+        task: 'analysis',
+        instructions: 'You review CRM sales-automation rules. Give a one-sentence summary of what the rule does and 2 to 4 specific, practical improvements (trigger timing, conditions, action order, personalization, safeguards). Do not invent performance data.',
+        input: JSON.stringify({
+          rule: { name: rule.name, description: rule.description, trigger: rule.trigger, category: rule.category, actions: rule.actions },
+          contact: { name: contact.name, status: contact.status, interestLevel: contact.interestLevel },
+        }),
+        schemaName: 'automation_review',
+        schema: {
+          type: 'object', additionalProperties: false, required: ['summary', 'improvements'],
+          properties: { summary: { type: 'string' }, improvements: { type: 'array', items: { type: 'string' } } },
+        },
+        maxOutputTokens: 3000,
+      });
+      setRuleReviews(prev => ({ ...prev, [ruleId]: review }));
+    } catch (err) {
+      console.error('Failed to optimize rule:', err);
+      setError(err instanceof Error ? err.message : 'Failed to review this automation');
     } finally {
       setIsOptimizing(false);
     }
@@ -665,32 +547,22 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
 
        researchThinking.moveToAnalyzing('🌐 Analyzing company news and industry trends...');
 
-       // Check if this is mock data
-       const isMockData = contact.isMockData || contact.dataSource === 'mock' || contact.createdBy === 'demo';
-
-       let searchResults: any = { content: '', sources: [] };
-
-       if (!isMockData) {
-         // Perform web search for company and industry context
-         const searchQuery = `${contact.company} ${contact.firstName} ${contact.lastName} company news industry trends automation opportunities`;
-         const systemPrompt = `You are an automation strategist. Analyze this contact's company and industry to suggest intelligent automation opportunities. Focus on triggers based on company events, industry trends, and contact behavior patterns.`;
-         const userPrompt = `Analyze ${contact.firstName} ${contact.lastName} at ${contact.company} for automation opportunities. Suggest intelligent triggers based on company news, industry trends, and optimal automation timing.`;
-
+       // Web research is best-effort: if it fails we still generate from the contact record.
+       let searchResults: { content: string; sources: Array<{ url: string; title: string; domain: string }> } = { content: '', sources: [] };
+       try {
          searchResults = await webSearchService.searchWithAI(
-           searchQuery,
-           systemPrompt,
-           userPrompt,
-           {
-             includeSources: true,
-             searchContextSize: 'high'
-           }
+           `${contact.company} ${contact.firstName} ${contact.lastName} company news industry trends`,
+           'You are an automation strategist. Summarize verifiable company and industry events that could trigger sales automation. Say when nothing relevant is found.',
+           `Research ${contact.firstName} ${contact.lastName} at ${contact.company} for automation trigger opportunities.`,
+           { searchContextSize: 'medium', task: 'research' }
          );
+       } catch (searchError) {
+         console.warn('Automation research unavailable, continuing without web context:', searchError);
        }
 
        researchThinking.moveToSynthesizing('🤖 Generating intelligent automation suggestions...');
 
-       // Convert search results to citations
-       const sources = (searchResults.sources || []).map((source: any) => ({
+       setResearchSources(searchResults.sources.map((source) => ({
          url: source.url,
          title: source.title,
          domain: source.domain,
@@ -698,197 +570,49 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
          confidence: 85,
          timestamp: new Date(),
          snippet: searchResults.content.substring(0, 200) + '...'
-       }));
+       })));
 
-       setResearchSources(sources);
-
-       // Generate mock suggestions for demo or real suggestions for actual contacts
-       let suggestionsData: any[] = [];
-
-       if (isMockData) {
-         // Mock suggestions for demo contacts
-         suggestionsData = [
-           {
-             id: 'suggestion-1',
-             title: 'Company News Monitoring',
-             type: 'new_rule',
-             priority: 'high',
-             confidence: 92,
-             description: `Monitor ${contact.company} for news and automatically send personalized updates to ${contact.firstName}`,
-             estimatedImpact: { efficiency: 35, coverage: 1, timesSaved: 2.5 },
-             reasoning: [
-               `Based on ${contact.company}'s industry position, news monitoring would be valuable`,
-               'Contact has high engagement potential based on profile analysis',
-               'Automated news alerts would demonstrate thought leadership'
-             ],
-             createdAt: new Date().toISOString()
+       const generated = await aiJson<{ suggestions: Array<{
+         title: string; type: 'new_rule' | 'optimize_existing' | 'merge_rules'; priority: 'low' | 'medium' | 'high';
+         confidence: number; description: string; reasoning: string[];
+         estimatedImpact: { efficiency: number; coverage: number; timesSaved: number };
+       }> }>({
+         task: 'analysis',
+         instructions: `You are a sales-automation strategist. Suggest 3 to 5 automation rules for ONE contact in a CRM.
+Base them only on the contact data, the existing automations, and the research provided. Do not invent facts about the contact.
+"confidence" is 0-100 and should be lower when data is thin. "estimatedImpact" values are rough estimates: efficiency is % time saved (0-100), coverage is the number of other contacts this could apply to, timesSaved is hours per week. Keep each reasoning point to one sentence.`,
+         input: JSON.stringify({
+           contact: {
+             name: contact.name, title: contact.title, company: contact.company, industry: contact.industry,
+             status: contact.status, interestLevel: contact.interestLevel, leadScore: contact.aiScore ?? null,
+             lastConnected: contact.lastConnected ?? null,
            },
-           {
-             id: 'suggestion-2',
-             title: 'Industry Trend Alerts',
-             type: 'optimize_existing',
-             priority: 'medium',
-             confidence: 78,
-             description: `Enhance existing nurturing sequence with ${contact.industry} trend updates`,
-             estimatedImpact: { efficiency: 25, coverage: 15, timesSaved: 1.8 },
-             reasoning: [
-               'Contact works in dynamic industry requiring trend awareness',
-               'Current sequence could benefit from industry context',
-               'Would increase engagement rates significantly'
-             ],
-             createdAt: new Date().toISOString()
-           },
-           {
-             id: 'suggestion-3',
-             title: 'Personalized Content Series',
-             type: 'merge_rules',
-             priority: 'medium',
-             confidence: 85,
-             description: 'Combine multiple sequences into personalized content journey based on contact interests',
-             estimatedImpact: { efficiency: 40, coverage: 8, timesSaved: 3.2 },
-             reasoning: [
-               'Contact has multiple touchpoints that could be streamlined',
-               'Personalization would improve conversion rates',
-               'Reduces redundant communications'
-             ],
-             createdAt: new Date().toISOString()
-           }
-         ];
-       } else {
-         // Generate automation suggestions with enhanced context
-         // Generate AI suggestions based on web research and contact data
-         const suggestions = (() => {
-           // Generate AI suggestions based on contact data and web research
-           const suggestions = [];
+           existingAutomations: automations.map((a: any) => ({ name: a.name, trigger: a.trigger?.type, active: a.isActive })),
+           research: searchResults.content,
+         }),
+         schemaName: 'automation_suggestions',
+         schema: {
+           type: 'object', additionalProperties: false, required: ['suggestions'],
+           properties: { suggestions: { type: 'array', items: {
+             type: 'object', additionalProperties: false,
+             required: ['title', 'type', 'priority', 'confidence', 'description', 'reasoning', 'estimatedImpact'],
+             properties: {
+               title: { type: 'string' },
+               type: { type: 'string', enum: ['new_rule', 'optimize_existing', 'merge_rules'] },
+               priority: { type: 'string', enum: ['low', 'medium', 'high'] },
+               confidence: { type: 'number' },
+               description: { type: 'string' },
+               reasoning: { type: 'array', items: { type: 'string' } },
+               estimatedImpact: { type: 'object', additionalProperties: false, required: ['efficiency', 'coverage', 'timesSaved'],
+                 properties: { efficiency: { type: 'number' }, coverage: { type: 'number' }, timesSaved: { type: 'number' } } },
+             },
+           } } },
+         },
+         maxOutputTokens: 6000,
+       });
 
-           // Analyze contact data for automation opportunities
-           const hasHighScore = contact.aiScore && contact.aiScore > 80;
-           const isHotLead = contact.interestLevel === 'hot';
-           const hasCompany = contact.company && contact.company.trim() !== '';
-           const hasIndustry = contact.industry && contact.industry.trim() !== '';
-           const isInactive = contact.lastConnected && new Date(contact.lastConnected) < new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-
-           // Suggestion 1: Company news monitoring for high-value contacts
-           if (hasHighScore && hasCompany) {
-             suggestions.push({
-               id: 'suggestion-company-news',
-               title: 'Company News Monitoring',
-               type: 'new_rule',
-               priority: 'high',
-               confidence: 92,
-               description: `Monitor ${contact.company} for news and automatically send personalized updates to ${contact.firstName || contact.name.split(' ')[0]}`,
-               estimatedImpact: { efficiency: 35, coverage: 1, timesSaved: 2.5 },
-               reasoning: [
-                 `Based on ${contact.company}'s industry position, news monitoring would be valuable`,
-                 'Contact has high engagement potential based on profile analysis',
-                 'Automated news alerts would demonstrate thought leadership'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 2: Industry trend alerts
-           if (hasIndustry && (searchResults?.sources?.length > 0 || contact.industry)) {
-             suggestions.push({
-               id: 'suggestion-industry-trends',
-               title: 'Industry Trend Alerts',
-               type: 'optimize_existing',
-               priority: 'medium',
-               confidence: 78,
-               description: `Enhance existing nurturing sequence with ${contact.industry} trend updates`,
-               estimatedImpact: { efficiency: 25, coverage: 15, timesSaved: 1.8 },
-               reasoning: [
-                 'Contact works in dynamic industry requiring trend awareness',
-                 'Current sequence could benefit from industry context',
-                 'Would increase engagement rates significantly'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 3: Personalized content series
-           if (isHotLead) {
-             suggestions.push({
-               id: 'suggestion-personalized-content',
-               title: 'Personalized Content Series',
-               type: 'merge_rules',
-               priority: 'medium',
-               confidence: 85,
-               description: 'Combine multiple sequences into personalized content journey based on contact interests',
-               estimatedImpact: { efficiency: 40, coverage: 8, timesSaved: 3.2 },
-               reasoning: [
-                 'Contact has multiple touchpoints that could be streamlined',
-                 'Personalization would improve conversion rates',
-                 'Reduces redundant communications'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 4: Re-engagement sequence for inactive contacts
-           if (isInactive) {
-             suggestions.push({
-               id: 'suggestion-re-engagement',
-               title: 'Re-engagement Sequence',
-               type: 'new_rule',
-               priority: 'high',
-               confidence: 88,
-               description: `Create automated re-engagement sequence for ${contact.firstName || contact.name.split(' ')[0]} who hasn't been active recently`,
-               estimatedImpact: { efficiency: 50, coverage: 1, timesSaved: 4.0 },
-               reasoning: [
-                 'Contact has been inactive for an extended period',
-                 'Re-engagement sequences have high conversion potential',
-                 'Automated approach ensures consistent follow-up'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 5: Lead scoring automation
-           if (!hasHighScore && contact.status === 'lead') {
-             suggestions.push({
-               id: 'suggestion-lead-scoring',
-               title: 'Automated Lead Scoring',
-               type: 'new_rule',
-               priority: 'medium',
-               confidence: 82,
-               description: `Implement automated lead scoring based on ${contact.firstName || contact.name.split(' ')[0]}'s engagement and profile data`,
-               estimatedImpact: { efficiency: 30, coverage: 1, timesSaved: 1.5 },
-               reasoning: [
-                 'Lead scoring would help prioritize this contact appropriately',
-                 'Automated scoring ensures consistent evaluation criteria',
-                 'Would improve sales team efficiency'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 6: Follow-up reminder sequence
-           if (contact.status === 'prospect' || contact.status === 'customer') {
-             suggestions.push({
-               id: 'suggestion-follow-up-reminder',
-               title: 'Follow-up Reminder Sequence',
-               type: 'new_rule',
-               priority: 'high',
-               confidence: 90,
-               description: `Set up automated follow-up reminders for ${contact.firstName || contact.name.split(' ')[0]} in ${contact.status} stage`,
-               estimatedImpact: { efficiency: 45, coverage: 1, timesSaved: 3.0 },
-               reasoning: [
-                 `Contact is in ${contact.status} stage and needs consistent follow-up`,
-                 'Automated reminders ensure no opportunities are missed',
-                 'Improves conversion rates in critical sales stages'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           return suggestions;
-         })();
-
-         suggestionsData = suggestions || [];
-       }
-
-       setSuggestions(suggestionsData);
+       const createdAt = new Date().toISOString();
+       setSuggestions(generated.suggestions.map((sug, i) => ({ ...sug, id: `suggestion-${Date.now()}-${i}`, createdAt })));
 
        researchThinking.complete('✅ Intelligent automation suggestions generated!');
 
@@ -2136,8 +1860,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
              <div className="space-y-4">
                {automations.map((automation) => {
                  // Get real analytics data for non-mock contacts
-                 const isMockData = contact.isMockData || contact.dataSource === 'mock' || contact.createdBy === 'demo';
-                 const analyticsData = isMockData ? null : analyticsService.getToolMetrics(`automation-${automation.id}`);
+                 const analyticsData = analyticsService.getToolMetrics(`automation-${automation.id}`);
 
                  return (
                    <div key={automation.id} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
@@ -2179,16 +1902,12 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
                          variant="outline"
                          size="sm"
                          onClick={async () => {
-                           if (!isMockData) {
-                             const sessionId = analyticsService.startTracking('automation-optimization', 'optimize-rule', contact.id);
-                             try {
-                               await optimizeRule(automation.id, []);
-                               analyticsService.endTracking(sessionId, true, undefined, 'automation-engine');
-                             } catch (error) {
-                               analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
-                             }
-                           } else {
+                           const sessionId = analyticsService.startTracking('automation-optimization', 'optimize-rule', contact.id);
+                           try {
                              await optimizeRule(automation.id, []);
+                             analyticsService.endTracking(sessionId, true, undefined, 'automation-engine');
+                           } catch (error) {
+                             analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
                            }
                          }}
                          loading={isOptimizing}
@@ -2198,6 +1917,15 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
                          <span>Optimize</span>
                        </ModernButton>
                      </div>
+                     {ruleReviews[automation.id] && (
+                       <div className="mt-3 p-3 bg-purple-50 border border-purple-200 rounded-lg text-sm">
+                         <p className="font-medium text-purple-900 mb-1">AI review</p>
+                         <p className="text-purple-800 mb-2">{ruleReviews[automation.id]!.summary}</p>
+                         <ul className="list-disc ml-5 space-y-1 text-purple-800">
+                           {ruleReviews[automation.id]!.improvements.map((tip, i) => <li key={i}>{tip}</li>)}
+                         </ul>
+                       </div>
+                     )}
                    </div>
                  );
                })}
@@ -2206,8 +1934,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
 
            {/* Overall Analytics Summary */}
            {(() => {
-             const isMockData = contact.isMockData || contact.dataSource === 'mock' || contact.createdBy === 'demo';
-             return !isMockData ? (
+             return (
                <GlassCard className="p-6">
                  <h4 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
                    <Award className="w-5 h-5 mr-2 text-green-500" />
@@ -2241,7 +1968,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
                    })()}
                  </div>
                </GlassCard>
-             ) : null;
+             );
            })()}
          </div>
        )}

@@ -19,7 +19,8 @@
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { createResponse } = require('./_responses');
 
-const MAX_INPUT_CHARS = 200000;
+// Netlify sync functions accept ~6MB bodies; base64 PDFs/images are sent inline as input items.
+const MAX_INPUT_CHARS = 5500000;
 const MAX_OUTPUT_TOKENS = 32000;
 const TASKS = new Set([
   'sdr', 'ae', 'autopilot', 'research', 'analysis', 'deep_reasoning', 'analytics',

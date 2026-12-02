@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { createResponse } = require('./_responses');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -235,48 +236,15 @@ Generate a detailed sales playbook with the following structure:
   }
 }`;
 
-    const response = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: 'gpt-5.2',
-        instructions: systemPrompt,
-        input: userPrompt,
-        temperature: 0.3,
-        text: {
-          format: {
-            type: 'json_object'
-          }
-        }
-      })
+    const { text } = await createResponse({
+      task: 'sdr',
+      instructions: systemPrompt,
+      input: userPrompt,
+      maxOutputTokens: 8000,
     });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(`OpenAI Responses API error: ${response.status} - ${errorBody}`);
-    }
-
-    const data = await response.json();
-
-    let content;
-    if (data.output && Array.isArray(data.output)) {
-      const textOutput = data.output.find(item => item.type === 'message' && item.content);
-      if (textOutput && textOutput.content && textOutput.content[0]) {
-        const textContent = textOutput.content.find(c => c.type === 'output_text');
-        if (textContent && textContent.text) {
-          content = JSON.parse(textContent.text);
-        } else {
-          throw new Error('No text content found in response output');
-        }
-      } else {
-        throw new Error('No message output found in response');
-      }
-    } else {
-      throw new Error('Invalid response format from OpenAI Responses API');
-    }
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('The model did not return JSON');
+    const content = JSON.parse(jsonMatch[0]);
 
     return {
       strategy: content.strategy,

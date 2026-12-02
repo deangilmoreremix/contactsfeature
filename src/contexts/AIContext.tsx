@@ -41,7 +41,7 @@ interface AIState {
 interface AIActions {
   // Contact operations
   scoreContact: (contact: Contact, options?: any) => Promise<ContactScore>;
-  generateInsights: (contact: Contact, types?: ContactInsight['type'][]) => Promise<ContactInsight[]>;
+  generateInsights: (contact: Contact, types?: ContactInsight['type'][], context?: { webResearch?: string; companyContext?: any[] }) => Promise<ContactInsight[]>;
   enrichContact: (contact: Contact, level?: string) => Promise<any>;
   
   // Communication operations
@@ -290,7 +290,8 @@ export const AIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   const generateInsights = useCallback(async (
     contact: Contact, 
-    types?: ContactInsight['type'][]
+    types?: ContactInsight['type'][],
+    context?: { webResearch?: string; companyContext?: any[] }
   ): Promise<ContactInsight[]> => {
     const requestId = `insights_${contact.id}_${Date.now()}`;
     
@@ -298,7 +299,7 @@ export const AIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       dispatch({ type: 'ADD_ACTIVE_REQUEST', payload: { id: requestId, type: 'insights' } });
       dispatch({ type: 'SET_PROCESSING', payload: true });
       
-      const insights = await contactAI.generateInsights(contact, types || state.aiPreferences.insightTypes);
+      const insights = await contactAI.generateInsights(contact, types || state.aiPreferences.insightTypes, context);
       
       dispatch({ type: 'SET_CONTACT_INSIGHTS', payload: { contactId: contact.id, insights } });
       dispatch({ type: 'REMOVE_ACTIVE_REQUEST', payload: requestId });

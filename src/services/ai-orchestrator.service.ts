@@ -3,6 +3,7 @@
  * Single entry point for all AI operations with intelligent routing and caching
  */
 
+import { aiRespond } from './aiResponsesClient';
 import { logger } from './logger.service';
 import { cacheService } from './cache.service';
 import { rateLimiter } from './rate-limiter.service';
@@ -105,8 +106,8 @@ class AIOrchestrator {
     // Initialize provider status with GPT-5 models
     this.providers.set('openai', {
       name: 'openai',
-      available: !!import.meta.env['VITE_OPENAI_API_KEY'],
-      rateLimit: { remaining: 100, resetTime: Date.now() + 60000 }, // GPT-5 has higher limits
+      available: true, // OpenAI runs server-side via the authenticated ai-respond proxy (no browser key)
+      rateLimit: { remaining: 100, resetTime: Date.now() + 60000 },
       performance: { avgResponseTime: 1200, successRate: 0.98, costPer1kTokens: 0.003 }, // GPT-5 performance
       type: 'direct'
     });
@@ -578,44 +579,23 @@ class AIOrchestrator {
   }
 
   private async callOpenAI(request: AIRequest): Promise<any> {
-    const apiKey = import.meta.env['VITE_OPENAI_API_KEY'];
-    if (!apiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
-    // Use GPT-5.2 by default from environment config
-    const model = import.meta.env['VITE_OPENAI_MODEL'] || 
-                  (request.type.includes('scoring') || request.type.includes('analytics') 
-                    ? 'gpt-5.2-thinking' 
-                    : 'gpt-5.2');
-
-    // Create prompt based on request type
+    const task = request.type.includes('scoring') || request.type.includes('analytics') ? 'analysis' : 'communication';
     const { instructions, input } = this.createPromptForRequest(request);
 
     try {
-      const response = await httpClient.post(
-        'https://api.openai.com/v1/responses',
-        {
-          model: model,
-          instructions: instructions,
-          input: input,
-          temperature: 0.7,
-          max_tokens: 2000
-        },
-        {
-          headers: {
-            'Authorization': `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          timeout: request.options?.timeout || 30000
-        }
-      );
-
-      return this.parseOpenAIResponse(request.type, response.data);
+      // Responses API via the authenticated server proxy; model tier + reasoning effort are chosen server-side.
+      const result = await aiRespond({
+        task,
+        instructions,
+        input,
+        ...(request.type === 'contact_enrichment' ? { webSearch: true } : {}),
+        maxOutputTokens: 6000,
+      });
+      return this.parseOpenAIResponse(request.type, { output_text: result.text });
     } catch (error) {
       logger.error('OpenAI Responses API call failed', error as Error, undefined, {
         requestType: request.type,
-        model
+        task
       });
       throw error;
     }
@@ -663,7 +643,8 @@ Interest Level: ${data.contact?.interestLevel || 'Not specified'}
 
 Focus on: ${data.insightTypes?.join(', ') || 'opportunities and recommendations'}
 
-Provide 2-3 actionable insights with confidence levels and suggested actions.
+${data.webResearch ? `Web research (from cited sources; rely on this, do not contradict it):\n${data.webResearch}\n` : ''}
+Provide 2-3 actionable insights with confidence levels and suggested actions. Base them only on the data above; do not invent facts about the contact.
 
 Return JSON with "insights" array containing objects with: type, title, description, confidence, impact, actionable, suggestedActions, dataPoints.`
         };
@@ -685,7 +666,7 @@ Find and suggest:
 3. Professional background and expertise
 4. Potential interests and pain points
 
-Provide realistic enrichment data based on the contact's role and company.
+Use web search. Only include information you can verify from sources; use null for anything you cannot find. Never guess phone numbers, emails or profile URLs.
 
 Return JSON with: phone, socialProfiles, industry, location, bio, notes.`
         };

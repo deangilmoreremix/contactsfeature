@@ -6,10 +6,10 @@ import { CitationBadge } from '../ui/CitationBadge';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { Contact } from '../../types';
 import { webSearchService } from '../../services/webSearchService';
+import { aiJson } from '../../services/aiResponsesClient';
 import { useDocumentSummarization } from '../../hooks/useDocumentSummarization';
 import { fileStorageService, FileUploadResult, FileMetadata } from '../../services/fileStorage.service';
 import { journeyService, JourneyEvent as DbJourneyEvent, CreateJourneyEventInput } from '../../services/journeyService';
-import { isMockContact } from '../../utils/mockDataDetection';
 import {
   Mail,
   Phone,
@@ -117,6 +117,7 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
     const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
     const [isUploading, setIsUploading] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
+    const [insightsError, setInsightsError] = useState<string | null>(null);
     const [showFileUpload, setShowFileUpload] = useState(false);
     const [filterType, setFilterType] = useState<string>('all');
     const [filterDateRange, setFilterDateRange] = useState<string>('all');
@@ -171,6 +172,7 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
       return;
     }
 
+    setInsightsError(null);
     researchThinking.startResearch('Researching predictive journey insights...');
 
     try {
@@ -181,26 +183,16 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
       const systemPrompt = `You are a predictive analytics expert. Analyze this contact's company and industry to predict future journey events and milestones. Focus on upcoming company announcements, industry trends, and likely next steps in the sales journey.`;
       const userPrompt = `Predict future journey events for ${contact.firstName} ${contact.lastName} at ${contact.company}. Based on current industry trends and company news, what are the likely next milestones, interactions, and outcomes in their sales journey?`;
 
-      // Force mock data for demo contacts to ensure citations show
-      const isMockContact = contact.isMockData || contact.dataSource === 'mock' || contact.createdBy === 'demo';
-      const searchOptions = {
-        includeSources: true,
-        searchContextSize: 'high' as const,
-        // Force mock mode for demo contacts to ensure citations show
-        useMockData: isMockContact || !import.meta.env['VITE_OPENAI_API_KEY']
-      };
-
       const searchResults = await webSearchService.searchWithAI(
         searchQuery,
         systemPrompt,
         userPrompt,
-        searchOptions
+        { includeSources: true, searchContextSize: 'high', task: 'research' }
       );
 
       researchThinking.moveToSynthesizing('🔮 Generating predictive journey insights...');
 
-      // Convert search results to citations
-      const sources = searchResults.sources.map(source => ({
+      setResearchSources(searchResults.sources.map(source => ({
         url: source.url,
         title: source.title,
         domain: source.domain,
@@ -208,49 +200,64 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
         confidence: 85,
         timestamp: new Date(),
         snippet: searchResults.content.substring(0, 200) + '...'
+      })));
+
+      const contactId = contact.id;
+      const recentHistory = journeyEvents
+        .filter(e => !e.title.startsWith('Predicted'))
+        .slice(0, 15)
+        .map(e => ({ type: e.type, title: e.title, date: e.timestamp, status: e.status }));
+
+      const predicted = await aiJson<{ events: Array<{
+        eventType: 'ai_insight' | 'milestone' | 'interaction';
+        title: string; description: string; daysFromNow: number;
+        channel: 'email' | 'call' | 'sms' | 'meeting' | 'social' | null;
+        sentiment: 'positive' | 'neutral' | 'negative' | null;
+        score: number | null;
+      }> }>({
+        task: 'analysis',
+        instructions: `You predict the next steps in a B2B sales journey for one contact.
+Return 3 to 5 plausible upcoming events (company/industry events from the research, milestones, recommended touchpoints) with a realistic daysFromNow between 1 and 120.
+Ground every event in the contact record, their logged history, or the research. Do not claim anything is certain; titles should read as predictions. "score" is 0-100 likelihood or null.`,
+        input: JSON.stringify({
+          contact: { name: contact.name, title: contact.title, company: contact.company, industry: contact.industry, status: contact.status, interestLevel: contact.interestLevel },
+          recentHistory,
+          research: searchResults.content,
+        }),
+        schemaName: 'predicted_journey_events',
+        schema: {
+          type: 'object', additionalProperties: false, required: ['events'],
+          properties: { events: { type: 'array', items: {
+            type: 'object', additionalProperties: false,
+            required: ['eventType', 'title', 'description', 'daysFromNow', 'channel', 'sentiment', 'score'],
+            properties: {
+              eventType: { type: 'string', enum: ['ai_insight', 'milestone', 'interaction'] },
+              title: { type: 'string' },
+              description: { type: 'string' },
+              daysFromNow: { type: 'number' },
+              channel: { type: ['string', 'null'], enum: ['email', 'call', 'sms', 'meeting', 'social', null] },
+              sentiment: { type: ['string', 'null'], enum: ['positive', 'neutral', 'negative', null] },
+              score: { type: ['number', 'null'] },
+            },
+          } } },
+        },
+        maxOutputTokens: 5000,
+      });
+
+      const predictiveEventsInput: CreateJourneyEventInput[] = predicted.events.map(ev => ({
+        contact_id: contactId,
+        event_type: ev.eventType,
+        title: ev.title.startsWith('Predicted') ? ev.title : `Predicted: ${ev.title}`,
+        description: ev.description,
+        event_timestamp: new Date(Date.now() + Math.max(1, Math.round(ev.daysFromNow)) * 24 * 60 * 60 * 1000).toISOString(),
+        status: 'pending',
+        ...(ev.score !== null ? { score: Math.round(ev.score) } : {}),
+        ...(ev.channel ? { channel: ev.channel } : {}),
+        ...(ev.sentiment ? { sentiment: ev.sentiment } : {}),
+        is_predicted: true,
+        metadata: { source: 'ai_prediction', research_query: searchQuery },
       }));
 
-      setResearchSources(sources);
-
-      // Generate predictive journey events based on web research
-      const contactId = contact.id;
-      const predictiveEventsInput: CreateJourneyEventInput[] = [
-        {
-          contact_id: contactId,
-          event_type: 'ai_insight',
-          title: 'Predicted: Company Announcement',
-          description: 'Based on industry trends, company likely to announce new product features in Q2',
-          event_timestamp: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-          status: 'pending',
-          score: 75,
-          is_predicted: true,
-          metadata: { source: 'ai_prediction', research_query: searchQuery }
-        },
-        {
-          contact_id: contactId,
-          event_type: 'milestone',
-          title: 'Predicted: Budget Planning',
-          description: 'Industry analysis suggests Q3 budget planning cycle approaching',
-          event_timestamp: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
-          status: 'pending',
-          is_predicted: true,
-          metadata: { source: 'ai_prediction' }
-        },
-        {
-          contact_id: contactId,
-          event_type: 'interaction',
-          title: 'Predicted: Follow-up Touchpoint',
-          description: 'Optimal timing for relationship-building interaction based on engagement patterns',
-          event_timestamp: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
-          status: 'pending',
-          channel: 'email',
-          sentiment: 'neutral',
-          is_predicted: true,
-          metadata: { source: 'ai_prediction' }
-        }
-      ];
-
-      // Save to database
       const savedEvents = await journeyService.createBulkJourneyEvents(predictiveEventsInput);
       const localEvents = savedEvents.map(transformDbEventToLocal);
       setJourneyEvents(prev => [...localEvents, ...prev]);
@@ -260,6 +267,7 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
     } catch (error) {
       console.error('Failed to generate predictive insights:', error);
       researchThinking.complete('❌ Failed to generate predictive insights');
+      setInsightsError(error instanceof Error ? error.message : 'Failed to generate predictive insights');
     }
   };
 
@@ -270,13 +278,6 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
     // Validate contact.id exists
     if (!contact.id) {
       console.error('Cannot upload files: contact.id is missing');
-      return;
-    }
-
-    // Check if this is mock data
-    const mockDetection = isMockContact(contact);
-    if (mockDetection.isMockData) {
-      console.warn(`${mockDetection.reason}. File uploads are disabled for demo data.`);
       return;
     }
 
@@ -342,10 +343,9 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
           if (uploadedFile) {
             try {
               setSummarizingFileId(uploadedFile.id);
-              // Note: We need the original file object for summarization
-              // In a real implementation, you'd store the file blob or retrieve it
-              const mockFile = new File(['Mock content'], uploadedFile.name, { type: uploadedFile.type }) as any;
-              await processAndSummarizeFile(mockFile, uploadedFile.id, {
+              const originalFile = files.find(f => f.name === uploadedFile.name);
+              if (!originalFile) throw new Error('Original file is no longer available to summarize');
+              await processAndSummarizeFile(originalFile, uploadedFile.id, {
                 contactName: contact.name,
                 companyName: contact.company
               });
@@ -411,12 +411,13 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
       setSummarizingFileId(file.id);
       clearError();
 
-      // We need to get the original file object to extract text
-      // In a real implementation, you'd store the file blob or retrieve it from storage
-      // For now, we'll create a mock file object for demonstration
-      const mockFile = new (File as any)(['Mock file content for summarization'], file.name, { type: file.type });
+      // Download the stored file so the model summarizes its real contents.
+      const response = await fetch(file.url);
+      if (!response.ok) throw new Error(`Could not download "${file.name}" (${response.status})`);
+      const blob = await response.blob();
+      const storedFile = new globalThis.File([blob], file.name, { type: file.type || blob.type });
 
-      await processAndSummarizeFile(mockFile, file.id, {
+      await processAndSummarizeFile(storedFile, file.id, {
         contactName: contact.name,
         companyName: contact.company
       });
@@ -557,6 +558,13 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
             <User className="w-4 h-4" />
             <span>{contact.name}</span>
           </div>
+          {insightsError && (
+            <div role="alert" className="flex items-center space-x-2 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{insightsError}</span>
+              <button onClick={() => setInsightsError(null)} aria-label="Dismiss error"><X className="w-4 h-4" /></button>
+            </div>
+          )}
           {contact.company && (
             <div className="flex items-center space-x-1 text-sm text-gray-600 dark:text-gray-400">
               <Building className="w-4 h-4" />

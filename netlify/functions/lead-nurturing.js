@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { createResponse } = require('./_responses');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -126,45 +127,15 @@ Generate nurturing strategy with:
   "personalizationStrategy": "string"
 }`;
 
-    const response = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o',
-        instructions: systemPrompt,
-        input: userPrompt,
-        temperature: 0.3,
-        text: {
-          format: {
-            type: "json_object"
-          }
-        }
-      })
+    const { text } = await createResponse({
+      task: 'communication',
+      instructions: systemPrompt,
+      input: userPrompt,
+      maxOutputTokens: 8000,
     });
-
-    if (!response.ok) {
-      throw new Error(`OpenAI API error: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-
-    // Handle Responses API format
-    let content;
-    if (data.output && data.output.length > 0) {
-      const messageItem = data.output.find(item => item.type === 'message');
-      if (messageItem && messageItem.content && messageItem.content.length > 0) {
-        content = JSON.parse(messageItem.content[0].text);
-      } else {
-        throw new Error('No message content found in response output');
-      }
-    } else if (data.output_text) {
-      content = JSON.parse(data.output_text);
-    } else {
-      throw new Error('No response content found');
-    }
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('The model did not return JSON');
+    const content = JSON.parse(jsonMatch[0]);
 
     return {
       nurtureSequence: content.nurtureSequence || [],

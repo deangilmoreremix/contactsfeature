@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createJson } from "../_shared/responses.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -97,36 +98,12 @@ Template should:
 
 Return ONLY valid JSON, no other text.`;
 
-        const openaiResponse = await fetch(
-          "https://api.openai.com/v1/chat/completions",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${openaiApiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: "gpt-4o-mini",
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: userPrompt },
-              ],
-              temperature: 0.7,
-              max_tokens: 800,
-              response_format: { type: "json_object" },
-            }),
-          }
-        );
-
-        if (!openaiResponse.ok) {
-          const errorData = await openaiResponse.text();
-          throw new Error(`OpenAI API error: ${errorData}`);
-        }
-
-        const openaiData = await openaiResponse.json();
-        const generatedTemplate = JSON.parse(
-          openaiData.choices[0].message.content
-        );
+        const generatedTemplate = await createJson({
+          tier: "fast",
+          instructions: systemPrompt,
+          input: userPrompt,
+          maxOutputTokens: 800,
+        });
 
         const { data: user } = await supabaseClient.auth.getUser();
 

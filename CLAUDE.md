@@ -2,14 +2,14 @@
 
 ## Project Overview
 
-SmartCRM is an AI-powered CRM and SDR (Sales Development Representative) automation platform built for solopreneurs scaling their business, agency, or executive career in tech. The platform uses GPT-5.2 via the OpenAI Responses API exclusively for all AI operations.
+SmartCRM is an AI-powered CRM and SDR (Sales Development Representative) automation platform built for solopreneurs scaling their business, agency, or executive career in tech. The platform uses the OpenAI Responses API exclusively for all AI operations.
 
 ## Tech Stack
 
 - **Frontend**: React 18, TypeScript, Vite 5, Tailwind CSS 3, Zustand (state), Lucide React (icons)
 - **Backend**: Netlify Functions (serverless), Supabase Edge Functions (Deno)
 - **Database**: Supabase (PostgreSQL with RLS)
-- **AI**: OpenAI GPT-5.2 exclusively (Responses API + Agent SDK when needed)
+- **AI**: OpenAI Responses API exclusively (Agents SDK `@openai/agents` planned for SDR/AE agents)
 - **UI Libraries**: React Hook Form, React Table, Recharts, Floating UI, Fuse.js, React Select
 - **File Handling**: xlsx, react-csv, react-dropzone
 - **Testing**: Vitest (unit), Playwright (E2E)
@@ -24,14 +24,18 @@ SmartCRM is an AI-powered CRM and SDR (Sales Development Representative) automat
 
 ## AI Configuration
 
-All AI calls go through GPT-5.2. Model routing is defined in `src/config/ai.ts`:
+All AI runs through the **OpenAI Responses API** (`POST /v1/responses`) on the server. The browser never holds an OpenAI key: frontend code calls `netlify/functions/ai-respond.js` via `src/services/aiResponsesClient.ts` (`aiRespond` / `aiJson`), which authenticates the Supabase user and whitelists tools (`web_search` and function tools only).
 
-- `gpt-5.2` -- default model for balanced tasks
-- `gpt-5.2-thinking` -- deep reasoning for SDR, AE, autopilot, research, analysis
-- `gpt-5.2-instant` -- fast model for summaries, UI helpers
-- `gpt-5.2-pro` -- heavy analytics (optional)
+A model "tier" is a model id plus a `reasoning.effort`. Defined in `netlify/functions/_responses.js` (server, authoritative), mirrored in `src/config/ai.ts` and `supabase/functions/_shared/responses.ts`:
 
-Environment variables: `SMARTCRM_MODEL`, `SMARTCRM_THINKING_MODEL`, `SMARTCRM_FAST_MODEL`
+- `default` -- `gpt-6.2-astra`, effort `medium` (balanced / communication)
+- `thinking` -- `gpt-6.2-astra`, effort `high` (SDR, AE, autopilot, research, analysis)
+- `fast` -- `gpt-6-luna`, effort `low` (summaries, UI helpers)
+- `pro` -- `gpt-6.2-astra`, effort `high`, `reasoning.mode: "pro"` (heavy analytics)
+
+Rules for Responses API code: do not send `temperature` or `max_tokens` (use `max_output_tokens`); read text by concatenating every `output_text` part, never `output[0]`; check `status === "incomplete"`; use `text.format` JSON schema for structured output (`strictifySchema` makes schemas strict-valid); never fabricate or mock results on failure -- throw and show the error.
+
+Environment variables: `SMARTCRM_MODEL`, `SMARTCRM_THINKING_MODEL`, `SMARTCRM_FAST_MODEL`, `SMARTCRM_PRO_MODEL`, plus optional `SMARTCRM_EFFORT`, `SMARTCRM_THINKING_EFFORT`, `SMARTCRM_FAST_EFFORT`, `SMARTCRM_PRO_EFFORT`.
 
 ## Architecture
 
@@ -108,7 +112,7 @@ Each SDR agent follows this pattern:
 - CORS headers on every response
 - Input validation with early returns
 - Supabase queries use `.maybeSingle()` not `.single()`
-- OpenAI calls via fetch to `https://api.openai.com/v1/chat/completions`
+- OpenAI calls via the shared Responses helper `require('./_responses')` (`createResponse`)
 - JSON response parsing with regex fallback
 
 **Supabase Edge Functions** (`supabase/functions/`):
@@ -159,7 +163,7 @@ Located in `src/components/sdr/` with corresponding Netlify functions:
 ## Environment Variables
 
 Required in `.env`:
-- `OPENAI_API_KEY` -- GPT-5.2 API access
+- `OPENAI_API_KEY` -- OpenAI API access (server-side only)
 - `VITE_SUPABASE_URL` / `SUPABASE_URL` -- Supabase project URL
 - `VITE_SUPABASE_ANON_KEY` / `SUPABASE_ANON_KEY` -- Supabase anonymous key
 - `SUPABASE_SERVICE_ROLE_KEY` -- Server-side Supabase access (Netlify env only)

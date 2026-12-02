@@ -42,6 +42,37 @@ function resolveTier(tierOrTask) {
   return { name, ...TIERS[name] };
 }
 
+
+/**
+ * Make a JSON schema valid for OpenAI strict structured outputs:
+ * every object gets additionalProperties:false and ALL properties listed as required.
+ * Properties that were optional become nullable so the model can still say "unknown".
+ */
+function strictifySchema(schema) {
+  if (Array.isArray(schema)) return schema.map(strictifySchema);
+  if (!schema || typeof schema !== 'object') return schema;
+  const out = { ...schema };
+  const isObject = out.type === 'object' || (Array.isArray(out.type) && out.type.includes('object')) || out.properties;
+  if (out.items) out.items = strictifySchema(out.items);
+  for (const key of ['anyOf', 'oneOf', 'allOf']) if (out[key]) out[key] = out[key].map(strictifySchema);
+  if (isObject && out.properties) {
+    const required = new Set(out.required || []);
+    const props = {};
+    for (const [name, value] of Object.entries(out.properties)) {
+      let prop = strictifySchema(value);
+      if (!required.has(name) && prop && typeof prop === 'object' && prop.type) {
+        const types = Array.isArray(prop.type) ? prop.type : [prop.type];
+        if (!types.includes('null')) prop = { ...prop, type: [...types, 'null'], ...(prop.enum ? { enum: [...prop.enum, null] } : {}) };
+      }
+      props[name] = prop;
+    }
+    out.properties = props;
+    out.required = Object.keys(props);
+    out.additionalProperties = false;
+  }
+  return out;
+}
+
 /** Pull plain text out of a Responses API object. */
 function extractText(response) {
   if (!response) return '';
@@ -115,7 +146,7 @@ async function createRawResponse(opts) {
       format: {
         type: 'json_schema',
         name: opts.jsonSchema.name || 'result',
-        schema: opts.jsonSchema.schema,
+        schema: opts.jsonSchema.strict !== false ? strictifySchema(opts.jsonSchema.schema) : opts.jsonSchema.schema,
         strict: opts.jsonSchema.strict !== false,
       },
     };
@@ -172,6 +203,6 @@ async function createResponse(opts) {
 
 module.exports = {
   RESPONSES_URL, TIERS, resolveTier,
-  extractText, extractCitations, extractFunctionCalls,
+  extractText, extractCitations, extractFunctionCalls, strictifySchema,
   createRawResponse, createResponse,
 };

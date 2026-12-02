@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { createResponse } = require('./_responses');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -106,23 +107,11 @@ Generate questions organized by category:
 
 Return as JSON with "questions" array containing objects with category, question, rationale, and priority.`;
 
-    const response = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o',
-        instructions: systemPrompt,
-        input: userPrompt,
-        temperature: 0.3,
-        text: {
-          format: {
-            type: "json_schema",
-            name: "discovery_questions",
-            strict: true,
-            schema: {
+    const { json: content } = await createResponse({
+      task: 'communication',
+      instructions: systemPrompt,
+      input: userPrompt,
+      jsonSchema: { name: 'discovery_questions', schema: {
               type: "object",
               properties: {
                 questions: {
@@ -140,30 +129,9 @@ Return as JSON with "questions" array containing objects with category, question
                 }
               },
               required: ["questions"]
-            }
-          }
-        }
-      })
+            } },
+      maxOutputTokens: 8000,
     });
-
-    if (!response.ok) {
-      throw new Error(`OpenAI API error: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-
-    // Handle Responses API format
-    let content;
-    if (data.output && data.output.length > 0) {
-      const textOutput = data.output.find(item => item.type === 'text');
-      if (textOutput && textOutput.text) {
-        content = JSON.parse(textOutput.text);
-      } else {
-        throw new Error('No text output found in response');
-      }
-    } else {
-      throw new Error('No response output found');
-    }
 
     return {
       questions: content.questions || [],
