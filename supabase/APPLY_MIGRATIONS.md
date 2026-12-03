@@ -89,7 +89,8 @@ update auth.users
 
 **Function timeout:** heavy AI functions (deal heatmap, video agent, image generation) can exceed Netlify's default 10 s. Raise it under Site configuration → Functions → Timeout (up to 26 s on your plan); it cannot be set in `netlify.toml`.
 
-## 7. Rotate exposed secrets
-- `VITE_ELEVENLABS_API_KEY` was baked into the **public** production JavaScript (variable since deleted). Rotate that ElevenLabs key. No platform ElevenLabs/OpenAI key is needed anymore. (The build now allowlists which `VITE_` variables can reach the browser, see `vite.config.ts`.)
-- Treat every value in the Netlify env list as exposed if it was ever shown in a shared log or chat: OpenAI, Gemini, OpenRouter, AgentMail, ElevenLabs, `DATABASE_URL` (contains a database password), and both service keys. Rotate them in each provider's dashboard.
-- Remove variables you no longer use (e.g. `AGENTMAIL_API_KEY`, `PUBLIC_API_URL` pointing at the removed AgentMail webhook).
+## 7. Clean up unused platform keys (BYOK)
+The app is BYOK: users supply their own OpenAI / ElevenLabs keys, so the platform needs **no** AI provider keys.
+- Delete the now-unused Netlify variables: `OPENAI_API_KEY`, Gemini, OpenRouter, AgentMail, `ELEVENLABS_API_KEY` / `VITE_ELEVENLABS_API_KEY`, `PUBLIC_API_URL` (AgentMail webhook). Nothing reads them (unless `ALLOW_PLATFORM_KEY=true`, dev only).
+- Not covered by BYOK: `DATABASE_URL` (contains the DB password) and the Supabase service-role keys. Rotate those only if you consider them exposed; if you do, update Netlify `SUPABASE_SERVICE_ROLE_KEY` and the Supabase secret together.
+- Never change `API_KEY_ENCRYPTION_SECRET` once users have saved keys, or their keys become undecryptable.
