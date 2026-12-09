@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { AgentConfig, AgentExecutionRequest, AgentExecutionResult } from '../../types/agent';
+import { AgentConfig, AgentExecutionResult } from '../../types/agent';
 import { ModernButton } from '../ui/ModernButton';
 import { AgentModal } from './AgentModal';
 import { Loader2, Sparkles, AlertCircle, CheckCircle } from 'lucide-react';

@@ -1,6 +1,7 @@
 // AI Contact Enrichment Service - OpenAI & Gemini Integration
 import { logger } from './logger.service';
 import { supabase } from './supabaseClient';
+import { aiProxyFetch } from './aiProxy';
 
 export interface ContactEnrichmentData {
   firstName?: string;
@@ -37,23 +38,9 @@ export interface AIProvider {
 }
 
 class AIEnrichmentService {
-  private openaiApiKey = import.meta.env['VITE_OPENAI_API_KEY'];
-  private geminiApiKey = import.meta.env['VITE_GEMINI_API_KEY'];
-  private gpt5ApiKey = import.meta.env['VITE_GPT5_API_KEY']; // NEW: GPT-5 support
-
-  constructor() {
-    // Log API keys for debugging (without revealing full keys)
-    console.log('🔍 AI Enrichment Service - Environment Check:');
-    console.log('OpenAI API Key:', this.openaiApiKey ? `${this.openaiApiKey.substring(0, 10)}...` : '❌ Not configured');
-    console.log('Gemini API Key:', this.geminiApiKey ? `${this.geminiApiKey.substring(0, 10)}...` : '❌ Not configured');
-    console.log('GPT-5 API Key:', this.gpt5ApiKey ? `${this.gpt5ApiKey.substring(0, 10)}...` : '❌ Not configured');
-    console.log('Using Supabase Edge Functions for AI enrichment with GPT-5 support');
-  }
-
+  // AI calls are made server-side (ai-proxy / Supabase edge functions); no provider keys live in the browser.
   private providers: AIProvider[] = [
-    { name: 'openai', enabled: !!this.openaiApiKey, apiKey: this.openaiApiKey },
-    { name: 'gemini', enabled: !!this.geminiApiKey, apiKey: this.geminiApiKey },
-    { name: 'gpt5', enabled: !!this.gpt5ApiKey, apiKey: this.gpt5ApiKey }, // NEW: GPT-5 provider
+    { name: 'openai', enabled: true },
   ];
 
   async enrichContactByEmail(
@@ -92,35 +79,24 @@ class AIEnrichmentService {
       return this.generateMockData({ email, isMockData: options.isMockData });
     }
 
-    // TEMPORARY WORKAROUND: Use direct OpenAI API call instead of Supabase function
-    // This bypasses the Supabase environment variable issue for testing
     try {
-      logger.info('Using direct OpenAI API call for testing (bypassing Supabase)');
-
       const emailParts = email.split('@');
       if (emailParts.length !== 2) {
         throw new Error('Invalid email format');
       }
 
       const domain = emailParts[1]!;
-      const prompt = `Based on the email domain "${domain}", provide information about the company in JSON format: {"name": "Company Name", "industry": "Industry", "size": "Company Size (e.g., Small, Medium, Large, Enterprise)", "description": "Brief description"}. If you don't know the company, use generic information based on the domain type.`;
+      const prompt = `Based on the email domain "${domain}", provide information about the company as JSON: {"name": "Company Name", "industry": "Industry", "size": "Small | Medium | Large | Enterprise", "description": "Brief description"}. Only state what you actually know about this company; use null for any field you are not confident about. Do not guess.`;
 
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.openaiApiKey}`
-        },
-        body: JSON.stringify({
-          model: 'gpt-4o',
-          messages: [{ role: 'user', content: prompt }],
-          max_tokens: 300,
-          temperature: 0.3
-        })
+      const response = await aiProxyFetch('chat', {
+        model: 'gpt-5.2',
+        messages: [{ role: 'user', content: prompt }],
+        response_format: { type: 'json_object' },
+        max_completion_tokens: 400
       });
 
       if (!response.ok) {
-        throw new Error(`OpenAI API error: ${response.status}`);
+        throw new Error(`AI enrichment failed: ${response.status}`);
       }
 
       const data = await response.json();
@@ -136,21 +112,22 @@ class AIEnrichmentService {
       if (aiResponse) {
         try {
           const companyData = JSON.parse(aiResponse);
-          enrichedData.company = companyData.name || domain.split('.')[0];
-          enrichedData.industry = companyData.industry || 'Unknown';
-          enrichedData.notes = `AI Enrichment: ${companyData.description || 'Company information retrieved from domain analysis'}`;
+          if (companyData.name) enrichedData.company = companyData.name;
+          if (companyData.industry) enrichedData.industry = companyData.industry;
+          if (companyData.description) enrichedData.notes = `AI Enrichment: ${companyData.description}`;
         } catch (parseError) {
           logger.warn('Failed to parse AI response, using basic enrichment');
           enrichedData.notes = 'AI enrichment completed with basic analysis';
         }
       }
 
-      logger.info('Contact enriched successfully using direct OpenAI API');
+      logger.info('Contact enriched successfully');
       return enrichedData;
 
     } catch (error) {
-      logger.error('Direct OpenAI API call failed, falling back to mock data', error as Error);
-      return this.generateMockData({ email, isMockData: options.isMockData });
+      // Surface the failure instead of returning fabricated mock data as if it were real
+      logger.error('Email enrichment failed', error as Error);
+      throw error;
     }
   }
 
@@ -330,7 +307,7 @@ class AIEnrichmentService {
           type: 'multi_modal',
           contactData,
           options: {
-            useGPT5: options.useGPT5 && !!this.gpt5ApiKey,
+            useGPT5: options.useGPT5,
             includeWebResearch: options.includeWebResearch,
             realTimeUpdates: options.realTimeUpdates,
             ...options
@@ -526,21 +503,9 @@ class AIEnrichmentService {
     }
   }
 
-  // Check if there are any configured providers
+  // Providers are configured server-side, so enrichment is always attempted
   private hasConfiguredProviders(): boolean {
-    // More verbose checking to help debug
-    const hasProviders = this.providers.some(p => p.enabled && p.apiKey && p.apiKey.length > 0);
-    
-    if (!hasProviders) {
-      console.warn("No AI providers are properly configured:");
-      this.providers.forEach(p => {
-        console.warn(`- ${p.name}: enabled=${p.enabled}, apiKey=${p.apiKey ? 'present' : 'missing'}`);
-      });
-    } else {
-      console.log("AI providers configured successfully");
-    }
-    
-    return hasProviders;
+    return this.providers.some(p => p.enabled);
   }
 
   // Get an available provider, or return a default if none are configured

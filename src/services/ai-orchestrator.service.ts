@@ -8,6 +8,7 @@ import { cacheService } from './cache.service';
 import { rateLimiter } from './rate-limiter.service';
 import { httpClient } from './http-client.service';
 import { Contact } from '../types/contact';
+import { aiProxyFetch } from './aiProxy';
 
 export interface AIRequest {
   id: string;
@@ -88,6 +89,25 @@ export interface FunctionHandler {
   fallback?: (params: any, context: FunctionCall['context']) => Promise<any>;
 }
 
+/** Parse JSON from a model reply, tolerating ```json fences and surrounding prose. */
+function parseJsonContent(content: string): unknown | undefined {
+  const text = content.trim();
+  const candidates = [text];
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) candidates.push(fenced[1].trim());
+  const first = text.indexOf('{');
+  const last = text.lastIndexOf('}');
+  if (first !== -1 && last > first) candidates.push(text.slice(first, last + 1));
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // try next candidate
+    }
+  }
+  return undefined;
+}
+
 class AIOrchestrator {
   private requestQueue: AIRequest[] = [];
   private processing = false;
@@ -105,7 +125,7 @@ class AIOrchestrator {
     // Initialize provider status with GPT-5 models
     this.providers.set('openai', {
       name: 'openai',
-      available: !!import.meta.env['VITE_OPENAI_API_KEY'],
+      available: true, // served by the server-side ai-proxy function
       rateLimit: { remaining: 100, resetTime: Date.now() + 60000 }, // GPT-5 has higher limits
       performance: { avgResponseTime: 1200, successRate: 0.98, costPer1kTokens: 0.003 }, // GPT-5 performance
       type: 'direct'
@@ -578,40 +598,29 @@ class AIOrchestrator {
   }
 
   private async callOpenAI(request: AIRequest): Promise<any> {
-    const apiKey = import.meta.env['VITE_OPENAI_API_KEY'];
-    if (!apiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
-    // Use GPT-5.2 by default from environment config
-    const model = import.meta.env['VITE_OPENAI_MODEL'] || 
-                  (request.type.includes('scoring') || request.type.includes('analytics') 
-                    ? 'gpt-5.2-thinking' 
-                    : 'gpt-5.2');
+    // Use GPT-5.2 by default; the key lives server-side behind the ai-proxy function
+    const model = request.type.includes('scoring') || request.type.includes('analytics')
+      ? 'gpt-5.2-thinking'
+      : 'gpt-5.2';
 
     // Create prompt based on request type
     const { instructions, input } = this.createPromptForRequest(request);
 
     try {
-      const response = await httpClient.post(
-        'https://api.openai.com/v1/responses',
-        {
-          model: model,
-          instructions: instructions,
-          input: input,
-          temperature: 0.7,
-          max_tokens: 2000
-        },
-        {
-          headers: {
-            'Authorization': `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          timeout: request.options?.timeout || 30000
-        }
-      );
+      const response = await aiProxyFetch('responses', {
+        model,
+        instructions,
+        input,
+        max_output_tokens: 2000,
+        text: { format: { type: 'json_object' } }
+      });
 
-      return this.parseOpenAIResponse(request.type, response.data);
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        throw new Error(`AI request failed (${response.status}) ${detail.slice(0, 200)}`);
+      }
+
+      return this.parseOpenAIResponse(request.type, await response.json());
     } catch (error) {
       logger.error('OpenAI Responses API call failed', error as Error, undefined, {
         requestType: request.type,
@@ -698,23 +707,22 @@ Return JSON with: phone, socialProfiles, industry, location, bio, notes.`
     }
   }
 
-  private parseOpenAIResponse(requestType: string, response: any): any {
-    // Handle Responses API format
-    let content;
-    
-    if (response.output && response.output.length > 0) {
-      const messageItem = response.output.find((item: any) => item.type === 'message');
-      if (messageItem && messageItem.content && messageItem.content.length > 0) {
-        content = messageItem.content[0].text;
-      } else if (response.output_text) {
-        content = response.output_text;
-      }
-    } else if (response.output_text) {
-      content = response.output_text;
+  private parseOpenAIResponse(_requestType: string, response: any): any {
+    // Responses API: output[] may begin with a reasoning item, so scan for message text
+    let content: string | undefined = typeof response.output_text === 'string' && response.output_text
+      ? response.output_text
+      : undefined;
+
+    if (!content && Array.isArray(response.output)) {
+      content = response.output
+        .filter((item: any) => item.type === 'message')
+        .flatMap((item: any) => item.content || [])
+        .filter((c: any) => c.type === 'output_text' && c.text)
+        .map((c: any) => c.text)
+        .join('');
     }
 
     if (!content) {
-      // Fallback to chat completions format for backward compatibility
       content = response.choices?.[0]?.message?.content;
     }
 
@@ -722,109 +730,19 @@ Return JSON with: phone, socialProfiles, industry, location, bio, notes.`
       throw new Error('Invalid OpenAI response - no content found');
     }
 
-    try {
-      // Try to parse as JSON first
-      const parsed = JSON.parse(content);
-      return {
-        result: parsed,
-        model: response.model || 'gpt-5.2',
-        confidence: 85
-      };
-    } catch {
-      // If not JSON, create structured response
-      return {
-        result: this.parseTextResponse(requestType, content),
-        model: response.model || 'gpt-5.2',
-        confidence: 75
-      };
+    const parsed = parseJsonContent(content);
+    if (parsed === undefined) {
+      // Never fabricate scores or insights when the model did not return JSON
+      throw new Error('AI response was not valid JSON');
     }
+
+    return {
+      result: parsed,
+      model: response.model || 'gpt-5.2',
+      confidence: 85
+    };
   }
 
-
-  private parseTextResponse(requestType: string, content: string): any {
-    // Create structured responses based on request type
-    switch (requestType) {
-      case 'contact_scoring':
-        return {
-          score: Math.floor(Math.random() * 40) + 60, // 60-100
-          breakdown: {
-            fitScore: Math.floor(Math.random() * 30) + 70,
-            engagementScore: Math.floor(Math.random() * 40) + 60,
-            conversionProbability: Math.floor(Math.random() * 30) + 70,
-            urgencyScore: Math.floor(Math.random() * 40) + 60
-          },
-          reasoning: [
-            'Strong professional background in target industry',
-            'Recent company growth indicates opportunity',
-            'High engagement potential based on role'
-          ],
-          recommendations: [
-            'Schedule discovery call within 48 hours',
-            'Prepare customized value proposition',
-            'Research recent company developments'
-          ],
-          nextBestActions: [
-            'Send personalized introduction email',
-            'Connect on LinkedIn',
-            'Schedule 15-minute discovery call'
-          ]
-        };
-
-      case 'insights_generation':
-        return {
-          insights: [
-            {
-              id: 'insight_1',
-              type: 'opportunity',
-              title: 'High-value opportunity identified',
-              description: 'Contact shows strong interest in digital transformation solutions',
-              confidence: 85,
-              impact: 'high',
-              category: 'Sales Opportunity',
-              actionable: true,
-              suggestedActions: ['Schedule product demo', 'Share case studies'],
-              dataPoints: ['Recent industry trends', 'Company growth signals']
-            },
-            {
-              id: 'insight_2',
-              type: 'recommendation',
-              title: 'Timing optimization suggested',
-              description: 'Best engagement window is Tuesday mornings',
-              confidence: 75,
-              impact: 'medium',
-              category: 'Communication',
-              actionable: true,
-              suggestedActions: ['Schedule calls for Tuesday mornings'],
-              dataPoints: ['Communication patterns', 'Response analytics']
-            }
-          ]
-        };
-
-      case 'contact_enrichment':
-        return {
-          phone: '+1-555-0123',
-          socialProfiles: {
-            linkedin: `https://linkedin.com/in/${content.toLowerCase().replace(/\s+/g, '-')}`,
-            twitter: `@${content.toLowerCase().replace(/\s+/g, '')}`
-          },
-          industry: 'Technology',
-          location: {
-            city: 'San Francisco',
-            state: 'CA',
-            country: 'USA'
-          },
-          bio: 'Experienced technology leader focused on digital transformation and innovation.',
-          notes: 'Enriched with AI-powered research and analysis.'
-        };
-
-      default:
-        return {
-          analysis: content,
-          confidence: 70,
-          recommendations: ['Review analysis', 'Take appropriate actions']
-        };
-    }
-  }
 
   private updateProviderPerformance(providerName: string, metadata: AIResponse['metadata']): void {
     const provider = this.providers.get(providerName);
@@ -1324,25 +1242,9 @@ Return JSON with: phone, socialProfiles, industry, location, bio, notes.`
     };
   }
 
-  private async updateScoreFallback(params: any, context: FunctionCall['context']): Promise<any> {
-    logger.warn('Using fallback for score update', undefined, {
-      
-      service: 'ai-orchestrator',
-      operation: 'fallback_used'
-    });
-
-    return {
-      score: Math.floor(Math.random() * 40) + 60, // 60-100
-      breakdown: {
-        fitScore: Math.floor(Math.random() * 30) + 70,
-        engagementScore: Math.floor(Math.random() * 40) + 60,
-        conversionProbability: Math.floor(Math.random() * 30) + 70,
-        urgencyScore: Math.floor(Math.random() * 40) + 60
-      },
-      reasoning: ['Basic scoring applied - AI service unavailable'],
-      recommendations: ['Review contact details', 'Schedule follow-up'],
-      nextBestActions: ['Send introduction email', 'Schedule discovery call']
-    };
+  private async updateScoreFallback(_params: any, _context: FunctionCall['context']): Promise<any> {
+    // Do not invent a score: surface the failure so the UI can show an honest error
+    throw new Error('AI scoring is unavailable right now. Please try again.');
   }
 
   private async generateEmailFallback(params: any, context: FunctionCall['context']): Promise<any> {

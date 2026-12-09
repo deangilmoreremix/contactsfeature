@@ -2,6 +2,7 @@
 import { logger } from './logger.service';
 import { aiCache } from '../utils/cache';
 import { sanitizeString } from '../utils/validation';
+import { aiProxyFetch } from './aiProxy';
 
 interface EmailData {
   to: string;
@@ -22,25 +23,18 @@ interface CallData {
 }
 
 export class GPT5ToolsService {
-  private apiKey = import.meta.env['VITE_OPENAI_API_KEY'];
-  private model = import.meta.env['VITE_OPENAI_MODEL'] || 'gpt-4'; // Use valid model
+  private model = 'gpt-5.2'; // routed server-side via ai-proxy
   private maxRetries = 3;
   private retryDelay = 1000; // 1 second
 
   constructor() {
-    logger.info('GPT-5 Tools Service initialized', {
-      model: this.model,
-      hasApiKey: !!this.apiKey
-    });
+    logger.info('GPT-5 Tools Service initialized', { model: this.model });
   }
 
   /**
     * Prepare email using GPT-5 tools to open Gmail compose window
     */
    async prepareEmail(emailData: EmailData): Promise<{ success: boolean; message: string; gmailUrl?: string }> {
-     if (!this.apiKey) {
-       throw new Error('OpenAI API key is not configured');
-     }
 
      try {
        logger.info('Preparing email via GPT-5 tools', { to: emailData.to, subject: emailData.subject });
@@ -76,9 +70,6 @@ export class GPT5ToolsService {
    * Send SMS using GPT-5 tools
    */
   async sendSMS(smsData: SMSData): Promise<{ success: boolean; message: string; smsAppUrl?: string }> {
-    if (!this.apiKey) {
-      throw new Error('OpenAI API key is not configured');
-    }
 
     try {
       logger.info('Sending SMS via GPT-5 tools', { to: smsData.to });
@@ -107,9 +98,6 @@ export class GPT5ToolsService {
    * Make call using GPT-5 tools
    */
   async makeCall(callData: CallData): Promise<{ success: boolean; message: string; callUrl?: string }> {
-    if (!this.apiKey) {
-      throw new Error('OpenAI API key is not configured');
-    }
 
     try {
       logger.info('Making call via GPT-5 tools', { to: callData.to });
@@ -181,13 +169,7 @@ export class GPT5ToolsService {
   private async enhanceEmailWithGPT5(emailData: EmailData): Promise<EmailData> {
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
       try {
-        const response = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${this.apiKey}`
-          },
-          body: JSON.stringify({
+        const response = await aiProxyFetch('chat', {
             model: this.model,
             messages: [
               {
@@ -208,8 +190,7 @@ Return the enhanced email in JSON format with "subject" and "body" fields.`
             ],
             temperature: 0.7,
             max_tokens: 1000
-          })
-        });
+          });
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
@@ -249,13 +230,7 @@ Return the enhanced email in JSON format with "subject" and "body" fields.`
    */
   private async enhanceSMSWithGPT5(smsData: SMSData): Promise<SMSData> {
     try {
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.apiKey}`
-        },
-        body: JSON.stringify({
+      const response = await aiProxyFetch('chat', {
           model: this.model,
           messages: [
             {
@@ -273,8 +248,7 @@ Return the enhanced message as a JSON object with a "message" field.`
           ],
           temperature: 0.7,
           max_tokens: 200
-        })
-      });
+        });
 
       if (!response.ok) {
         throw new Error(`GPT-5 API error: ${response.statusText}`);
@@ -298,13 +272,7 @@ Return the enhanced message as a JSON object with a "message" field.`
    */
   private async enhanceCallWithGPT5(callData: CallData): Promise<CallData> {
     try {
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.apiKey}`
-        },
-        body: JSON.stringify({
+      const response = await aiProxyFetch('chat', {
           model: this.model,
           messages: [
             {
@@ -322,8 +290,7 @@ Return enhanced notes as a JSON object with a "notes" field.`
           ],
           temperature: 0.7,
           max_tokens: 300
-        })
-      });
+        });
 
       if (!response.ok) {
         throw new Error(`GPT-5 API error: ${response.statusText}`);
