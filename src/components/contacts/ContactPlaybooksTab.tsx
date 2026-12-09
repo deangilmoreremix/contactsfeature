@@ -26,7 +26,7 @@ interface ContactPlaybooksTabProps {
   setShowAISettings: (show: boolean) => void;
 }
 
-type PlaybookView = 'selector' | 'executor' | 'adaptive';
+type PlaybookView = 'selector' | 'library' | 'executor' | 'adaptive';
 
 export const ContactPlaybooksTab: React.FC<ContactPlaybooksTabProps> = ({
   contact,
@@ -45,11 +45,19 @@ export const ContactPlaybooksTab: React.FC<ContactPlaybooksTabProps> = ({
 
   const handleBackToSelector = () => {
     setSelectedPlaybook(null);
-    setCurrentView('selector');
+    setCurrentView('library');
   };
 
   const renderContent = () => {
     switch (currentView) {
+      case 'library':
+        return (
+          <PlaybookSelector
+            onSelectPlaybook={handleSelectPlaybook}
+            selectedContact={contact}
+          />
+        );
+
       case 'executor':
         return selectedPlaybook ? (
           <PlaybookExecutor
@@ -213,7 +221,7 @@ Next Steps: Schedule follow-up meeting
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <SmartTooltip featureId="recurring-revenue-playbooks">
                   <button
-                    onClick={() => setCurrentView('selector')}
+                    onClick={() => setCurrentView('library')}
                     className="p-6 border border-blue-200 rounded-lg hover:bg-blue-50 hover:border-blue-300 transition-all text-left group"
                   >
                     <div className="flex items-center space-x-3 mb-3">
@@ -261,7 +269,7 @@ Next Steps: Schedule follow-up meeting
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <ModernButton
-                  onClick={() => setCurrentView('selector')}
+                  onClick={() => setCurrentView('library')}
                   className="flex items-center justify-center space-x-2 h-12"
                   variant="outline"
                 >
@@ -306,7 +314,7 @@ Next Steps: Schedule follow-up meeting
           </button>
           <span>/</span>
           <span className="text-gray-900 dark:text-white font-medium">
-            {currentView === 'executor' ? 'Execute Playbook' : 'Adaptive Strategies'}
+            {currentView === 'executor' ? 'Execute Playbook' : currentView === 'library' ? 'Recurring Revenue Playbooks' : 'Adaptive Strategies'}
           </span>
           {selectedPlaybook && (
             <>
