@@ -3,11 +3,41 @@ import { supabase } from '../../lib/supabase';
 import { AgentConfig, AgentExecutionRequest, AgentExecutionResult } from '../../types/agent';
 import { ModernButton } from '../ui/ModernButton';
 import { AgentModal } from './AgentModal';
-import { Loader2, Sparkles, AlertCircle, CheckCircle } from 'lucide-react';
+import { Loader2, Sparkles, AlertCircle, CheckCircle, X } from 'lucide-react';
+
+const HIDDEN_RESULT_KEYS = ['contactId', 'dealId', 'gtmPromptUsed'];
+
+const formatResultLabel = (key: string) =>
+  key.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
+
+const renderResultValue = (value: unknown): React.ReactNode => {
+  if (value === null || value === undefined || value === '') return null;
+  if (Array.isArray(value)) {
+    return (
+      <ul className="list-disc pl-5 space-y-1">
+        {value.map((item, i) => <li key={i}>{renderResultValue(item)}</li>)}
+      </ul>
+    );
+  }
+  if (typeof value === 'object') {
+    return (
+      <div className="space-y-2">
+        {Object.entries(value as Record<string, unknown>).map(([k, v]) => (
+          <div key={k}>
+            <div className="text-xs font-medium text-gray-500">{formatResultLabel(k)}</div>
+            {renderResultValue(v)}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return <span className="whitespace-pre-wrap">{String(value)}</span>;
+};
 
 interface AgentButtonProps {
   agentId: string;
   functionName?: string;
+  agentName?: string;
   contactId?: string;
   dealId?: string;
   variant?: 'primary' | 'outline' | 'glass' | 'ghost';
@@ -21,6 +51,7 @@ interface AgentButtonProps {
 export const AgentButton: React.FC<AgentButtonProps> = ({
   agentId,
   functionName,
+  agentName,
   contactId,
   dealId,
   variant = 'outline',
@@ -43,11 +74,11 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
   React.useEffect(() => {
     if (functionName) {
       // Skip database lookup if we have a direct function name
-      setAgent({ id: agentId, name: activeFunctionName } as AgentConfig);
+      setAgent({ id: agentId, name: agentName || activeFunctionName } as AgentConfig);
     } else {
       loadAgentMetadata();
     }
-  }, [agentId, functionName]);
+  }, [agentId, functionName, agentName]);
 
   const loadAgentMetadata = async () => {
     try {
@@ -187,14 +218,28 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
 
       {/* Success/Error Feedback */}
       {executionResult && (
-        <div className="fixed bottom-4 right-4 bg-green-50 border border-green-200 rounded-lg p-4 max-w-sm shadow-lg z-50">
-          <div className="flex items-center">
-            <CheckCircle className="w-5 h-5 text-green-600 mr-2" />
-            <div>
-              <div className="font-medium text-green-900">{agent.name} completed</div>
-              <div className="text-sm text-green-700">
-                Execution time: {executionResult.response?.usage?.total_tokens || 0} tokens
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between p-4 border-b border-gray-200">
+              <div className="flex items-center">
+                <CheckCircle className="w-5 h-5 text-green-600 mr-2" />
+                <span className="font-semibold text-gray-900">{agent.name} completed</span>
               </div>
+              <button onClick={() => setExecutionResult(null)} className="p-1 hover:bg-gray-100 rounded-lg" aria-label="Close result">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 space-y-4 text-sm text-gray-800">
+              {Object.entries((executionResult.response as unknown as Record<string, unknown>)?.output_text !== undefined
+                ? { output: (executionResult.response as unknown as Record<string, unknown>).output_text }
+                : (executionResult as unknown as Record<string, unknown>))
+                .filter(([key]) => !HIDDEN_RESULT_KEYS.includes(key))
+                .map(([key, value]) => (
+                  <div key={key}>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">{formatResultLabel(key)}</div>
+                    {renderResultValue(value)}
+                  </div>
+                ))}
             </div>
           </div>
         </div>
