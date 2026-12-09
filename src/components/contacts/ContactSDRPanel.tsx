@@ -300,6 +300,7 @@ export const ContactSDRPanel: React.FC<ContactSDRPanelProps> = ({ contact }) => 
                 <AgentButton
                   agentId={agent.id}
                   functionName={agent.functionName}
+                  agentName={agent.name}
                   contactId={contact.id}
                   variant="outline"
                   size="sm"

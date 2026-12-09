@@ -67,6 +67,13 @@ const parseCSV = (text: string): string[][] => {
   });
 };
 
+// CSV headers are matched case-insensitively; these map to the camelCase keys the validator and import use.
+const HEADER_ALIASES: Record<string, string> = {
+  firstname: 'firstName',
+  lastname: 'lastName',
+  interestlevel: 'interestLevel'
+};
+
 const validateContact = (data: Record<string, string>): string[] => {
   const errors = [];
 
@@ -201,7 +208,10 @@ export const ImportContactsModal: React.FC<ImportContactsModalProps> = ({ isOpen
       return;
     }
 
-    const headers = data[0].map(h => h.toLowerCase().trim());
+    const headers = data[0].map(h => {
+      const key = h.toLowerCase().trim();
+      return HEADER_ALIASES[key] ?? key;
+    });
     const rows = data.slice(1);
     const newErrors: string[] = [];
     const contacts: any[] = [];
@@ -224,7 +234,7 @@ export const ImportContactsModal: React.FC<ImportContactsModalProps> = ({ isOpen
       
       // Default values
       contact.sources = contact.sources ? contact.sources.split(',').map((s: string) => s.trim()) : ['Manual Import'];
-      contact.interestLevel = contact.interestlevel || 'medium';
+      contact.interestLevel = contact.interestLevel || contact.interestlevel || 'medium';
       contact.status = contact.status || 'lead';
       contact.company = contact.company || 'Unknown Company';
       contact.title = contact.title || 'Professional';

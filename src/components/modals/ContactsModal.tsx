@@ -206,7 +206,7 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
 
     switch (currentView) {
       case 'list':
-        return <ListView {...viewProps} />;
+        return <ListView {...viewProps} onOpenSDRModal={handleOpenSDRModal} onOpenPlaybookModal={handleOpenPlaybookModal} />;
       case 'table':
         return <TableView {...viewProps} />;
       case 'kanban':

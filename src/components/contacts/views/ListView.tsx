@@ -14,6 +14,8 @@ import {
 interface ListViewProps {
   contacts: Contact[];
   onContactClick: (contact: Contact) => void;
+  onOpenSDRModal?: (contact: Contact) => void;
+  onOpenPlaybookModal?: (contact: Contact) => void;
 }
 
 const DENSITY_CONFIG = {
@@ -22,7 +24,7 @@ const DENSITY_CONFIG = {
   spacious: { cardHeight: 200, gridMinWidth: '360px' }
 } as const;
 
-export function ListView({ contacts, onContactClick }: ListViewProps) {
+export function ListView({ contacts, onContactClick, onOpenSDRModal, onOpenPlaybookModal }: ListViewProps) {
   const [density, setDensity] = useState<ViewDensity['type']>('comfortable');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
   const [showDensityMenu, setShowDensityMenu] = useState(false);
@@ -144,6 +146,8 @@ export function ListView({ contacts, onContactClick }: ListViewProps) {
               variant="standard"
               showMetrics={true}
               enableQuickActions={true}
+              onOpenSDRModal={onOpenSDRModal}
+              onOpenPlaybookModal={onOpenPlaybookModal}
             />
           </div>
         ))}

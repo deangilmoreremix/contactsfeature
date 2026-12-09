@@ -29,6 +29,9 @@ interface ContactSidebarProps {
   setLastEnrichment: (enrichment: ContactEnrichmentData | null) => void;
   isEnriching: boolean;
   setIsEnriching: (enriching: boolean) => void;
+  onOpenEmail?: () => void;
+  onOpenCall?: () => void;
+  onOpenSMS?: () => void;
 }
 
 export const ContactSidebar: React.FC<ContactSidebarProps> = ({
@@ -38,7 +41,10 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
   lastEnrichment,
   setLastEnrichment,
   isEnriching,
-  setIsEnriching
+  setIsEnriching,
+  onOpenEmail,
+  onOpenCall,
+  onOpenSMS
 }) => {
   const {
     isEditing,
@@ -147,8 +153,8 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       return;
     }
 
-    // Open enhanced email composer
-    // This will be handled by parent component
+    // Open enhanced email composer (handled by the parent)
+    onOpenEmail?.();
   };
 
   const handleMakeCall = () => {
@@ -157,8 +163,8 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       return;
     }
 
-    // Open enhanced call handler
-    // This will be handled by parent component
+    // Open enhanced call handler (handled by the parent)
+    onOpenCall?.();
   };
 
   const handleSendSMS = () => {
@@ -167,8 +173,8 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       return;
     }
 
-    // Open SMS composer
-    // This will be handled by parent component
+    // Open SMS composer (handled by the parent)
+    onOpenSMS?.();
   };
 
   return (
