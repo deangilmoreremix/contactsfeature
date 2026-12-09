@@ -3,6 +3,7 @@ import { Search, Users, Building } from "lucide-react";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
+import { authedFetch } from '../../utils/authedFetch';
 
 interface DiscoveryResponse {
   contactId: string;
@@ -47,7 +48,7 @@ export const DiscoverySDRAgent: React.FC<DiscoverySDRAgentProps> = ({ contact })
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/discovery-sdr", {
+      const res = await authedFetch("/.netlify/functions/discovery-sdr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactId, preferences: apiPreferences })

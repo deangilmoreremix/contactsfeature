@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
 const { openai } = require('./_aiClients');
+const { authenticateRequest } = require('./_auth');
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -39,14 +40,23 @@ async function getOrCreateThread(leadId) {
   return thread.id;
 }
 
-async function cleanupOldThreads(daysOld) {
+async function cleanupOldThreads(daysOld, userId) {
   const cutoffDate = new Date();
   cutoffDate.setDate(cutoffDate.getDate() - daysOld);
+
+  const { data: ownContacts, error: ownError } = await supabase
+    .from('contacts')
+    .select('id')
+    .eq('user_id', userId);
+  if (ownError) throw new Error('Failed to load contacts');
+  const ownIds = (ownContacts || []).map((c) => c.id);
+  if (ownIds.length === 0) return 0;
 
   const { data: oldThreads, error: fetchError } = await supabase
     .from('agent_threads')
     .select('thread_id')
     .eq('agent_type', 'sdr_autopilot')
+    .in('lead_id', ownIds)
     .lt('updated_at', cutoffDate.toISOString());
 
   if (fetchError) {
@@ -69,6 +79,7 @@ async function cleanupOldThreads(daysOld) {
     .from('agent_threads')
     .delete()
     .eq('agent_type', 'sdr_autopilot')
+    .in('lead_id', ownIds)
     .lt('updated_at', cutoffDate.toISOString());
 
   if (deleteError) {
@@ -87,6 +98,9 @@ exports.handler = async (event) => {
     return { statusCode: 405, headers: corsHeaders, body: JSON.stringify({ error: 'Method not allowed' }) };
   }
 
+  const { user, error: authError } = await authenticateRequest(event);
+  if (authError) return authError;
+
   try {
     const body = JSON.parse(event.body || '{}');
     const { action, leadId, daysOld } = body;
@@ -95,12 +109,21 @@ exports.handler = async (event) => {
       if (!leadId) {
         return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'leadId is required' }) };
       }
+      const { data: ownedContact } = await supabase
+        .from('contacts')
+        .select('id')
+        .eq('id', leadId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (!ownedContact) {
+        return { statusCode: 404, headers: corsHeaders, body: JSON.stringify({ error: 'Contact not found' }) };
+      }
       const threadId = await getOrCreateThread(leadId);
       return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ threadId }) };
     }
 
     if (action === 'cleanup') {
-      const count = await cleanupOldThreads(daysOld || 90);
+      const count = await cleanupOldThreads(Number(daysOld) > 0 ? Number(daysOld) : 90, user.id);
       return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ cleaned: count }) };
     }
 
@@ -110,7 +133,7 @@ exports.handler = async (event) => {
     return {
       statusCode: 500,
       headers: corsHeaders,
-      body: JSON.stringify({ error: 'Thread management failed', details: err.message })
+      body: JSON.stringify({ error: 'Thread management failed' })
     };
   }
 };

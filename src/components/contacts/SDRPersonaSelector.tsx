@@ -23,6 +23,7 @@ import {
   Newspaper,
   DollarSign
 } from 'lucide-react';
+import { authedFetch } from '../../utils/authedFetch';
 
 interface SDRPersonaSelectorProps {
   contact: Contact;
@@ -127,7 +128,7 @@ export const SDRPersonaSelector: React.FC<SDRPersonaSelectorProps> = ({
       const endpoint = getSDREndpointForPersona(personaId);
       console.log(`Running SDR persona ${personaId} via ${endpoint} for contact ${contact.id}`);
 
-      const response = await fetch(endpoint, {
+      const response = await authedFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

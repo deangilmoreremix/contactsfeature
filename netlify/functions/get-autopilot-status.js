@@ -1,4 +1,5 @@
 const { supabase } = require('./_supabaseClient');
+const { authenticateRequest } = require('./_auth');
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -20,6 +21,9 @@ exports.handler = async (event) => {
     };
   }
 
+  const { user, error: authError } = await authenticateRequest(event);
+  if (authError) return authError;
+
   try {
     const { contactId } = JSON.parse(event.body || '{}');
 
@@ -33,8 +37,9 @@ exports.handler = async (event) => {
 
     const { data: contact, error: contactError } = await supabase
       .from('contacts')
-      .select('id, name, email, company, lead_status, pipeline_stage')
+      .select('*')
       .eq('id', contactId)
+      .eq('user_id', user.id)
       .maybeSingle();
 
     if (contactError || !contact) {
@@ -105,7 +110,7 @@ exports.handler = async (event) => {
       headers: corsHeaders,
       body: JSON.stringify({
         error: 'Failed to load autopilot status',
-        details: error.message
+        details: 'Internal error'
       })
     };
   }

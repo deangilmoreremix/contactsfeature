@@ -5,7 +5,9 @@ const supabase = createClient(
   process.env.SUPABASE_ANON_KEY
 );
 
-exports.handler = async (event) => {
+const { withAuth: _withAuth } = require('./_auth');
+
+const _handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return {
       statusCode: 405,
@@ -251,3 +253,6 @@ Return JSON with nurtureSequence, contentCalendar, engagementTriggers, successMe
     throw error;
   }
 }
+
+// Require a valid Supabase session; these functions previously accepted anonymous calls.
+exports.handler = _withAuth((event) => _handler(event));

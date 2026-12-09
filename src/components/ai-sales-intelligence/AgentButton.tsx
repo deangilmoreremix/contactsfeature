@@ -4,6 +4,7 @@ import { AgentConfig, AgentExecutionRequest, AgentExecutionResult } from '../../
 import { ModernButton } from '../ui/ModernButton';
 import { AgentModal } from './AgentModal';
 import { Loader2, Sparkles, AlertCircle, CheckCircle } from 'lucide-react';
+import { authedFetch } from '../../utils/authedFetch';
 
 interface AgentButtonProps {
   agentId: string;
@@ -77,13 +78,13 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
 
       if (functionName) {
         // Call Netlify function directly
-        const response = await fetch(`/.netlify/functions/${functionName}`, {
+        const response = await authedFetch(`/.netlify/functions/${functionName}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            // Netlify agent functions read their options from the top level of the body
+            ...(input || {}),
             ...(contactId && { contactId }),
-            ...(dealId && { dealId }),
-            ...(input && { input })
+            ...(dealId && { dealId })
           })
         });
 
@@ -93,21 +94,9 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
 
         result = await response.json();
       } else {
-        // Use agent-runner (database lookup)
-        const request: AgentExecutionRequest = {
-          agentId,
-          userId: 'current-user',
-          ...(contactId && { contactId }),
-          ...(dealId && { dealId }),
-          ...(input && { input })
-        };
-
-        const response = await supabase.functions.invoke('agent-runner', {
-          body: request
-        });
-
-        if (response.error) throw new Error(response.error.message);
-        result = response.data;
+        // The database-driven `agent-runner` edge function is not deployed in this
+        // project, so fail loudly instead of calling an endpoint that 404s.
+        throw new Error('This agent has no function configured. Pass a functionName to AgentButton.');
       }
 
       setExecutionResult(result);

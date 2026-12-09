@@ -4,6 +4,7 @@ import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { saveSdrDraft } from "../../utils/sdrDraftUtils";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
+import { authedFetch } from '../../utils/authedFetch';
 
 interface FollowUpResponse {
   contactId: string;
@@ -64,7 +65,7 @@ export const FollowUpSDRAgent: React.FC<FollowUpSDRAgentProps> = ({ contact }) =
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/follow-up-sdr", {
+      const res = await authedFetch("/.netlify/functions/follow-up-sdr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactId, followUpNumber, preferences: apiPreferences })

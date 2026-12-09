@@ -68,7 +68,9 @@ function validateInput(contact, currentStage, businessGoals, automationType, pla
   }
 }
 
-exports.handler = async (event) => {
+const { withAuth: _withAuth } = require('./_auth');
+
+const _handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return {
       statusCode: 405,
@@ -379,3 +381,6 @@ Return JSON with strategy, phases, riskMitigation, successIndicators, competitiv
     throw error;
   }
 }
+
+// Require a valid Supabase session; these functions previously accepted anonymous calls.
+exports.handler = _withAuth((event) => _handler(event));

@@ -3,6 +3,7 @@ import { Settings, Shield } from "lucide-react";
 import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
+import { authedFetch } from '../../utils/authedFetch';
 
 interface ObjectionResponse {
   contactId: string;
@@ -47,7 +48,7 @@ export const ObjectionHandlerSDRAgent: React.FC<ObjectionHandlerSDRAgentProps> =
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/objection-handler-sdr", {
+      const res = await authedFetch("/.netlify/functions/objection-handler-sdr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactId, objection, preferences: apiPreferences })

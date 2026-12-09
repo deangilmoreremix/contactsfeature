@@ -1,4 +1,5 @@
 const { supabase } = require('./_supabaseClient');
+const { authenticateRequest } = require('./_auth');
 
 exports.handler = async (event, context) => {
   // Enable CORS
@@ -26,6 +27,9 @@ exports.handler = async (event, context) => {
     };
   }
 
+  const { user, error: authError } = await authenticateRequest(event);
+  if (authError) return authError;
+
   try {
     const { contactId } = JSON.parse(event.body || '{}');
 
@@ -42,6 +46,7 @@ exports.handler = async (event, context) => {
       .from('contacts')
       .select('*')
       .eq('id', contactId)
+      .eq('user_id', user.id)
       .maybeSingle();
 
     if (contactError || !contact) {
@@ -214,7 +219,7 @@ exports.handler = async (event, context) => {
       headers,
       body: JSON.stringify({
         error: 'AE agent execution failed',
-        details: error.message
+        details: 'Internal error'
       })
     };
   }

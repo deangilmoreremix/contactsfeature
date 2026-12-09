@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { authedFetch } from '../../utils/authedFetch';
 
 export interface AutopilotState {
   leadId: string;
@@ -9,7 +10,7 @@ export interface AutopilotState {
 
 export async function getOrCreateThreadForLead(leadId: string): Promise<string> {
   try {
-    const response = await fetch('/.netlify/functions/manage-sdr-thread', {
+    const response = await authedFetch('/.netlify/functions/manage-sdr-thread', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'getOrCreate', leadId })
@@ -123,7 +124,7 @@ export async function updateAutopilotStatus(
 
 export async function cleanupOldThreads(daysOld: number = 90): Promise<number> {
   try {
-    const response = await fetch('/.netlify/functions/manage-sdr-thread', {
+    const response = await authedFetch('/.netlify/functions/manage-sdr-thread', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'cleanup', daysOld })

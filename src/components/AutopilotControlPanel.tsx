@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { authedFetch } from '../utils/authedFetch';
 
 interface AutopilotStatus {
   contact?: {
@@ -59,7 +60,7 @@ export const AutopilotControlPanel: React.FC = () => {
         setActionMessage('Mock autopilot status loaded successfully - showing excellent performance!');
       } else {
         // Real API call for actual contacts
-        const res = await fetch("/.netlify/functions/get-autopilot-status", {
+        const res = await authedFetch("/.netlify/functions/get-autopilot-status", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ contactId }),
@@ -84,7 +85,7 @@ export const AutopilotControlPanel: React.FC = () => {
     setActionMessage(null);
 
     try {
-      const res = await fetch("/.netlify/functions/update-autopilot-settings", {
+      const res = await authedFetch("/.netlify/functions/update-autopilot-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactId, ...updates }),
@@ -115,7 +116,7 @@ export const AutopilotControlPanel: React.FC = () => {
     setError(null);
 
     try {
-      const res = await fetch("/.netlify/functions/run-agent", {
+      const res = await authedFetch("/.netlify/functions/run-agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactId }),
@@ -139,7 +140,7 @@ export const AutopilotControlPanel: React.FC = () => {
 
     try {
       // For manual AE run, we just send contactId; AE uses default context.
-      const res = await fetch("/.netlify/functions/run-ae-agent", {
+      const res = await authedFetch("/.netlify/functions/run-ae-agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactId }),

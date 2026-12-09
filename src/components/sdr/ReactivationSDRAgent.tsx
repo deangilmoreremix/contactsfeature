@@ -4,6 +4,7 @@ import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { saveSdrDraft } from "../../utils/sdrDraftUtils";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
+import { authedFetch } from '../../utils/authedFetch';
 
 interface ReactivationResponse {
   contactId: string;
@@ -63,7 +64,7 @@ export const ReactivationSDRAgent: React.FC<ReactivationSDRAgentProps> = ({ cont
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/reactivation-sdr", {
+      const res = await authedFetch("/.netlify/functions/reactivation-sdr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactId, preferences: apiPreferences })

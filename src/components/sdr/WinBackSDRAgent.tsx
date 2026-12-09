@@ -4,6 +4,7 @@ import { SDRAgentConfigurator } from "./SDRAgentConfigurator";
 import { Contact } from "../../types/contact";
 import { saveSdrDraft } from "../../utils/sdrDraftUtils";
 import { useSDRPreferences } from "../../hooks/useSDRPreferences";
+import { authedFetch } from '../../utils/authedFetch';
 
 interface WinBackResponse {
   contactId: string;
@@ -64,7 +65,7 @@ export const WinBackSDRAgent: React.FC<WinBackSDRAgentProps> = ({ contact }) => 
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/win-back-sdr", {
+      const res = await authedFetch("/.netlify/functions/win-back-sdr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactId, preferences: apiPreferences })
