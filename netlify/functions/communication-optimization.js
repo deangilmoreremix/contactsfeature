@@ -1,3 +1,4 @@
+const { DEFAULT_MODEL, getResponsesJson } = require('./_responsesText');
 const { createClient } = require('@supabase/supabase-js');
 
 const supabase = createClient(
@@ -91,7 +92,7 @@ async function optimizeWithOpenAI(contact, interactionHistory, timeframe, optimi
       throw new Error('OpenAI API key not configured');
     }
 
-    const systemPrompt = `You are an expert communication strategist specializing in B2B sales optimization. Analyze interaction patterns and provide personalized communication strategies.`;
+    const systemPrompt = `You are an expert communication strategist specializing in B2B sales optimization. Analyze interaction patterns and provide personalized communication strategies. Respond with valid JSON only.`;
 
     const userPrompt = `Analyze communication patterns and optimize strategy for this contact:
 
@@ -116,61 +117,10 @@ Provide optimization analysis with:
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: 'gpt-4o',
+        model: DEFAULT_MODEL,
         instructions: systemPrompt,
         input: userPrompt,
-        temperature: 0.2,
-        text: {
-          format: {
-            type: "json_schema",
-            name: "communication_optimization",
-            strict: true,
-            schema: {
-              type: "object",
-              properties: {
-                optimalTiming: {
-                  type: "object",
-                  properties: {
-                    bestDay: { type: "string" },
-                    bestTime: { type: "string" },
-                    timezone: { type: "string" }
-                  },
-                  required: ["bestDay", "bestTime", "timezone"]
-                },
-                communicationStyle: {
-                  type: "object",
-                  properties: {
-                    tone: { type: "string" },
-                    frequency: { type: "string" },
-                    approach: { type: "string" }
-                  },
-                  required: ["tone", "frequency", "approach"]
-                },
-                channelPreferences: {
-                  type: "object",
-                  properties: {
-                    primary: { type: "string" },
-                    secondary: { type: "string" },
-                    avoid: { type: "array", items: { type: "string" } }
-                  },
-                  required: ["primary", "secondary", "avoid"]
-                },
-                engagementPatterns: {
-                  type: "object",
-                  properties: {
-                    peakHours: { type: "array", items: { type: "string" } },
-                    responseTime: { type: "string" },
-                    preferences: { type: "array", items: { type: "string" } }
-                  },
-                  required: ["peakHours", "responseTime", "preferences"]
-                },
-                recommendations: { type: "array", items: { type: "string" } },
-                nextSteps: { type: "array", items: { type: "string" } }
-              },
-              required: ["optimalTiming", "communicationStyle", "channelPreferences", "engagementPatterns", "recommendations", "nextSteps"]
-            }
-          }
-        }
+        text: { format: { type: "json_object" } }
       })
     });
 
@@ -181,17 +131,7 @@ Provide optimization analysis with:
     const data = await response.json();
 
     // Handle Responses API format
-    let content;
-    if (data.output && data.output.length > 0) {
-      const textOutput = data.output.find(item => item.type === 'text');
-      if (textOutput && textOutput.text) {
-        content = JSON.parse(textOutput.text);
-      } else {
-        throw new Error('No text output found in response');
-      }
-    } else {
-      throw new Error('No response output found');
-    }
+    const content = getResponsesJson(data);
 
     return {
       optimalTiming: content.optimalTiming || { bestDay: 'Tuesday', bestTime: '10:00', timezone: 'UTC' },

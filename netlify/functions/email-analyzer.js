@@ -1,3 +1,4 @@
+const { DEFAULT_MODEL, getResponsesJson } = require('./_responsesText');
 const { createClient } = require('@supabase/supabase-js');
 
 const supabase = createClient(
@@ -117,10 +118,9 @@ Provide analysis in JSON format with:
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: 'gpt-4o',
+        model: DEFAULT_MODEL,
         instructions: systemPrompt,
         input: userPrompt,
-        temperature: 0.2,
         text: {
           format: {
             type: "json_object"
@@ -136,26 +136,14 @@ Provide analysis in JSON format with:
     const data = await response.json();
 
     // Handle Responses API format
-    let content;
-    if (data.output && data.output.length > 0) {
-      const messageItem = data.output.find(item => item.type === 'message');
-      if (messageItem && messageItem.content && messageItem.content.length > 0) {
-        content = JSON.parse(messageItem.content[0].text);
-      } else {
-        throw new Error('No message content found in response output');
-      }
-    } else if (data.output_text) {
-      content = JSON.parse(data.output_text);
-    } else {
-      throw new Error('No response content found');
-    }
+    const analysis = getResponsesJson(data);
 
     return {
-      sentiment: content.sentiment || { score: 0, label: 'neutral', confidence: 50 },
-      engagement: content.engagement || { score: 50, potential: 'medium', factors: [] },
-      improvements: content.improvements || [],
-      recommendations: content.recommendations || [],
-      response_strategy: content.response_strategy || { approach: 'professional', timing: '24h', tone: 'friendly' },
+      sentiment: analysis.sentiment || { score: 0, label: 'neutral', confidence: 50 },
+      engagement: analysis.engagement || { score: 50, potential: 'medium', factors: [] },
+      improvements: analysis.improvements || [],
+      recommendations: analysis.recommendations || [],
+      response_strategy: analysis.response_strategy || { approach: 'professional', timing: '24h', tone: 'friendly' },
       analysisType,
       analyzed: new Date().toISOString()
     };

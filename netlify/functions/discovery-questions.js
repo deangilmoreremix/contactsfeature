@@ -1,3 +1,4 @@
+const { DEFAULT_MODEL, getResponsesJson } = require('./_responsesText');
 const { createClient } = require('@supabase/supabase-js');
 
 const supabase = createClient(
@@ -87,7 +88,7 @@ async function generateWithOpenAI(contact, meetingContext, questionType) {
       throw new Error('OpenAI API key not configured');
     }
 
-    const systemPrompt = `You are an expert sales discovery specialist. Generate strategic discovery questions that uncover pain points, requirements, decision criteria, and success factors.`;
+    const systemPrompt = `You are an expert sales discovery specialist. Generate strategic discovery questions that uncover pain points, requirements, decision criteria, and success factors. Respond with valid JSON only.`;
 
     const userPrompt = `Generate ${questionType} discovery questions for this contact:
 
@@ -113,36 +114,10 @@ Return as JSON with "questions" array containing objects with category, question
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: 'gpt-4o',
+        model: DEFAULT_MODEL,
         instructions: systemPrompt,
         input: userPrompt,
-        temperature: 0.3,
-        text: {
-          format: {
-            type: "json_schema",
-            name: "discovery_questions",
-            strict: true,
-            schema: {
-              type: "object",
-              properties: {
-                questions: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    properties: {
-                      category: { type: "string" },
-                      question: { type: "string" },
-                      rationale: { type: "string" },
-                      priority: { type: "string", enum: ["high", "medium", "low"] }
-                    },
-                    required: ["category", "question", "rationale", "priority"]
-                  }
-                }
-              },
-              required: ["questions"]
-            }
-          }
-        }
+        text: { format: { type: "json_object" } }
       })
     });
 
@@ -153,17 +128,7 @@ Return as JSON with "questions" array containing objects with category, question
     const data = await response.json();
 
     // Handle Responses API format
-    let content;
-    if (data.output && data.output.length > 0) {
-      const textOutput = data.output.find(item => item.type === 'text');
-      if (textOutput && textOutput.text) {
-        content = JSON.parse(textOutput.text);
-      } else {
-        throw new Error('No text output found in response');
-      }
-    } else {
-      throw new Error('No response output found');
-    }
+    const content = getResponsesJson(data);
 
     return {
       questions: content.questions || [],

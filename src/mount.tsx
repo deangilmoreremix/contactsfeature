@@ -11,7 +11,7 @@ export function mount(element: HTMLElement, props?: SmartCRMRemoteProps) {
   if (mountedRoots.has(element)) {
     console.warn('[SmartCRM Remote] mount() called on an element that is already mounted. Unmounting previous root.');
     const existing = mountedRoots.get(element);
-    try { existing?.unmount(); } catch (e) {}
+    try { existing?.unmount(); } catch { /* already unmounted */ }
   }
   const root = createRoot(element);
   root.render(

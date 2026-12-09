@@ -166,7 +166,7 @@ Return ONLY valid JSON with:
 
             const completeData = JSON.stringify({ type: 'complete', data: parsed });
             controller.enqueue(encoder.encode(`data: ${completeData}\n\n`));
-            controller.enqueue(encoder.encode('data: [DONE]\n\n`));
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
             controller.close();
           } catch (error) {
             log.error('Streaming discovery failed', { contactId, error: error.message });

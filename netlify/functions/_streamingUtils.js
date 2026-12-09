@@ -3,7 +3,7 @@
  * Handles SSE (Server-Sent Events) streaming responses
  */
 
-const { createStreamingResponse, MODEL_CONFIG, getModelForTask } = require('./_openaiClient');
+const { createStreamingResponse, createResponse, MODEL_CONFIG, getModelForTask } = require('./_openaiClient');
 
 /**
  * Create a streaming response handler for Netlify Lambda
@@ -54,29 +54,13 @@ function createStreamingHandler(generatorFn) {
 /**
  * Non-streaming handler for simple responses
  */
-async function createSimpleResponse({ instructions, input, model, temperature = 0.7, maxTokens = 2000 }) {
-  const content = await createStreamingResponse({
+async function createSimpleResponse({ instructions, input, model, maxTokens = 2000 }) {
+  return createResponse({
     instructions,
     input,
     model: model || MODEL_CONFIG.default,
-    temperature,
     maxTokens,
   });
-
-  // For non-streaming, just collect all content
-  let fullContent = '';
-  for await (const chunk of createStreamingResponse({
-    instructions,
-    input,
-    model: model || MODEL_CONFIG.default,
-    temperature,
-    maxTokens,
-  })) {
-    if (chunk.type === 'token') {
-      fullContent += chunk.token;
-    }
-  }
-  return fullContent;
 }
 
 /**
@@ -131,20 +115,31 @@ function getPersonaContext(personaId) {
  * Parse JSON from AI response safely
  */
 function parseJsonResponse(content, fallback = {}) {
-  try {
-    const jsonMatch = content.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      return JSON.parse(jsonMatch[0]);
+  if (typeof content !== 'string' || !content.trim()) return fallback;
+  const text = content.trim();
+  const attempts = [text];
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) attempts.push(fenced[1].trim());
+  const firstObj = text.indexOf('{');
+  const lastObj = text.lastIndexOf('}');
+  if (firstObj !== -1 && lastObj > firstObj) attempts.push(text.slice(firstObj, lastObj + 1));
+  const firstArr = text.indexOf('[');
+  const lastArr = text.lastIndexOf(']');
+  if (firstArr !== -1 && lastArr > firstArr) attempts.push(text.slice(firstArr, lastArr + 1));
+  for (const candidate of attempts) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // try the next candidate
     }
-    // Try direct parse
-    return JSON.parse(content);
-  } catch {
-    return fallback;
   }
+  return fallback;
 }
 
 module.exports = {
   createStreamingHandler,
+  createStreamingResponse,
+  createResponse,
   createSimpleResponse,
   buildSdrSystemPrompt,
   getPersonaContext,

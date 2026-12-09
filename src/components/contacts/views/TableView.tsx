@@ -270,7 +270,8 @@ export function TableView({ contacts, onContactClick }: TableViewProps) {
   const toggleSelectContact = (contactId: string) => {
     setSelectedContacts(prev => {
       const next = new Set(prev);
-      next.has(contactId) ? next.delete(contactId) : next.add(contactId);
+      if (next.has(contactId)) next.delete(contactId);
+      else next.add(contactId);
       return next;
     });
   };

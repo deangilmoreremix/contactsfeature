@@ -1,3 +1,4 @@
+const { DEFAULT_MODEL, getResponsesJson } = require('./_responsesText');
 const { createClient } = require('@supabase/supabase-js');
 
 const supabase = createClient(
@@ -91,7 +92,7 @@ async function analyzeWithOpenAI(deal, healthMetrics, analysisDepth, riskFactors
       throw new Error('OpenAI API key not configured');
     }
 
-    const systemPrompt = `You are an expert deal health analyst. Assess deal viability, identify risks, and provide actionable recommendations for deal progression and risk mitigation.`;
+    const systemPrompt = `You are an expert deal health analyst. Assess deal viability, identify risks, and provide actionable recommendations for deal progression and risk mitigation. Respond with valid JSON only.`;
 
     const userPrompt = `Analyze the health of this deal:
 
@@ -142,66 +143,10 @@ Generate comprehensive health analysis with:
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: 'gpt-4o',
+        model: DEFAULT_MODEL,
         instructions: systemPrompt,
         input: userPrompt,
-        temperature: 0.2,
-        text: {
-          format: {
-            type: "json_schema",
-            name: "deal_health_analysis",
-            strict: true,
-            schema: {
-              type: "object",
-              properties: {
-                healthScore: { type: "number", minimum: 0, maximum: 100 },
-                riskLevel: { type: "string", enum: ["low", "medium", "high", "critical"] },
-                healthIndicators: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    properties: {
-                      metric: { type: "string" },
-                      value: { type: "number" },
-                      status: { type: "string", enum: ["good", "warning", "critical"] },
-                      trend: { type: "string", enum: ["improving", "stable", "declining"] }
-                    },
-                    required: ["metric", "value", "status", "trend"]
-                  }
-                },
-                riskFactors: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    properties: {
-                      factor: { type: "string" },
-                      severity: { type: "string", enum: ["low", "medium", "high"] },
-                      probability: { type: "number", minimum: 0, maximum: 1 },
-                      mitigation: { type: "string" }
-                    },
-                    required: ["factor", "severity", "probability", "mitigation"]
-                  }
-                },
-                recommendations: { type: "array", items: { type: "string" } },
-                nextActions: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    properties: {
-                      action: { type: "string" },
-                      priority: { type: "string", enum: ["high", "medium", "low"] },
-                      timeline: { type: "string" },
-                      owner: { type: "string" }
-                    },
-                    required: ["action", "priority", "timeline", "owner"]
-                  }
-                },
-                healthTrends: { type: "array", items: { type: "string" } }
-              },
-              required: ["healthScore", "riskLevel", "healthIndicators", "riskFactors", "recommendations", "nextActions", "healthTrends"]
-            }
-          }
-        }
+        text: { format: { type: "json_object" } }
       })
     });
 
@@ -212,17 +157,7 @@ Generate comprehensive health analysis with:
     const data = await response.json();
 
     // Handle Responses API format
-    let content;
-    if (data.output && data.output.length > 0) {
-      const textOutput = data.output.find(item => item.type === 'text');
-      if (textOutput && textOutput.text) {
-        content = JSON.parse(textOutput.text);
-      } else {
-        throw new Error('No text output found in response');
-      }
-    } else {
-      throw new Error('No response output found');
-    }
+    const content = getResponsesJson(data);
 
     return {
       healthScore: content.healthScore || 75,

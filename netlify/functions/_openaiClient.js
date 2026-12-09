@@ -18,16 +18,35 @@ const MODEL_CONFIG = {
 };
 
 /**
+ * Pull the text out of a Responses API result. The output array can start with a
+ * reasoning item, so never assume output[0] is the message.
+ */
+function extractOutputText(response) {
+  if (!response) return '';
+  if (typeof response.output_text === 'string' && response.output_text) return response.output_text;
+  const parts = [];
+  for (const item of response.output || []) {
+    if (item.type !== 'message') continue;
+    for (const c of item.content || []) {
+      if (c.type === 'output_text' && c.text) parts.push(c.text);
+    }
+  }
+  return parts.join('');
+}
+
+/**
  * Create a streaming response using the Responses API
  * Returns an async generator for streaming tokens
  */
-async function* createStreamingResponse({ instructions, input, model = 'gpt-5.2', temperature = 0.7, maxTokens = 2000 }) {
+// Note: GPT-5.x reasoning models reject `temperature`, and the Responses API uses
+// `max_output_tokens` (not `max_tokens`). `temperature` is accepted but ignored so
+// existing callers keep working.
+async function* createStreamingResponse({ instructions, input, model = MODEL_CONFIG.default, maxTokens = 2000 }) {
   const stream = await openai.responses.create({
     model,
     instructions,
     input,
-    temperature,
-    max_tokens: maxTokens,
+    max_output_tokens: maxTokens,
     stream: true,
   });
 
@@ -38,16 +57,10 @@ async function* createStreamingResponse({ instructions, input, model = 'gpt-5.2'
         token: event.delta,
       };
     } else if (event.type === 'response.completed') {
-      const output = event.response.output[0];
-      if (output && output.type === 'message') {
-        const content = output.content[0];
-        if (content.type === 'output_text') {
-          yield {
-            type: 'complete',
-            content: content.text,
-          };
-        }
-      }
+      yield {
+        type: 'complete',
+        content: extractOutputText(event.response),
+      };
     } else if (event.type === 'error') {
       yield {
         type: 'error',
@@ -60,24 +73,16 @@ async function* createStreamingResponse({ instructions, input, model = 'gpt-5.2'
 /**
  * Create a non-streaming response using the Responses API
  */
-async function createResponse({ instructions, input, model = 'gpt-5.2', temperature = 0.7, maxTokens = 2000 }) {
+async function createResponse({ instructions, input, model = MODEL_CONFIG.default, maxTokens = 2000 }) {
   const response = await openai.responses.create({
     model,
     instructions,
     input,
-    temperature,
-    max_tokens: maxTokens,
+    max_output_tokens: maxTokens,
     stream: false,
   });
 
-  const output = response.output[0];
-  if (output && output.type === 'message') {
-    const content = output.content[0];
-    if (content.type === 'output_text') {
-      return content.text;
-    }
-  }
-  return '';
+  return extractOutputText(response);
 }
 
 /**
@@ -167,6 +172,7 @@ module.exports = {
   MODEL_CONFIG,
   createStreamingResponse,
   createResponse,
+  extractOutputText,
   createAgent,
   createAgentStream,
   createThread,
