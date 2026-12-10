@@ -1141,35 +1141,14 @@ Return JSON with: phone, socialProfiles, industry, location, bio, notes.`
 
   // Fallback Methods
 
-  private async enrichContactFallback(params: any, context: FunctionCall['context']): Promise<any> {
-    logger.warn('Using fallback for contact enrichment', undefined, {
-      
-      service: 'ai-orchestrator',
-      operation: 'fallback_used'
-    });
-
-    return {
-      phone: null,
-      socialProfiles: {},
-      industry: params.contactData.industry || 'Unknown',
-      location: { city: 'Unknown', state: 'Unknown', country: 'Unknown' },
-      bio: 'Profile enrichment failed - using basic data',
-      notes: 'Fallback enrichment applied due to AI service unavailability'
-    };
+  private async enrichContactFallback(_params: any, _context: FunctionCall['context']): Promise<any> {
+    // Never fabricate a result: surface the failure so the UI can show an honest error
+    throw new Error('Contact enrichment is unavailable right now. Please try again.');
   }
 
-  private async analyzeEngagementFallback(params: any, context: FunctionCall['context']): Promise<any> {
-    logger.warn('Using fallback for engagement analysis', undefined, {
-      
-      service: 'ai-orchestrator',
-      operation: 'fallback_used'
-    });
-
-    return {
-      engagementScore: 50,
-      analysis: 'Basic engagement analysis - AI service unavailable',
-      recommendations: ['Schedule follow-up call', 'Send introductory email']
-    };
+  private async analyzeEngagementFallback(_params: any, _context: FunctionCall['context']): Promise<any> {
+    // Never fabricate a result: surface the failure so the UI can show an honest error
+    throw new Error('Engagement analysis is unavailable right now. Please try again.');
   }
 
   private async contactValidationFallback(params: any, context: FunctionCall['context']): Promise<any> {
@@ -1199,47 +1178,14 @@ Return JSON with: phone, socialProfiles, industry, location, bio, notes.`
     return validation;
   }
 
-  private async generateInsightsFallback(params: any, context: FunctionCall['context']): Promise<any> {
-    logger.warn('Using fallback for insights generation', undefined, {
-      
-      service: 'ai-orchestrator',
-      operation: 'fallback_used'
-    });
-
-    return {
-      insights: [
-        {
-          id: 'fallback_insight_1',
-          type: 'recommendation',
-          title: 'Basic Recommendation',
-          description: 'Consider reaching out to this contact for potential opportunities',
-          confidence: 60,
-          impact: 'medium',
-          category: 'General',
-          actionable: true,
-          suggestedActions: ['Schedule a call', 'Send an email'],
-          dataPoints: []
-        }
-      ]
-    };
+  private async generateInsightsFallback(_params: any, _context: FunctionCall['context']): Promise<any> {
+    // Never fabricate a result: surface the failure so the UI can show an honest error
+    throw new Error('Insight generation is unavailable right now. Please try again.');
   }
 
-  private async createTaskFallback(params: any, context: FunctionCall['context']): Promise<any> {
-    logger.warn('Using fallback for task creation', undefined, {
-      
-      service: 'ai-orchestrator',
-      operation: 'fallback_used'
-    });
-
-    return {
-      taskId: `fallback_task_${Date.now()}`,
-      type: params.taskType,
-      priority: params.priority || 'medium',
-      dueDate: params.dueDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      description: params.description || `Follow up with ${params.contactData?.name || 'contact'}`,
-      aiSuggestions: [],
-      created: new Date().toISOString()
-    };
+  private async createTaskFallback(_params: any, _context: FunctionCall['context']): Promise<any> {
+    // Never fabricate a result: surface the failure so the UI can show an honest error
+    throw new Error('AI task creation is unavailable right now. Please try again.');
   }
 
   private async updateScoreFallback(_params: any, _context: FunctionCall['context']): Promise<any> {
@@ -1247,62 +1193,14 @@ Return JSON with: phone, socialProfiles, industry, location, bio, notes.`
     throw new Error('AI scoring is unavailable right now. Please try again.');
   }
 
-  private async generateEmailFallback(params: any, context: FunctionCall['context']): Promise<any> {
-    logger.warn('Using fallback for email generation', undefined, {
-      
-      service: 'ai-orchestrator',
-      operation: 'fallback_used'
-    });
-
-    const contactName = params.contactData.name || 'Valued Contact';
-    const company = params.contactData.company || 'your company';
-
-    return {
-      subject: `Following up on our conversation`,
-      body: `Dear ${contactName},
-
-I hope this email finds you well. I wanted to follow up on our previous conversation and see if there might be an opportunity to work together.
-
-I'd love to schedule a quick call to discuss how we might be able to help ${company} achieve its goals.
-
-Best regards,
-[Your Name]`,
-      tone: params.tone || 'professional',
-      generated: new Date().toISOString()
-    };
+  private async generateEmailFallback(_params: any, _context: FunctionCall['context']): Promise<any> {
+    // Never fabricate a result: surface the failure so the UI can show an honest error
+    throw new Error('Email generation is unavailable right now. Please try again.');
   }
 
-  private async suggestFieldFallback(params: any, context: FunctionCall['context']): Promise<any> {
-    logger.warn('Using fallback for field suggestions', undefined, {
-      
-      service: 'ai-orchestrator',
-      operation: 'fallback_used'
-    });
-
-    const suggestions = [];
-
-    if (!params.contactData.phone) {
-      suggestions.push({
-        field: 'phone',
-        value: '+1-555-0123',
-        confidence: 50
-      });
-    }
-
-    if (!params.contactData.location) {
-      suggestions.push({
-        field: 'location',
-        value: { city: 'Unknown', state: 'Unknown', country: 'Unknown' },
-        confidence: 40
-      });
-    }
-
-    return {
-      suggestions,
-      enrichmentData: {
-        notes: 'Basic field suggestions - AI service unavailable'
-      }
-    };
+  private async suggestFieldFallback(_params: any, _context: FunctionCall['context']): Promise<any> {
+    // Never fabricate a result: surface the failure so the UI can show an honest error
+    throw new Error('Field suggestion is unavailable right now. Please try again.');
   }
 
   // Contact Analysis & Scoring Functions Implementation
@@ -1510,17 +1408,24 @@ Best regards,
 
     for (const profile of profiles) {
       try {
-        // This would typically make actual API calls to verify profiles
-        // For now, we'll simulate verification
-        const isValid = Math.random() > 0.2; // 80% success rate
+        // Browsers cannot verify that a profile exists (CORS), so this is an honest URL-format
+        // check only. Nothing is simulated.
+        let isValid = false;
+        try {
+          const parsed = new URL(profile.url);
+          isValid = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+        } catch {
+          isValid = false;
+        }
 
         verificationResults.push({
           platform: profile.platform,
           url: profile.url,
           isValid,
-          status: isValid ? 'active' : 'inactive',
+          status: isValid ? 'format_valid' : 'invalid',
+          note: 'URL format check only; profile existence was not verified',
           lastVerified: new Date().toISOString(),
-          confidence: isValid ? 90 : 30
+          confidence: 0
         });
       } catch (error) {
         verificationResults.push({

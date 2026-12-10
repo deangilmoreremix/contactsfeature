@@ -1,3 +1,4 @@
+import { aiGenerateJson } from '../../utils/aiText';
 import React, { useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { analyticsService } from '../../services/analyticsService';
@@ -58,6 +59,7 @@ export const CommunicationOptimizer: React.FC<CommunicationOptimizerProps> = ({
 }) => {
   const [optimization, setOptimization] = useState<OptimizationResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [appliedOptimizations, setAppliedOptimizations] = useState<Set<string>>(new Set());
   const [showSettings, setShowSettings] = useState(false);
 
@@ -75,171 +77,35 @@ export const CommunicationOptimizer: React.FC<CommunicationOptimizerProps> = ({
     try {
       researchThinking.moveToAnalyzing('🧠 Analyzing content and context for optimization...');
 
-      // Check if this is mock data (similar to other components)
-      const isMockData = context.recipient.name.includes('Demo') || context.recipient.company === 'Demo Company' || context.recipient.name.startsWith('Mock');
-
-      if (isMockData) {
-        // For mock contacts, simulate optimization with mock data
-        researchThinking.moveToAnalyzing('🔍 Analyzing communication patterns...');
-
-        // Simulate research delay
-        await new Promise(resolve => setTimeout(resolve, 1500));
-
-        researchThinking.moveToSynthesizing('📊 Generating optimization recommendations...');
-
-        // Generate mock optimization data
-        const mockOptimization: OptimizationResult = {
-          score: 78,
-          suggestions: [
-            {
-              aspect: 'Subject Line',
-              score: 65,
-              feedback: 'Current subject is generic and may not grab attention',
-              suggestion: 'Make it more specific and benefit-focused: "How to Increase Your Team\'s Productivity by 40%"'
-            },
-            {
-              aspect: 'Opening',
-              score: 82,
-              feedback: 'Good personal connection but could be stronger',
-              suggestion: 'Start with a specific pain point: "I noticed your team is struggling with..."'
-            },
-            {
-              aspect: 'Value Proposition',
-              score: 88,
-              feedback: 'Clear value but could be more quantified',
-              suggestion: 'Add specific metrics: "Our clients see 40% improvement in..."'
-            },
-            {
-              aspect: 'Call to Action',
-              score: 70,
-              feedback: 'CTA is present but could be more compelling',
-              suggestion: 'Make it more specific: "Schedule a 15-minute demo this week"'
-            }
-          ],
-          optimizedContent: {
-            subject: `How ${context.recipient.name} Can Increase Team Productivity by 40%`,
-            body: `Hi ${context.recipient.name},
-
-I hope this email finds you well. I noticed from your recent LinkedIn activity that you're focused on improving team productivity at ${context.recipient.company}.
-
-Many of our clients in ${context.recipient.company}'s industry have been struggling with the same challenges. That's why I wanted to share how our platform has helped similar teams achieve:
-
-• 40% increase in productivity
-• 60% reduction in manual tasks
-• 25% improvement in team satisfaction
-
-Would you be open to a quick 15-minute call this week to discuss how we might help your team achieve similar results?
-
-Best regards,
-[Your Name]`
-          },
-          performance: {
-            openRate: 0.28,
-            responseRate: 0.12,
-            conversionPotential: 0.35
-          },
-          insights: [
-            'Personalization increases open rates by 25%',
-            'Benefit-focused subject lines perform 30% better',
-            'Including specific metrics builds credibility',
-            'Clear next steps improve response rates'
-          ]
-        };
-
-        setOptimization(mockOptimization);
-        onOptimize?.(mockOptimization);
-        researchThinking.complete('✅ Mock communication optimized successfully!');
-
-        // End analytics tracking - success
-        analyticsService.endTracking(sessionId, true, undefined, 'mock', 'mock');
-      } else {
-        // Real optimization for non-mock contacts
-        const response = await supabase.functions.invoke('communication-optimization', {
-          body: {
-            contact: {
-              id: 'temp-id', // Would need actual contact ID
-              name: context.recipient.name,
-              title: context.recipient.role,
-              company: context.recipient.company,
-              email: 'temp@example.com' // Would need actual email
-            },
-            interactionHistory: [], // Would need actual interaction history
-            timeframe: '30d',
-            optimizationType: 'comprehensive',
-            aiProvider: 'openai'
-          }
-        });
-
-        researchThinking.moveToSynthesizing('📊 Generating optimization recommendations...');
-
-        if (response.data?.data) {
-          // Transform the API response to match the expected optimization structure
-          const apiData = response.data.data;
-          const transformedOptimization: OptimizationResult = {
-            score: 78, // Default score, would be calculated from API data
-            suggestions: [
-              {
-                aspect: 'Subject Line',
-                score: 75,
-                feedback: 'Current subject could be more engaging',
-                suggestion: 'Make it more benefit-focused and personalized'
-              },
-              {
-                aspect: 'Opening',
-                score: 82,
-                feedback: 'Good personal connection',
-                suggestion: 'Start with a specific pain point or recent company news'
-              },
-              {
-                aspect: 'Value Proposition',
-                score: 88,
-                feedback: 'Clear value but could be more quantified',
-                suggestion: 'Add specific metrics and ROI examples'
-              },
-              {
-                aspect: 'Call to Action',
-                score: 70,
-                feedback: 'CTA is present but could be stronger',
-                suggestion: 'Make it more specific and time-bound'
-              }
-            ],
-            optimizedContent: {
-              subject: `Strategic opportunity for ${context.recipient.name}`,
-              body: `Hi ${context.recipient.name},
-
-I hope this message finds you well. I wanted to follow up on our previous conversation about opportunities at ${context.recipient.company}.
-
-Based on your role as ${context.recipient.role}, I believe our solution could help address some key challenges your team might be facing.
-
-Would you be open to a quick 15-minute call this week to discuss how we might help?
-
-Best regards,
-[Your Name]`
-            },
-            performance: {
-              openRate: apiData.engagementPatterns?.openRate || 0.28,
-              responseRate: apiData.engagementPatterns?.responseRate || 0.12,
-              conversionPotential: 0.35
-            },
-            insights: [
-              'Personalization increases open rates by 25%',
-              'Benefit-focused messaging performs 30% better',
-              'Clear next steps improve response rates'
-            ]
-          };
-
-          setOptimization(transformedOptimization);
-          onOptimize?.(transformedOptimization);
-          researchThinking.complete('✅ Communication optimized successfully!');
-
-          // End analytics tracking - success
-          analyticsService.endTracking(sessionId, true, undefined, response.data.provider, 'gpt-4o');
-        } else {
-          throw new Error('No optimization data received');
-        }
+      setError(null);
+      if (!content.trim()) {
+        throw new Error('There is no message content to optimize yet');
       }
+
+      const optimized = await aiGenerateJson<OptimizationResult>(
+        'You are a sales communication coach. Review the draft message for the given recipient and purpose. Score it and give specific, actionable feedback grounded only in the draft and context; do not invent statistics. Return JSON: {"score": number 0-100, "suggestions": [{"aspect": string, "score": number 0-100, "feedback": string, "suggestion": string}], "optimizedContent": {"subject"?: string, "body"?: string, "callScript"?: string}, "performance": {"conversionPotential": number 0-1}, "insights": string[]}. Include optimizedContent as a rewritten version of the draft that keeps its facts.',
+        JSON.stringify({ draft: content, communicationType: context.type, purpose: context.purpose, recipient: context.recipient, previousInteractions: context.previousInteractions ?? 0 }),
+        { maxOutputTokens: 2000 }
+      );
+
+      researchThinking.moveToSynthesizing('📊 Generating optimization recommendations...');
+
+      if (!Number.isFinite(optimized.score) || !Array.isArray(optimized.suggestions)) {
+        throw new Error('The AI returned an incomplete optimization');
+      }
+      const result: OptimizationResult = {
+        ...optimized,
+        performance: { ...optimized.performance, conversionPotential: optimized.performance?.conversionPotential ?? 0 },
+        insights: optimized.insights ?? []
+      };
+
+      setOptimization(result);
+      onOptimize?.(result);
+      researchThinking.complete('✅ Communication optimized successfully!');
+      analyticsService.endTracking(sessionId, true, undefined, 'openai', 'gpt-5.2');
     } catch (error) {
       console.error('Failed to optimize communication:', error);
+      setError(error instanceof Error ? error.message : 'Failed to optimize communication');
       researchThinking.complete('❌ Failed to optimize communication');
 
       // End analytics tracking - failure
@@ -314,6 +180,11 @@ Best regards,
 
   return (
     <GlassCard className="p-6">
+      {error && (
+        <div role="alert" className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+          {error}
+        </div>
+      )}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-purple-100 rounded-lg">

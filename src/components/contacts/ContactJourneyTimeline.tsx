@@ -181,13 +181,9 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
       const systemPrompt = `You are a predictive analytics expert. Analyze this contact's company and industry to predict future journey events and milestones. Focus on upcoming company announcements, industry trends, and likely next steps in the sales journey.`;
       const userPrompt = `Predict future journey events for ${contact.firstName} ${contact.lastName} at ${contact.company}. Based on current industry trends and company news, what are the likely next milestones, interactions, and outcomes in their sales journey?`;
 
-      // Force mock data for demo contacts to ensure citations show
-      const isMockContact = contact.isMockData || contact.dataSource === 'mock' || contact.createdBy === 'demo';
       const searchOptions = {
         includeSources: true,
-        searchContextSize: 'high' as const,
-        // Force mock mode for demo contacts to ensure citations show
-        useMockData: isMockContact || !import.meta.env['VITE_OPENAI_API_KEY']
+        searchContextSize: 'high' as const
       };
 
       const searchResults = await webSearchService.searchWithAI(
@@ -342,10 +338,10 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
           if (uploadedFile) {
             try {
               setSummarizingFileId(uploadedFile.id);
-              // Note: We need the original file object for summarization
-              // In a real implementation, you'd store the file blob or retrieve it
-              const mockFile = new File(['Mock content'], uploadedFile.name, { type: uploadedFile.type }) as any;
-              await processAndSummarizeFile(mockFile, uploadedFile.id, {
+              // Summarize the real file the user just uploaded, never placeholder content
+              const originalFile = files.find(f => f.name === uploadedFile.name && f.size === uploadedFile.size);
+              if (!originalFile) throw new Error(`Original file not found for ${uploadedFile.name}`);
+              await processAndSummarizeFile(originalFile, uploadedFile.id, {
                 contactName: contact.name,
                 companyName: contact.company
               });
@@ -411,12 +407,14 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
       setSummarizingFileId(file.id);
       clearError();
 
-      // We need to get the original file object to extract text
-      // In a real implementation, you'd store the file blob or retrieve it from storage
-      // For now, we'll create a mock file object for demonstration
-      const mockFile = new (File as any)(['Mock file content for summarization'], file.name, { type: file.type });
+      // Download the real stored file so the summary is based on its actual content
+      const fileResponse = await fetch(file.url);
+      if (!fileResponse.ok) {
+        throw new Error(`Could not download ${file.name} for summarization (${fileResponse.status})`);
+      }
+      const storedFile = new globalThis.File([await fileResponse.blob()], file.name, { type: file.type });
 
-      await processAndSummarizeFile(mockFile, file.id, {
+      await processAndSummarizeFile(storedFile, file.id, {
         contactName: contact.name,
         companyName: contact.company
       });

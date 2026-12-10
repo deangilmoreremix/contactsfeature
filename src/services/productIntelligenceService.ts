@@ -92,19 +92,12 @@ export class ProductIntelligenceService {
   /**
    * Generate content based on analysis results using GPT-5.1
    */
-  async generateContent(analysisId: string, context?: string): Promise<GeneratedContent> {
+  async generateContent(analysis: AnalysisResults, context?: string): Promise<GeneratedContent> {
+    const analysisId = analysis.analysisId;
     try {
       logger.info('Generating content with GPT-5.1', { analysisId, context });
 
-      // For now, return mock content - in production, you'd retrieve the analysis first
-      // and then use GPT-5.1 to generate content based on it
-      const mockAnalysis = {
-        company: { name: 'Example Corp', industry: 'Technology' },
-        product: { name: 'Sample Product', features: ['Feature 1', 'Feature 2'] },
-        market: { competitors: ['Competitor A', 'Competitor B'] }
-      };
-
-      const content = await gpt51ResponsesService.generateContent(mockAnalysis, 'email');
+      const content = await gpt51ResponsesService.generateContent(analysis, 'email');
 
       const result: GeneratedContent = {
         emails: [{

@@ -219,7 +219,7 @@ export const AIResearchButton: React.FC<AIResearchButtonProps> = ({
         searchResults.company
       );
       
-      setSearchResults(prev => prev ? { ...prev, avatar: imageUrl } : null);
+      if (imageUrl) setSearchResults(prev => prev ? { ...prev, avatar: imageUrl } : null);
     } catch (err) {
       console.error('Failed to find image:', err);
     }

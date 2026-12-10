@@ -1,10 +1,32 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
+/**
+ * AI Insights Edge Function
+ *
+ * Produces insights with the real model (OpenAI Responses API). It never returns canned or
+ * random results: if the model call fails the caller gets an error.
+ *
+ * Request: { data: object, insightType?: 'contact' | 'engagement' | 'pipeline' | 'general' }
+ */
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
+
+const INSTRUCTIONS: Record<string, string> = {
+  contact: 'You analyze a single CRM contact. Return JSON {"summary": string, "keyPoints": string[], "recommendations": string[], "score": number 0-100 or null}. Score only if the data supports it, otherwise null.',
+  engagement: 'You analyze engagement data. Return JSON {"summary": string, "trends": string[], "recommendations": string[], "score": number 0-100 or null}.',
+  pipeline: 'You analyze a sales pipeline. Return JSON {"summary": string, "bottlenecks": string[], "recommendations": string[], "score": number 0-100 or null}.',
+  general: 'You analyze CRM data. Return JSON {"summary": string, "patterns": string[], "recommendations": string[], "score": number 0-100 or null}.',
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -12,102 +34,61 @@ serve(async (req) => {
   }
 
   try {
+    const authHeader = req.headers.get('Authorization')
+    if (!authHeader) return json({ error: 'Authentication required' }, 401)
+
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
+      { global: { headers: { Authorization: authHeader } } }
     )
+    const { data: userData, error: userError } = await supabaseClient.auth.getUser()
+    if (userError || !userData?.user) return json({ error: 'Authentication required' }, 401)
+
+    const openaiApiKey = Deno.env.get('OPENAI_API_KEY')
+    if (!openaiApiKey) return json({ error: 'AI is not configured on the server' }, 500)
 
     const { data, insightType } = await req.json()
+    if (!data || typeof data !== 'object') return json({ error: 'data is required' }, 400)
 
-    const insights = await generateInsights(data, insightType)
+    const model = Deno.env.get('SMARTCRM_MODEL') || 'gpt-5.2'
+    const instructions = INSTRUCTIONS[insightType] ?? INSTRUCTIONS.general
 
-    return new Response(JSON.stringify(insights), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    const response = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${openaiApiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        instructions: `${instructions} Use only the provided data; never invent facts. Respond with valid JSON only.`,
+        input: JSON.stringify(data),
+        text: { format: { type: 'json_object' } },
+        max_output_tokens: 1500,
+      }),
     })
+
+    if (!response.ok) {
+      console.error('OpenAI error', response.status)
+      return json({ error: 'AI request failed' }, 502)
+    }
+
+    const result = await response.json()
+    const text = (result.output ?? [])
+      .filter((item: any) => item.type === 'message')
+      .flatMap((item: any) => item.content ?? [])
+      .filter((part: any) => part.type === 'output_text')
+      .map((part: any) => part.text ?? '')
+      .join('')
+
+    let insights
+    try {
+      insights = JSON.parse(text)
+    } catch {
+      return json({ error: 'AI returned an invalid response' }, 502)
+    }
+
+    return json({ ...insights, model })
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    console.error('ai-insights failed', error)
+    return json({ error: 'Failed to generate insights' }, 400)
   }
 })
-
-async function generateInsights(data: any, type: string) {
-  const insights = {
-    patterns: [],
-    recommendations: [],
-    predictions: [],
-    risks: [],
-    opportunities: []
-  }
-
-  switch (type) {
-    case 'contact':
-      return await analyzeContactInsights(data)
-    case 'engagement':
-      return await analyzeEngagementInsights(data)
-    case 'pipeline':
-      return await analyzePipelineInsights(data)
-    default:
-      return await analyzeGeneralInsights(data)
-  }
-}
-
-async function analyzeContactInsights(contact: any) {
-  const insights = {
-    summary: `Contact ${contact.name || 'Unknown'} has ${contact.engagementCount || 0} engagements`,
-    keyPoints: [],
-    recommendations: [],
-    score: Math.floor(Math.random() * 40) + 60 // Placeholder scoring
-  }
-
-  if (contact.email) {
-    insights.keyPoints.push('Has email address for communication')
-  }
-
-  if (contact.company) {
-    insights.keyPoints.push(`Works at ${contact.company}`)
-    insights.recommendations.push('Research company for personalized outreach')
-  }
-
-  if (contact.lastActivity) {
-    const daysSince = Math.floor((Date.now() - new Date(contact.lastActivity).getTime()) / (1000 * 60 * 60 * 24))
-    if (daysSince > 30) {
-      insights.recommendations.push('Send follow-up email to re-engage')
-    }
-  }
-
-  return insights
-}
-
-async function analyzeEngagementInsights(engagementData: any) {
-  return {
-    summary: 'Engagement analysis completed',
-    trends: [],
-    recommendations: ['Increase email open rates', 'Schedule follow-up calls'],
-    score: 75
-  }
-}
-
-async function analyzePipelineInsights(pipelineData: any) {
-  return {
-    summary: 'Pipeline analysis completed',
-    bottlenecks: [],
-    recommendations: ['Focus on high-value leads', 'Improve conversion rates'],
-    score: 82
-  }
-}
-
-async function analyzeGeneralInsights(data: any) {
-  return {
-    summary: 'General insights generated',
-    patterns: ['Consistent engagement', 'Growing interest'],
-    recommendations: ['Continue current strategy', 'Explore new channels'],
-    score: 78
-  }
-}

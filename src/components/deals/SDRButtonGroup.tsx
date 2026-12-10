@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { executeDealAi } from '../../ai/deal/executeDealAi';
-import { metorialService } from '../../services/metorialService';
+import { gpt52EnrichmentService } from '../../services/gpt52EnrichmentService';
 import { sanitizeHtml } from '../../utils/validation';
 
 interface SDRButtonGroupProps {
@@ -32,57 +32,6 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
   const handleSDRTask = async (task: string, options: any = {}) => {
     setLoading(task);
 
-    // Check if this is a demo/mock contact (only for product demos)
-    const isDemoMode = import.meta.env.DEV ||
-                      window.location.hostname === 'localhost' ||
-                      window.location.hostname.includes('demo') ||
-                      window.location.hostname.includes('staging') ||
-                      window.location.hostname.includes('netlify');
-
-    const isMockContact = isDemoMode && (
-      contact?.isMockData ||
-      contact?.id?.includes('demo-contact') ||
-      contact?.id?.includes('sample-contact') ||
-      contact?.name?.includes('[Demo]') ||
-      contact?.company?.includes('[Demo Company]')
-    );
-
-    if (isMockContact) {
-      // For mock contacts, show pre-built campaigns immediately
-      try {
-        // Simulate brief "processing" for mock contacts
-        setCampaignProgress({
-          task,
-          step: 1,
-          totalSteps: 1,
-          currentStep: 'Loading pre-built campaign...'
-        });
-
-        await new Promise(resolve => setTimeout(resolve, 500));
-
-        // Use pre-built mock sequences
-        const mockSequences = getMockSequenceForTask(task);
-
-        const sdrResult: SDRResult = {
-          task,
-          sequence: mockSequences,
-          generatedAt: new Date()
-        };
-
-        setResults(prev => [sdrResult, ...prev]);
-        setSelectedResult(sdrResult);
-        setShowModal(true);
-
-        if (onSequenceGenerated) onSequenceGenerated(mockSequences);
-      } catch (error) {
-        console.error('Mock SDR generation failed:', error);
-      } finally {
-        setLoading(null);
-        setCampaignProgress(null);
-      }
-      return;
-    }
-
     // Special handling for AI research using GPT-5.2
     if (task === 'sdr_ai_research') {
       try {
@@ -96,8 +45,6 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
           totalSteps: 4,
           currentStep: 'Initiating GPT-5.2 reasoning engine'
         });
-
-        await new Promise(resolve => setTimeout(resolve, 500));
 
         setCampaignProgress({
           task,
@@ -131,8 +78,6 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
           totalSteps: 4,
           currentStep: 'Analyzing insights and generating recommendations'
         });
-
-        await new Promise(resolve => setTimeout(resolve, 500));
 
         setCampaignProgress({
           task,
@@ -253,18 +198,12 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
     });
 
     try {
-      // Simulate campaign creation progress
-      for (let i = 0; i < campaignSteps.length; i++) {
-        setCampaignProgress({
-          task,
-          step: i + 1,
-          totalSteps: campaignSteps.length,
-          currentStep: campaignSteps[i] || 'Processing campaign data'
-        });
-
-        // Wait between steps (simulate processing time)
-        await new Promise(resolve => setTimeout(resolve, 800 + Math.random() * 400));
-      }
+      setCampaignProgress({
+        task,
+        step: 1,
+        totalSteps: 1,
+        currentStep: 'Generating your campaign with AI...'
+      });
 
       // Determine sequence length based on task type
       const getSequenceLength = (taskType: string) => {
@@ -307,62 +246,6 @@ export const SDRButtonGroup: React.FC<SDRButtonGroupProps> = ({ dealId, workspac
       setLoading(null);
       setCampaignProgress(null);
     }
-  };
-
-  // Mock sequence generator for demo contacts
-  const getMockSequenceForTask = (task: string) => {
-    const getSequenceLength = (taskType: string) => {
-      if (taskType.includes('follow_up') || taskType.includes('bump')) return 10;
-      if (taskType.includes('winback') || taskType.includes('reactivation')) return 20;
-      if (taskType.includes('cold_email') || taskType.includes('high_intent')) return 30;
-      if (taskType.includes('objection_handler')) return 15;
-      return 7;
-    };
-
-    const length = getSequenceLength(task);
-    const sequence = [];
-
-    // Generate mock sequence based on task type
-    if (task.includes('follow_up')) {
-      sequence.push(
-        { day_offset: 1, channel: 'email', subject: 'Following up on our conversation', body_html: '<p>Hi [Name], I wanted to follow up on our discussion about [topic]...</p>' },
-        { day_offset: 3, channel: 'email', subject: 'Quick check-in', body_html: '<p>Hello [Name], just checking in to see if you had any questions...</p>' },
-        { day_offset: 7, channel: 'email', subject: 'Value add resource', body_html: '<p>Hi [Name], I thought you might find this resource helpful...</p>' },
-        { day_offset: 10, channel: 'email', subject: 'Final follow-up', body_html: '<p>Hello [Name], this will be my final follow-up...</p>' }
-      );
-    } else if (task.includes('cold_email')) {
-      sequence.push(
-        { day_offset: 1, channel: 'email', subject: 'Introduction and value proposition', body_html: '<p>Hi [Name], I help companies like [Company] achieve [benefit]...</p>' },
-        { day_offset: 3, channel: 'email', subject: 'Social proof and case study', body_html: '<p>Hello [Name], here\'s how we helped [Similar Company]...</p>' },
-        { day_offset: 7, channel: 'email', subject: 'Educational content', body_html: '<p>Hi [Name], I noticed [industry trend] and thought you might find this relevant...</p>' },
-        { day_offset: 10, channel: 'email', subject: 'Question to engage', body_html: '<p>Hello [Name], I\'d love to hear your thoughts on [topic]...</p>' },
-        { day_offset: 14, channel: 'email', subject: 'Value demonstration', body_html: '<p>Hi [Name], let me show you how [solution] works...</p>' },
-        { day_offset: 18, channel: 'email', subject: 'Social validation', body_html: '<p>Hello [Name], [Customer] said this about working with us...</p>' },
-        { day_offset: 22, channel: 'email', subject: 'Scarcity and urgency', body_html: '<p>Hi [Name], we have limited spots for [offer]...</p>' },
-        { day_offset: 26, channel: 'email', subject: 'Final value proposition', body_html: '<p>Hello [Name], here\'s everything you need to know...</p>' },
-        { day_offset: 30, channel: 'email', subject: 'Last chance offer', body_html: '<p>Hi [Name], this is your final opportunity...</p>' }
-      );
-    } else if (task.includes('winback')) {
-      sequence.push(
-        { day_offset: 1, channel: 'email', subject: 'We miss working with you', body_html: '<p>Hi [Name], we noticed you haven\'t been active lately...</p>' },
-        { day_offset: 5, channel: 'email', subject: 'Special return offer', body_html: '<p>Hello [Name], we\'d love to welcome you back with this special offer...</p>' },
-        { day_offset: 10, channel: 'email', subject: 'Customer success story', body_html: '<p>Hi [Name], here\'s how [Customer] is succeeding with us...</p>' },
-        { day_offset: 15, channel: 'email', subject: 'Personalized solution', body_html: '<p>Hello [Name], based on your previous usage, here\'s what we recommend...</p>' },
-        { day_offset: 20, channel: 'email', subject: 'Final opportunity', body_html: '<p>Hi [Name], this is your last chance to take advantage of...</p>' }
-      );
-    } else {
-      // Generic sequence for other types
-      for (let i = 1; i <= Math.min(length, 7); i++) {
-        sequence.push({
-          day_offset: i * 2 - 1,
-          channel: 'email',
-          subject: `Campaign email ${i}`,
-          body_html: `<p>Hi [Name], this is campaign email ${i} in our sequence...</p>`
-        });
-      }
-    }
-
-    return { sequence };
   };
 
   const getTaskLabel = (task: string) => {

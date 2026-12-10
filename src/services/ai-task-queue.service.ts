@@ -5,6 +5,9 @@
 
 import { logger } from './logger.service';
 import { rateLimiter } from './rate-limiter.service';
+import { contactAI } from './contact-ai.service';
+import { communicationAI } from './communication-ai.service';
+import { aiPredictiveAnalytics } from './ai-predictive-analytics.service';
 
 export interface QueuedTask {
   id: string;
@@ -272,11 +275,7 @@ class AITaskQueueService {
       updateProgress(i, 25);
       
       try {
-        // Simulate AI scoring API call
-        await this.sleep(1000 + Math.random() * 1000);
-        updateProgress(i, 75);
-        
-        const score = this.generateMockScore(task.data.contact);
+        const score = await contactAI.scoreContact(task.data.contact, task.data.context);
         updateProgress(i, 100);
         
         results.push({ success: true, data: score });
@@ -302,11 +301,7 @@ class AITaskQueueService {
       updateProgress(i, 30);
       
       try {
-        // Simulate AI enrichment API call
-        await this.sleep(1500 + Math.random() * 1000);
-        updateProgress(i, 80);
-        
-        const enrichment = this.generateMockEnrichment(task.data.contact);
+        const enrichment = await contactAI.enrichContact(task.data.contact, task.data.enrichmentType || 'basic');
         updateProgress(i, 100);
         
         results.push({ success: true, data: enrichment });
@@ -332,11 +327,7 @@ class AITaskQueueService {
       updateProgress(i, 20);
       
       try {
-        // Simulate AI insights generation
-        await this.sleep(2000 + Math.random() * 1500);
-        updateProgress(i, 90);
-        
-        const insights = this.generateMockInsights(task.data.contact);
+        const insights = await contactAI.generateInsights(task.data.contact, task.data.insightTypes, task.data.context);
         updateProgress(i, 100);
         
         results.push({ success: true, data: insights });
@@ -362,11 +353,7 @@ class AITaskQueueService {
       updateProgress(i, 15);
       
       try {
-        // Simulate email generation
-        await this.sleep(1800 + Math.random() * 1200);
-        updateProgress(i, 85);
-        
-        const email = this.generateMockEmail(task.data.contact, task.data.purpose);
+        const email = await communicationAI.generateEmail(task.data.contact, task.data.purpose || 'introduction', task.data.context);
         updateProgress(i, 100);
         
         results.push({ success: true, data: email });
@@ -392,11 +379,7 @@ class AITaskQueueService {
       updateProgress(i, 35);
       
       try {
-        // Simulate analysis
-        await this.sleep(1200 + Math.random() * 800);
-        updateProgress(i, 95);
-        
-        const analysis = this.generateMockAnalysis(task.data);
+        const analysis = await aiPredictiveAnalytics.assessRisk(task.data.contact, task.data.context);
         updateProgress(i, 100);
         
         results.push({ success: true, data: analysis });
@@ -507,75 +490,6 @@ class AITaskQueueService {
       const timer = globalThis.setTimeout ? globalThis.setTimeout : setTimeout;
       timer(resolve, ms);
     });
-  }
-
-  // Mock data generators for development
-  private generateMockScore(contact: any): any {
-    return {
-      overall: Math.floor(Math.random() * 40) + 60,
-      breakdown: {
-        fitScore: Math.floor(Math.random() * 30) + 70,
-        engagementScore: Math.floor(Math.random() * 40) + 60,
-        conversionProbability: Math.floor(Math.random() * 50) + 50,
-        urgencyScore: Math.floor(Math.random() * 30) + 40
-      },
-      reasoning: [`Strong profile at ${contact.company}`, 'Good engagement indicators'],
-      recommendations: ['Schedule follow-up call', 'Share case studies'],
-      nextBestActions: ['Email outreach', 'LinkedIn connection']
-    };
-  }
-
-  private generateMockEnrichment(contact: any): any {
-    return {
-      socialProfiles: {
-        linkedin: `https://linkedin.com/in/${contact.firstName?.toLowerCase()}${contact.lastName?.toLowerCase()}`,
-        twitter: `https://twitter.com/${contact.firstName?.toLowerCase()}`
-      },
-      additionalInfo: {
-        jobLevel: 'Senior',
-        departmentSize: '50-100',
-        decisionMakingPower: 'High'
-      },
-      confidence: 85
-    };
-  }
-
-  private generateMockInsights(contact: any): any {
-    return [
-      {
-        type: 'opportunity',
-        title: 'High Conversion Potential',
-        description: `${contact.name} shows strong indicators for conversion`,
-        confidence: 85,
-        impact: 'high'
-      },
-      {
-        type: 'recommendation',
-        title: 'Optimal Outreach Timing',
-        description: 'Best contacted on Tuesday-Thursday, 2-4 PM',
-        confidence: 75,
-        impact: 'medium'
-      }
-    ];
-  }
-
-  private generateMockEmail(contact: any, purpose: string): any {
-    return {
-      subject: `${purpose} - ${contact.company}`,
-      body: `Hi ${contact.firstName},\n\nI hope this email finds you well...`,
-      personalization: {
-        elements: ['company_name', 'industry', 'recent_news'],
-        confidence: 80
-      }
-    };
-  }
-
-  private generateMockAnalysis(data: any): any {
-    return {
-      score: Math.floor(Math.random() * 30) + 70,
-      insights: ['Good structure', 'Clear call to action'],
-      suggestions: ['Consider shorter subject line', 'Add more personalization']
-    };
   }
 
   // Public API

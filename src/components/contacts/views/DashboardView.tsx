@@ -42,9 +42,15 @@ export function DashboardView({ contacts, onContactClick }: DashboardViewProps) 
   const trendData = Array.from({ length: 7 }, (_, i) => {
     const date = new Date();
     date.setDate(date.getDate() - (6 - i));
+    const endOfDay = new Date(date);
+    endOfDay.setHours(23, 59, 59, 999);
     return {
       date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-      contacts: Math.floor(Math.random() * 20) + totalContacts * 0.8
+      // Real data: contacts that existed by the end of that day
+      contacts: contacts.filter(c => {
+        const created = new Date(c.createdAt);
+        return !Number.isNaN(created.getTime()) && created <= endOfDay;
+      }).length
     };
   });
 

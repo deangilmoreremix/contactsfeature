@@ -45,38 +45,20 @@ export function CalendarView({ contacts, onContactClick }: CalendarViewProps) {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
 
-  const generateMockEvents = (): CalendarEvent[] => {
-    const events: CalendarEvent[] = [];
-    contacts.forEach((contact, index) => {
-      if (contact.lastConnected) {
-        const date = new Date();
-        date.setDate(date.getDate() - (index % 30));
-
-        events.push({
-          id: `${contact.id}-last`,
-          contactId: contact.id,
-          contact,
-          type: ['email', 'call', 'meeting', 'note'][index % 4] as any,
-          date,
-          title: `Last contact with ${contact.name}`
-        });
-      }
-
-      const followUpDate = new Date();
-      followUpDate.setDate(followUpDate.getDate() + (index % 14));
-      events.push({
-        id: `${contact.id}-followup`,
-        contactId: contact.id,
-        contact,
-        type: 'meeting',
-        date: followUpDate,
-        title: `Follow-up with ${contact.name}`
-      });
-    });
-    return events;
-  };
-
-  const events = generateMockEvents();
+  // Only real data: each contact's recorded last-contact date. No invented events.
+  const events: CalendarEvent[] = contacts.flatMap((contact): CalendarEvent[] => {
+    if (!contact.lastConnected) return [];
+    const date = new Date(contact.lastConnected);
+    if (Number.isNaN(date.getTime())) return [];
+    return [{
+      id: `${contact.id}-last`,
+      contactId: contact.id,
+      contact,
+      type: 'note',
+      date,
+      title: `Last contact with ${contact.name}`
+    }];
+  });
 
   const getDaysInMonth = (date: Date) => {
     const year = date.getFullYear();

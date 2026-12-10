@@ -1,3 +1,4 @@
+import { aiGenerateJson } from '../../utils/aiText';
 import React, { useState, useEffect } from 'react';
 import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { CitationBadge } from '../ui/CitationBadge';
@@ -594,7 +595,7 @@ const automationTemplates: AutomationTemplate[] = [
 
 export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => {
     const [activeTab, setActiveTab] = useState('active');
-    const [automations, setAutomations] = useState<AutomationRule[]>(sampleAutomations);
+    const [automations, setAutomations] = useState<AutomationRule[]>(() => sampleAutomations.map(rule => ({ ...rule, triggerCount: 0, successRate: 0, lastTriggered: undefined })));
     const [suggestions, setSuggestions] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -665,27 +666,20 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
 
        researchThinking.moveToAnalyzing('🌐 Analyzing company news and industry trends...');
 
-       // Check if this is mock data
-       const isMockData = contact.isMockData || contact.dataSource === 'mock' || contact.createdBy === 'demo';
+       // Perform web search for company and industry context
+       const searchQuery = `${contact.company} ${contact.firstName} ${contact.lastName} company news industry trends automation opportunities`;
+       const systemPrompt = `You are an automation strategist. Analyze this contact's company and industry to suggest intelligent automation opportunities. Focus on triggers based on company events, industry trends, and contact behavior patterns.`;
+       const userPrompt = `Analyze ${contact.firstName} ${contact.lastName} at ${contact.company} for automation opportunities. Suggest intelligent triggers based on company news, industry trends, and optimal automation timing.`;
 
-       let searchResults: any = { content: '', sources: [] };
-
-       if (!isMockData) {
-         // Perform web search for company and industry context
-         const searchQuery = `${contact.company} ${contact.firstName} ${contact.lastName} company news industry trends automation opportunities`;
-         const systemPrompt = `You are an automation strategist. Analyze this contact's company and industry to suggest intelligent automation opportunities. Focus on triggers based on company events, industry trends, and contact behavior patterns.`;
-         const userPrompt = `Analyze ${contact.firstName} ${contact.lastName} at ${contact.company} for automation opportunities. Suggest intelligent triggers based on company news, industry trends, and optimal automation timing.`;
-
-         searchResults = await webSearchService.searchWithAI(
-           searchQuery,
-           systemPrompt,
-           userPrompt,
-           {
-             includeSources: true,
-             searchContextSize: 'high'
-           }
-         );
-       }
+       const searchResults = await webSearchService.searchWithAI(
+         searchQuery,
+         systemPrompt,
+         userPrompt,
+         {
+           includeSources: true,
+           searchContextSize: 'high'
+         }
+       );
 
        researchThinking.moveToSynthesizing('🤖 Generating intelligent automation suggestions...');
 
@@ -702,191 +696,30 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
 
        setResearchSources(sources);
 
-       // Generate mock suggestions for demo or real suggestions for actual contacts
-       let suggestionsData: any[] = [];
-
-       if (isMockData) {
-         // Mock suggestions for demo contacts
-         suggestionsData = [
-           {
-             id: 'suggestion-1',
-             title: 'Company News Monitoring',
-             type: 'new_rule',
-             priority: 'high',
-             confidence: 92,
-             description: `Monitor ${contact.company} for news and automatically send personalized updates to ${contact.firstName}`,
-             estimatedImpact: { efficiency: 35, coverage: 1, timesSaved: 2.5 },
-             reasoning: [
-               `Based on ${contact.company}'s industry position, news monitoring would be valuable`,
-               'Contact has high engagement potential based on profile analysis',
-               'Automated news alerts would demonstrate thought leadership'
-             ],
-             createdAt: new Date().toISOString()
+       // Real suggestions from the model, grounded in the contact's data and the web research
+       const generated = await aiGenerateJson<{ suggestions?: any[] }>(
+         'You are an automation strategist for a CRM. Propose 3-5 concrete automation suggestions for this contact. Use only the provided contact data and research; do not invent facts. Each suggestion: {"title": string, "type": "new_rule"|"optimize_existing"|"merge_rules", "priority": "high"|"medium"|"low", "confidence": number 0-100, "description": string, "estimatedImpact": {"efficiency": number, "coverage": number, "timesSaved": number}, "reasoning": string[]}. Return {"suggestions": [...]}.',
+         JSON.stringify({
+           contact: {
+             name: contact.name,
+             title: contact.title,
+             company: contact.company,
+             industry: contact.industry,
+             status: contact.status,
+             interestLevel: contact.interestLevel,
+             aiScore: contact.aiScore,
+             lastConnected: contact.lastConnected
            },
-           {
-             id: 'suggestion-2',
-             title: 'Industry Trend Alerts',
-             type: 'optimize_existing',
-             priority: 'medium',
-             confidence: 78,
-             description: `Enhance existing nurturing sequence with ${contact.industry} trend updates`,
-             estimatedImpact: { efficiency: 25, coverage: 15, timesSaved: 1.8 },
-             reasoning: [
-               'Contact works in dynamic industry requiring trend awareness',
-               'Current sequence could benefit from industry context',
-               'Would increase engagement rates significantly'
-             ],
-             createdAt: new Date().toISOString()
-           },
-           {
-             id: 'suggestion-3',
-             title: 'Personalized Content Series',
-             type: 'merge_rules',
-             priority: 'medium',
-             confidence: 85,
-             description: 'Combine multiple sequences into personalized content journey based on contact interests',
-             estimatedImpact: { efficiency: 40, coverage: 8, timesSaved: 3.2 },
-             reasoning: [
-               'Contact has multiple touchpoints that could be streamlined',
-               'Personalization would improve conversion rates',
-               'Reduces redundant communications'
-             ],
-             createdAt: new Date().toISOString()
-           }
-         ];
-       } else {
-         // Generate automation suggestions with enhanced context
-         // Generate AI suggestions based on web research and contact data
-         const suggestions = (() => {
-           // Generate AI suggestions based on contact data and web research
-           const suggestions = [];
+           research: searchResults.content
+         }),
+         { maxOutputTokens: 1800 }
+       );
 
-           // Analyze contact data for automation opportunities
-           const hasHighScore = contact.aiScore && contact.aiScore > 80;
-           const isHotLead = contact.interestLevel === 'hot';
-           const hasCompany = contact.company && contact.company.trim() !== '';
-           const hasIndustry = contact.industry && contact.industry.trim() !== '';
-           const isInactive = contact.lastConnected && new Date(contact.lastConnected) < new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-
-           // Suggestion 1: Company news monitoring for high-value contacts
-           if (hasHighScore && hasCompany) {
-             suggestions.push({
-               id: 'suggestion-company-news',
-               title: 'Company News Monitoring',
-               type: 'new_rule',
-               priority: 'high',
-               confidence: 92,
-               description: `Monitor ${contact.company} for news and automatically send personalized updates to ${contact.firstName || contact.name.split(' ')[0]}`,
-               estimatedImpact: { efficiency: 35, coverage: 1, timesSaved: 2.5 },
-               reasoning: [
-                 `Based on ${contact.company}'s industry position, news monitoring would be valuable`,
-                 'Contact has high engagement potential based on profile analysis',
-                 'Automated news alerts would demonstrate thought leadership'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 2: Industry trend alerts
-           if (hasIndustry && (searchResults?.sources?.length > 0 || contact.industry)) {
-             suggestions.push({
-               id: 'suggestion-industry-trends',
-               title: 'Industry Trend Alerts',
-               type: 'optimize_existing',
-               priority: 'medium',
-               confidence: 78,
-               description: `Enhance existing nurturing sequence with ${contact.industry} trend updates`,
-               estimatedImpact: { efficiency: 25, coverage: 15, timesSaved: 1.8 },
-               reasoning: [
-                 'Contact works in dynamic industry requiring trend awareness',
-                 'Current sequence could benefit from industry context',
-                 'Would increase engagement rates significantly'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 3: Personalized content series
-           if (isHotLead) {
-             suggestions.push({
-               id: 'suggestion-personalized-content',
-               title: 'Personalized Content Series',
-               type: 'merge_rules',
-               priority: 'medium',
-               confidence: 85,
-               description: 'Combine multiple sequences into personalized content journey based on contact interests',
-               estimatedImpact: { efficiency: 40, coverage: 8, timesSaved: 3.2 },
-               reasoning: [
-                 'Contact has multiple touchpoints that could be streamlined',
-                 'Personalization would improve conversion rates',
-                 'Reduces redundant communications'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 4: Re-engagement sequence for inactive contacts
-           if (isInactive) {
-             suggestions.push({
-               id: 'suggestion-re-engagement',
-               title: 'Re-engagement Sequence',
-               type: 'new_rule',
-               priority: 'high',
-               confidence: 88,
-               description: `Create automated re-engagement sequence for ${contact.firstName || contact.name.split(' ')[0]} who hasn't been active recently`,
-               estimatedImpact: { efficiency: 50, coverage: 1, timesSaved: 4.0 },
-               reasoning: [
-                 'Contact has been inactive for an extended period',
-                 'Re-engagement sequences have high conversion potential',
-                 'Automated approach ensures consistent follow-up'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 5: Lead scoring automation
-           if (!hasHighScore && contact.status === 'lead') {
-             suggestions.push({
-               id: 'suggestion-lead-scoring',
-               title: 'Automated Lead Scoring',
-               type: 'new_rule',
-               priority: 'medium',
-               confidence: 82,
-               description: `Implement automated lead scoring based on ${contact.firstName || contact.name.split(' ')[0]}'s engagement and profile data`,
-               estimatedImpact: { efficiency: 30, coverage: 1, timesSaved: 1.5 },
-               reasoning: [
-                 'Lead scoring would help prioritize this contact appropriately',
-                 'Automated scoring ensures consistent evaluation criteria',
-                 'Would improve sales team efficiency'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           // Suggestion 6: Follow-up reminder sequence
-           if (contact.status === 'prospect' || contact.status === 'customer') {
-             suggestions.push({
-               id: 'suggestion-follow-up-reminder',
-               title: 'Follow-up Reminder Sequence',
-               type: 'new_rule',
-               priority: 'high',
-               confidence: 90,
-               description: `Set up automated follow-up reminders for ${contact.firstName || contact.name.split(' ')[0]} in ${contact.status} stage`,
-               estimatedImpact: { efficiency: 45, coverage: 1, timesSaved: 3.0 },
-               reasoning: [
-                 `Contact is in ${contact.status} stage and needs consistent follow-up`,
-                 'Automated reminders ensure no opportunities are missed',
-                 'Improves conversion rates in critical sales stages'
-               ],
-               createdAt: new Date().toISOString()
-             });
-           }
-
-           return suggestions;
-         })();
-
-         suggestionsData = suggestions || [];
-       }
+       const suggestionsData = (generated.suggestions ?? []).map((suggestion: any, index: number) => ({
+         ...suggestion,
+         id: `suggestion-${Date.now()}-${index}`,
+         createdAt: new Date().toISOString()
+       }));
 
        setSuggestions(suggestionsData);
 
@@ -2135,9 +1968,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
              </h4>
              <div className="space-y-4">
                {automations.map((automation) => {
-                 // Get real analytics data for non-mock contacts
-                 const isMockData = contact.isMockData || contact.dataSource === 'mock' || contact.createdBy === 'demo';
-                 const analyticsData = isMockData ? null : analyticsService.getToolMetrics(`automation-${automation.id}`);
+                 const analyticsData = analyticsService.getToolMetrics(`automation-${automation.id}`);
 
                  return (
                    <div key={automation.id} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
@@ -2179,16 +2010,12 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
                          variant="outline"
                          size="sm"
                          onClick={async () => {
-                           if (!isMockData) {
-                             const sessionId = analyticsService.startTracking('automation-optimization', 'optimize-rule', contact.id);
-                             try {
-                               await optimizeRule(automation.id, []);
-                               analyticsService.endTracking(sessionId, true, undefined, 'automation-engine');
-                             } catch (error) {
-                               analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
-                             }
-                           } else {
+                           const sessionId = analyticsService.startTracking('automation-optimization', 'optimize-rule', contact.id);
+                           try {
                              await optimizeRule(automation.id, []);
+                             analyticsService.endTracking(sessionId, true, undefined, 'automation-engine');
+                           } catch (error) {
+                             analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
                            }
                          }}
                          loading={isOptimizing}
@@ -2206,8 +2033,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
 
            {/* Overall Analytics Summary */}
            {(() => {
-             const isMockData = contact.isMockData || contact.dataSource === 'mock' || contact.createdBy === 'demo';
-             return !isMockData ? (
+             return (
                <GlassCard className="p-6">
                  <h4 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
                    <Award className="w-5 h-5 mr-2 text-green-500" />
@@ -2241,7 +2067,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
                    })()}
                  </div>
                </GlassCard>
-             ) : null;
+             );
            })()}
          </div>
        )}

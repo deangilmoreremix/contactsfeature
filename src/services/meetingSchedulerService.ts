@@ -187,14 +187,15 @@ export class MeetingSchedulerService {
           const slotEnd = new Date(slotStart);
           slotEnd.setMinutes(slotStart.getMinutes() + 30);
 
-          // Randomly mark some slots as available (70% availability for demo)
-          const isAvailable = Math.random() > 0.3;
+          // No calendar is connected, so real availability is unknown. Every work-hour slot is
+          // offered as a low-confidence suggestion rather than randomly marked busy or free.
+          const isAvailable = true;
 
           const slot: TimeSlot = {
             start: slotStart.toISOString(),
             end: slotEnd.toISOString(),
             available: isAvailable,
-            confidence: isAvailable ? Math.random() * 0.5 + 0.5 : 0 // 0.5-1.0 for available
+            confidence: 0.5 // availability unverified without a connected calendar
           };
 
           if (isAvailable) {

@@ -229,8 +229,8 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'value-propositions',
-        model_id: 'value-ai',
-        tokens_used: JSON.stringify(valueProposition).length,
+        model_id: 'rule-based-no-llm', // this function runs no LLM
+        tokens_used: 0,
         success: true
       })
 

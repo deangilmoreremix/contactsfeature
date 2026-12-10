@@ -44,40 +44,9 @@ class AIEnrichmentService {
   ];
 
   async enrichContactByEmail(
-    email: string,
-    options: {
-      isMockData?: boolean;
-      isExample?: boolean;
-      createdBy?: 'system' | 'user' | 'demo';
-      dataSource?: 'mock' | 'real' | 'imported' | 'manual';
-      forceRealAI?: boolean;
-      skipIfMock?: boolean;
-    } = {}
+    email: string
   ): Promise<ContactEnrichmentData> {
-    logger.info(`Enriching contact by email: ${email} (Mock: ${options.isMockData || false})`);
-
-    // Determine enrichment strategy based on data classification
-    const shouldUseRealAI = this.shouldUseRealAI(options);
-    const isDemoData = options.isExample || options.createdBy === 'demo';
-    const shouldSkipEnrichment = options.skipIfMock && (options.isMockData || isDemoData);
-
-    if (shouldSkipEnrichment) {
-      const skipReason = isDemoData ? 'demo data' : 'mock data';
-      logger.info(`Skipping enrichment for ${skipReason} contact: ${email}`);
-      return {
-        email,
-        confidence: 0,
-        notes: `Enrichment skipped for ${skipReason} to preserve demo experience`,
-        enrichmentType: 'mock',
-        isMockData: true
-      };
-    }
-
-    // Check if any providers are configured before making the request
-    if (!this.hasConfiguredProviders()) {
-      logger.warn(`No AI providers configured for email enrichment: ${email}`);
-      return this.generateMockData({ email, isMockData: options.isMockData });
-    }
+    logger.info(`Enriching contact by email: ${email}`);
 
     try {
       const emailParts = email.split('@');
@@ -131,29 +100,9 @@ class AIEnrichmentService {
     }
   }
 
-  private shouldUseRealAI(options: {
-    isMockData?: boolean;
-    forceRealAI?: boolean;
-    skipIfMock?: boolean;
-  }): boolean {
-    // Always use real AI if explicitly requested
-    if (options.forceRealAI) return true;
-
-    // Don't use real AI for mock data unless forced
-    if (options.isMockData) return false;
-
-    // Use real AI for real data if providers are available
-    return this.hasConfiguredProviders();
-  }
-
   async enrichContactByName(firstName: string, lastName: string, company?: string): Promise<ContactEnrichmentData> {
     logger.info(`Enriching contact by name: ${firstName} ${lastName} ${company ? `at ${company}` : ''}`);
 
-    // Check if any providers are configured before making the request
-    if (!this.hasConfiguredProviders()) {
-      logger.warn(`No AI providers configured for name enrichment: ${firstName} ${lastName}`);
-      return this.generateMockData({ firstName, lastName, company });
-    }
 
     try {
       const { data, error } = await supabase.functions.invoke('ai-enrichment', {
@@ -164,9 +113,6 @@ class AIEnrichmentService {
           lastName,
           company,
           contactId: 'client-enrichment-request'
-        },
-        headers: {
-          'Authorization': `Bearer ${import.meta.env['VITE_SUPABASE_ANON_KEY']}`
         }
       });
 
@@ -177,19 +123,13 @@ class AIEnrichmentService {
       return data.success ? data.data || data : data;
     } catch (error) {
       logger.error('Contact enrichment by name failed', error as Error);
-      // Return graceful fallback data instead of throwing error
-      return this.generateMockData({ firstName, lastName, company });
+      throw error;
     }
   }
 
   async enrichContactByLinkedIn(linkedinUrl: string): Promise<ContactEnrichmentData> {
     logger.info(`Enriching contact by LinkedIn URL: ${linkedinUrl}`);
 
-    // Check if any providers are configured before making the request
-    if (!this.hasConfiguredProviders()) {
-      logger.warn(`No AI providers configured for LinkedIn enrichment: ${linkedinUrl}`);
-      return this.generateMockData({ linkedinUrl });
-    }
 
     try {
       const { data, error } = await supabase.functions.invoke('ai-enrichment', {
@@ -197,9 +137,6 @@ class AIEnrichmentService {
           type: 'linkedin',
           linkedin: linkedinUrl,
           contactId: 'client-enrichment-request'
-        },
-        headers: {
-          'Authorization': `Bearer ${import.meta.env['VITE_SUPABASE_ANON_KEY']}`
         }
       });
 
@@ -210,19 +147,13 @@ class AIEnrichmentService {
       return data.success ? data.data || data : data;
     } catch (error) {
       logger.error('Contact enrichment by LinkedIn failed', error as Error);
-      // Return graceful fallback data instead of throwing error
-      return this.generateMockData({ linkedinUrl });
+      throw error;
     }
   }
 
   async enrichContactBySocialNetwork(platform: string, profileUrl: string): Promise<ContactEnrichmentData> {
     logger.info(`Enriching contact by ${platform} URL: ${profileUrl}`);
 
-    // Check if any providers are configured before making the request
-    if (!this.hasConfiguredProviders()) {
-      logger.warn(`No AI providers configured for ${platform} enrichment: ${profileUrl}`);
-      return this.generateMockData({ [`${platform}Url`]: profileUrl });
-    }
 
     try {
       const { data, error } = await supabase.functions.invoke('ai-enrichment', {
@@ -241,8 +172,7 @@ class AIEnrichmentService {
       return data.success ? data.data || data : data;
     } catch (error) {
       logger.error(`Contact enrichment by ${platform} failed`, error as Error);
-      // Return graceful fallback data instead of throwing error
-      return this.generateMockData({ [`${platform}Url`]: profileUrl });
+      throw error;
     }
   }
 
@@ -256,11 +186,6 @@ class AIEnrichmentService {
   }): Promise<ContactEnrichmentData> {
     logger.info(`Enriching contact by multiple social networks: ${Object.keys(socialProfiles).length} profiles`);
 
-    // Check if any providers are configured before making the request
-    if (!this.hasConfiguredProviders()) {
-      logger.warn(`No AI providers configured for multi-social enrichment`);
-      return this.generateMockData({ socialProfiles });
-    }
 
     try {
       const { data, error } = await supabase.functions.invoke('ai-enrichment', {
@@ -278,8 +203,7 @@ class AIEnrichmentService {
       return data.success ? data.data || data : data;
     } catch (error) {
       logger.error('Contact enrichment by multiple social networks failed', error as Error);
-      // Return graceful fallback data instead of throwing error
-      return this.generateMockData({ socialProfiles });
+      throw error;
     }
   }
 
@@ -313,9 +237,6 @@ class AIEnrichmentService {
             ...options
           },
           contactId: 'multi-modal-enrichment-request'
-        },
-        headers: {
-          'Authorization': `Bearer ${import.meta.env['VITE_SUPABASE_ANON_KEY']}`
         }
       });
 
@@ -329,7 +250,7 @@ class AIEnrichmentService {
       };
     } catch (error) {
       logger.error('Multi-modal enrichment failed', error as Error);
-      return this.generateMockData(contactData);
+      throw error;
     }
   }
 
@@ -351,9 +272,6 @@ class AIEnrichmentService {
           contactData,
           webContext,
           contactId: 'real-time-enrichment-request'
-        },
-        headers: {
-          'Authorization': `Bearer ${import.meta.env['VITE_SUPABASE_ANON_KEY']}`
         }
       });
 
@@ -367,7 +285,7 @@ class AIEnrichmentService {
       };
     } catch (error) {
       logger.error('Real-time enrichment failed', error as Error);
-      return this.generateMockData(contactData);
+      throw error;
     }
   }
 
@@ -430,12 +348,6 @@ class AIEnrichmentService {
   async findContactImage(name: string, company?: string): Promise<string> {
     logger.info(`Finding contact image for: ${name}${company ? ` at ${company}` : ''}`);
 
-    // Check if any providers are configured before making the request
-    if (!this.hasConfiguredProviders()) {
-      logger.warn(`No AI providers configured for image search: ${name}`);
-      // Return a default avatar
-      return 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150&h=150&dpr=2';
-    }
 
     try {
       const { data, error } = await supabase.functions.invoke('ai-enrichment', {
@@ -444,9 +356,6 @@ class AIEnrichmentService {
           name,
           company,
           contactId: 'client-enrichment-request'
-        },
-        headers: {
-          'Authorization': `Bearer ${import.meta.env['VITE_SUPABASE_ANON_KEY']}`
         }
       });
 
@@ -454,24 +363,16 @@ class AIEnrichmentService {
         throw error;
       }
       logger.info(`Found contact image successfully`);
-      return data.imageUrl || 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150&h=150&dpr=2';
+      return data.imageUrl || '';
     } catch (error) {
       logger.error('Finding contact image failed', error as Error);
-
-      // Return a default avatar from Pexels if the API call fails
-      return 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150&h=150&dpr=2';
+      throw error;
     }
   }
 
   async bulkEnrichContacts(contacts: Array<{email?: string, name?: string, company?: string}>): Promise<ContactEnrichmentData[]> {
     logger.info(`Bulk enriching ${contacts.length} contacts`);
     
-    // Check if any providers are configured before making the request
-    if (!this.hasConfiguredProviders()) {
-      logger.warn(`No AI providers configured for bulk enrichment of ${contacts.length} contacts`);
-      // Generate mock data for each contact
-      return contacts.map(contact => this.generateMockData(contact));
-    }
     
     try {
       const { data, error } = await supabase.functions.invoke('ai-enrichment', {
@@ -483,9 +384,6 @@ class AIEnrichmentService {
             maxConcurrency: 5,
             timeout: 60000
           }
-        },
-        headers: {
-          'Authorization': `Bearer ${import.meta.env['VITE_SUPABASE_ANON_KEY']}`
         }
       });
       
@@ -498,96 +396,13 @@ class AIEnrichmentService {
       return enrichedContacts;
     } catch (error) {
       logger.error('Bulk contact enrichment failed', error as Error);
-      // Generate mock data for each contact
-      return contacts.map(contact => this.generateMockData(contact));
+      throw error;
     }
   }
 
   // Providers are configured server-side, so enrichment is always attempted
   private hasConfiguredProviders(): boolean {
     return this.providers.some(p => p.enabled);
-  }
-
-  // Get an available provider, or return a default if none are configured
-  private getAvailableProvider(): string {
-    const enabledProviders = this.providers.filter(p => p.enabled);
-
-    if (enabledProviders.length === 0) {
-      logger.warn('No AI providers are configured. Using fallback mode.');
-      return 'fallback';
-    }
-
-    const firstProvider = enabledProviders[0];
-    return firstProvider ? firstProvider.name : 'fallback';
-  }
-
-  // Generate mock data when API enrichment is not available
-  private generateMockData(data: any): ContactEnrichmentData {
-    logger.info('Generating mock enrichment data for fallback');
-    
-    let mockData: ContactEnrichmentData = {
-      confidence: 30,
-      notes: 'API enrichment unavailable. Using estimated data. To enable AI features, please set up API keys for OpenAI or Gemini.'
-    };
-    
-    if (data.email) {
-      // Extract data from email
-      const [username, domain] = data.email.split('@');
-      const nameParts = username.split('.');
-      
-      mockData = {
-        ...mockData,
-        firstName: nameParts[0] ? this.capitalize(nameParts[0]) : '',
-        lastName: nameParts[1] ? this.capitalize(nameParts[1]) : '',
-        email: data.email,
-        company: domain && domain.split('.')[0] ? this.capitalize(domain.split('.')[0]) : '',
-        socialProfiles: {
-          linkedin: data.linkedinUrl || `https://linkedin.com/in/${username.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-          website: `https://${domain}`
-        }
-      };
-    } else if (data.firstName || data.lastName) {
-      // Use provided name data
-      mockData = {
-        ...mockData,
-        firstName: data.firstName || '',
-        lastName: data.lastName || '',
-        name: `${data.firstName || ''} ${data.lastName || ''}`.trim(),
-        company: data.company || 'Unknown Company',
-        email: data.email || this.generateMockEmail(data.firstName, data.lastName, data.company),
-        socialProfiles: {
-          linkedin: data.linkedinUrl || `https://linkedin.com/in/${(data.firstName || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}${
-            data.lastName ? `-${(data.lastName || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}` : ''}`,
-        }
-      };
-    } else if (data.linkedinUrl) {
-      // Extract name from LinkedIn URL if possible
-      const urlPath = data.linkedinUrl.split('/in/')[1] || '';
-      const nameParts = urlPath.split('-');
-      
-      mockData = {
-        ...mockData,
-        firstName: nameParts[0] ? this.capitalize(nameParts[0]) : 'Unknown',
-        lastName: nameParts[1] ? this.capitalize(nameParts[1]) : '',
-        socialProfiles: {
-          linkedin: data.linkedinUrl
-        }
-      };
-    }
-    
-    return mockData;
-  }
-
-  // Utility functions for mock data generation
-  private capitalize(str: string): string {
-    return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
-  }
-  
-  private generateMockEmail(firstName?: string, lastName?: string, company?: string): string {
-    const first = firstName || 'contact';
-    const last = lastName || 'person';
-    const domain = company ? `${company.toLowerCase().replace(/\s+/g, '')}.com` : 'company.com';
-    return `${first.toLowerCase()}.${last.toLowerCase()}@${domain}`;
   }
 }
 

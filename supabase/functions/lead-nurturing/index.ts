@@ -221,8 +221,8 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'lead-nurturing',
-        model_id: 'nurture-ai',
-        tokens_used: JSON.stringify(nurtureStrategy).length,
+        model_id: 'rule-based-no-llm', // this function runs no LLM
+        tokens_used: 0,
         success: true
       })
 

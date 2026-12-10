@@ -254,8 +254,8 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'sales-forecasting',
-        model_id: 'forecast-ai',
-        tokens_used: JSON.stringify(forecast).length,
+        model_id: 'rule-based-no-llm', // this function runs no LLM
+        tokens_used: 0,
         success: true
       })
 

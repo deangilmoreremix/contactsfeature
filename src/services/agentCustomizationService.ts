@@ -196,6 +196,8 @@ Focus on ${industry} industry trends and solutions.`
     const variants = test.test_config.variants;
     const performanceData = await this.getVariantPerformance(agentId, variants);
 
+    if (performanceData.length === 0) return null;
+
     return performanceData.reduce((best, current) =>
       current.conversionRate > best.conversionRate ? current : best
     );
@@ -295,13 +297,9 @@ Make it highly personalized and effective.`;
     return prompt;
   }
 
-  private static async getVariantPerformance(agentId: string, variants: any[]) {
-    // Implementation to get performance metrics for each variant
-    // This would query the database for actual performance data
-    return variants.map(variant => ({
-      name: variant.name,
-      responseRate: Math.random() * 0.3, // Mock data
-      conversionRate: Math.random() * 0.15
-    }));
+  private static async getVariantPerformance(_agentId: string, _variants: any[]) {
+    // No variant performance tracking is stored yet, so there is no data to report.
+    // Returning an empty list (not random numbers) means no winner is declared.
+    return [] as Array<{ name: string; responseRate: number; conversionRate: number }>;
   }
 }

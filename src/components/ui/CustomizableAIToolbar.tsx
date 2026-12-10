@@ -140,15 +140,6 @@ const QuickAIButton: React.FC<QuickAIButtonProps> = ({
   const executeAITool = async () => {
     if (isProcessing) return;
 
-    // Check if this is mock data
-    const isMockData = entityData.isMockData || entityData.dataSource === 'mock' || entityData.createdBy === 'demo';
-
-    // Allow AI features for demo contacts with mock citation data
-    // if (isMockData) {
-    //   alert('This is a demo contact. AI features are disabled for mock data to preserve the demo experience.');
-    //   return;
-    // }
-
     setIsProcessing(true);
     researchThinking.startResearch(`🔍 Researching for ${label.toLowerCase()}...`);
 
@@ -194,7 +185,6 @@ const QuickAIButton: React.FC<QuickAIButtonProps> = ({
         case 'leadScoring':
           if (contactAI) {
             result = await contactAI.scoreContact(entityData, {
-              skipIfMock: true,
               webResearch: searchResults?.content,
               companyContext: searchResults?.sources
             });

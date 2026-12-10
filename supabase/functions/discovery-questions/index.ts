@@ -132,8 +132,8 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'discovery-questions',
-        model_id: 'discovery-ai',
-        tokens_used: JSON.stringify(questionSet).length,
+        model_id: 'rule-based-no-llm', // this function runs no LLM
+        tokens_used: 0,
         success: true
       })
 

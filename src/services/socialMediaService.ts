@@ -133,45 +133,10 @@ export class SocialMediaService {
   /**
    * Monitor social media activity for a contact
    */
-  async monitorContact(contactId: string, platforms: string[], keywords: string[]): Promise<SocialPost[]> {
-    // In a real implementation, this would call social media APIs
-    // For demo purposes, we'll simulate monitoring
-
-    const mockPosts: SocialPost[] = [];
-
-    for (const platform of platforms) {
-      // Simulate finding posts based on keywords
-      for (const keyword of keywords) {
-        if (Math.random() > 0.7) { // 30% chance of finding a post
-          const post: SocialPost = {
-            id: `post_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-            platform,
-            authorId: contactId,
-            content: `Sample post about ${keyword} on ${platform}`,
-            url: `https://${platform}.com/post/sample`,
-            timestamp: new Date().toISOString(),
-            engagement: {
-              likes: Math.floor(Math.random() * 100),
-              shares: Math.floor(Math.random() * 20),
-              comments: Math.floor(Math.random() * 10),
-              views: Math.floor(Math.random() * 1000)
-            },
-            sentiment: Math.random() > 0.6 ? 'positive' : Math.random() > 0.3 ? 'neutral' : 'negative',
-            hashtags: keywords.slice(0, 2),
-            mentions: [],
-            mediaUrls: [],
-            contactId
-          };
-          mockPosts.push(post);
-        }
-      }
-    }
-
-    // Store posts
-    const existingPosts = this.posts.get(contactId) || [];
-    this.posts.set(contactId, [...existingPosts, ...mockPosts]);
-
-    return mockPosts;
+  async monitorContact(contactId: string, _platforms: string[], _keywords: string[]): Promise<SocialPost[]> {
+    // No social media API is connected, so there is nothing real to monitor.
+    // Only previously stored real posts are returned; no posts are invented.
+    return this.posts.get(contactId) || [];
   }
 
   /**

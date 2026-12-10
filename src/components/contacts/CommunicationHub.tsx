@@ -1,3 +1,4 @@
+import { aiGenerateText } from '../../utils/aiText';
 import React, { useState, useEffect } from 'react';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
@@ -71,61 +72,12 @@ const statusColors = {
   failed: 'text-red-600 bg-red-50'
 };
 
-// Sample communication data
-const sampleCommunications: CommunicationRecord[] = [
-  {
-    id: '1',
-    type: 'email',
-    direction: 'outbound',
-    subject: 'Enterprise Solution Demo Follow-up',
-    content: 'Thank you for attending our demo yesterday. I wanted to follow up on the questions you raised about integration capabilities...',
-    timestamp: '2024-01-25T14:30:00Z',
-    status: 'read',
-    attachments: ['Integration Guide.pdf', 'Pricing Sheet.xlsx']
-  },
-  {
-    id: '2',
-    type: 'call',
-    direction: 'outbound',
-    content: '15-minute discovery call to understand current pain points and business requirements',
-    timestamp: '2024-01-22T11:00:00Z',
-    status: 'delivered',
-    participants: ['Jane Doe', 'Sales Rep']
-  },
-  {
-    id: '3',
-    type: 'email',
-    direction: 'inbound',
-    subject: 'Re: Enterprise Solution Demo Follow-up',
-    content: 'Thanks for the detailed information. We\'re particularly interested in the API integration features. Could we schedule a technical deep-dive?',
-    timestamp: '2024-01-25T16:45:00Z',
-    status: 'delivered'
-  },
-  {
-    id: '4',
-    type: 'sms',
-    direction: 'outbound',
-    content: 'Hi Jane, just wanted to confirm our call tomorrow at 2 PM. Looking forward to discussing your requirements!',
-    timestamp: '2024-01-24T10:15:00Z',
-    status: 'read'
-  },
-  {
-    id: '5',
-    type: 'social',
-    direction: 'outbound',
-    content: 'Connected on LinkedIn and shared relevant industry insights',
-    timestamp: '2024-01-20T09:30:00Z',
-    status: 'delivered',
-    platform: 'LinkedIn'
-  }
-];
-
 export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) => {
     const [activeTab, setActiveTab] = useState('timeline');
     const [selectedType, setSelectedType] = useState('all');
     const [isComposing, setIsComposing] = useState(false);
     const [composeType, setComposeType] = useState<'email' | 'sms' | 'call'>('email');
-    const [communications] = useState<CommunicationRecord[]>(sampleCommunications);
+    const [communications] = useState<CommunicationRecord[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [generatedContent, setGeneratedContent] = useState<{
@@ -163,56 +115,6 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
       setLoading(true);
       setError(null);
 
-      // Check if this is mock data (similar to other components)
-      const isMockData = contact.name.includes('Demo') || contact.company === 'Demo Company' || contact.name.startsWith('Mock');
-
-      if (isMockData) {
-        // For mock contacts, simulate communication preparation
-        researchThinking.moveToAnalyzing('🌐 Analyzing company news and context...');
-
-        // Simulate research delay
-        await new Promise(resolve => setTimeout(resolve, 1500));
-
-        researchThinking.moveToSynthesizing('✨ Synthesizing communication insights...');
-
-        // Mock sources
-        const mockSources = [
-          {
-            url: `https://www.${contact.company.toLowerCase().replace(/\s+/g, '')}.com/news`,
-            title: `${contact.company} - Latest News`,
-            domain: `${contact.company.toLowerCase().replace(/\s+/g, '')}.com`,
-            type: 'company' as const,
-            confidence: 92,
-            timestamp: new Date(),
-            snippet: `Recent company updates and news from ${contact.company}.`
-          }
-        ];
-
-        setResearchSources(mockSources);
-
-        if (type === 'email') {
-          researchThinking.moveToOptimizing('📧 Generating personalized email...');
-          setIsComposing(true);
-          console.log('Mock email generated for demo contact');
-        } else if (type === 'sms') {
-          researchThinking.moveToOptimizing('📱 Generating personalized SMS...');
-          if (!contact.phone) {
-            alert('Demo contact does not have a phone number for SMS');
-          } else {
-            alert('SMS app would open with personalized message for demo contact!');
-          }
-        } else if (type === 'call') {
-          researchThinking.moveToOptimizing('📞 Preparing call with research insights...');
-          if (!contact.phone) {
-            alert('Demo contact does not have a phone number for calling');
-          } else {
-            alert('Calling app would open with research insights for demo contact!');
-          }
-        }
-
-        researchThinking.complete('✅ Mock communication prepared successfully!');
-      } else {
-        // Real communication preparation for non-mock contacts
         // Perform web research for contextual communication
         researchThinking.moveToAnalyzing('🌐 Analyzing company news and context...');
 
@@ -254,8 +156,16 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
             webResearch: searchResults.content,
             companyContext: searchResults.sources
           });
-          setIsComposing(true);
-          console.log('Generated email with web research:', result);
+          if (!result?.content) {
+            throw new Error('The AI did not return an email body');
+          }
+          setGeneratedContent({
+            type: 'email',
+            content: result.content,
+            subject: result.subject,
+            timestamp: new Date()
+          });
+          setShowContentModal(true);
         } else if (type === 'sms') {
           researchThinking.moveToOptimizing('📱 Generating personalized SMS...');
 
@@ -263,10 +173,14 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
             throw new Error('Contact does not have a phone number for SMS');
           }
 
-          // Generate SMS content using GPT-5
+          const smsText = await aiGenerateText(
+            'You write short, friendly, professional sales SMS messages (under 300 characters). Use only the facts provided; do not invent prior conversations or commitments. Output the message text only.',
+            `Contact: ${contact.firstName || contact.name} at ${contact.company}.\nResearch: ${searchResults.content.substring(0, 800)}`,
+            { maxOutputTokens: 200 }
+          );
           const smsResult = await gpt5ToolsService.sendSMS({
             to: contact.phone,
-            message: `Hi ${contact.firstName || contact.name}, following up on our recent conversation. Would you be available for a quick call this week?`
+            message: smsText
           });
 
           if (smsResult.success && smsResult.smsAppUrl) {
@@ -297,12 +211,11 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
         }
 
         researchThinking.complete('✅ Communication prepared with web intelligence!');
-      }
 
     } catch (error) {
       console.error(`Failed to generate ${type}:`, error);
       researchThinking.complete('❌ Communication generation failed');
-      setError(`Failed to generate ${type}`);
+      setError(error instanceof Error ? error.message : `Failed to generate ${type}`);
     } finally {
       setLoading(false);
     }
@@ -313,19 +226,23 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
       setLoading(true);
       setError(null);
 
-      const result = await edgeFunctionService.getCommunicationHistory(contact.id || 'test-contact-123', {
+      const result = await edgeFunctionService.getCommunicationHistory(contact.id, {
         action: 'strategy'
       });
 
+      if (!result?.strategy) {
+        throw new Error('No communication strategy is available for this contact yet');
+      }
+
       setGeneratedContent({
         type: 'strategy',
-        content: result.strategy || 'Communication strategy generated successfully. Key recommendations: Maintain weekly touchpoints, focus on relationship building, and leverage multiple channels for engagement.',
+        content: result.strategy,
         timestamp: new Date()
       });
       setShowContentModal(true);
     } catch (error) {
       console.error('Failed to get communication strategy:', error);
-      setError('Failed to get communication strategy');
+      setError(error instanceof Error ? error.message : 'Failed to get communication strategy');
     } finally {
       setLoading(false);
     }
@@ -338,46 +255,6 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
 
       researchThinking.startResearch('📅 Generating AI-powered meeting invite...');
 
-      // Check if this is mock data
-      const isMockData = contact.name.includes('Demo') || contact.company === 'Demo Company' || contact.name.startsWith('Mock');
-
-      if (isMockData) {
-        // Mock meeting invite generation
-        researchThinking.moveToAnalyzing('📊 Analyzing availability and preferences...');
-        await new Promise(resolve => setTimeout(resolve, 1500));
-
-        researchThinking.moveToSynthesizing('✨ Crafting personalized meeting invite...');
-
-        const mockMeetingInvite = {
-          subject: `Meeting Request: ${contact.company} Solution Discussion`,
-          content: `Hi ${contact.firstName || contact.name},
-
-I hope this email finds you well. Following up on our recent conversation about ${contact.company}'s needs, I'd like to schedule a brief call to discuss how we can help streamline your operations.
-
-Proposed times (all times in your timezone):
-• Tuesday, 2:00 PM - 2:30 PM
-• Thursday, 10:00 AM - 10:30 AM
-• Friday, 3:00 PM - 3:30 PM
-
-Please let me know which time works best for you, or suggest an alternative that fits your schedule better.
-
-Looking forward to our conversation!
-
-Best regards,
-Sales Representative`
-        };
-
-        setGeneratedContent({
-          type: 'meeting',
-          content: mockMeetingInvite.content,
-          subject: mockMeetingInvite.subject,
-          timestamp: new Date()
-        });
-        setShowContentModal(true);
-
-        researchThinking.complete('✅ Meeting invite generated successfully!');
-      } else {
-        // Real meeting invite generation
         researchThinking.moveToAnalyzing('📊 Analyzing availability and preferences...');
 
         const searchQuery = `${contact.company} ${contact.firstName} ${contact.lastName} meeting preferences availability communication style`;
@@ -403,20 +280,23 @@ Sales Representative`
           companyContext: searchResults.sources
         });
 
+        if (!result?.content) {
+          throw new Error('The AI did not return any content');
+        }
+
         setGeneratedContent({
           type: 'meeting',
-          content: result.content || 'Meeting invite generated successfully.',
+          content: result.content,
           subject: result.subject || `Meeting Request: ${contact.company} Discussion`,
           timestamp: new Date()
         });
         setShowContentModal(true);
 
         researchThinking.complete('✅ Meeting invite generated with AI research!');
-      }
     } catch (error) {
       console.error('Failed to generate meeting invite:', error);
       researchThinking.complete('❌ Failed to generate meeting invite');
-      setError('Failed to generate meeting invite');
+      setError(error instanceof Error ? error.message : 'Failed to generate meeting invite');
     } finally {
       setLoading(false);
     }
@@ -429,47 +309,6 @@ Sales Representative`
 
       researchThinking.startResearch('📋 Generating AI-powered proposal email...');
 
-      // Check if this is mock data
-      const isMockData = contact.name.includes('Demo') || contact.company === 'Demo Company' || contact.name.startsWith('Mock');
-
-      if (isMockData) {
-        // Mock proposal email generation
-        researchThinking.moveToAnalyzing('🔍 Researching company needs and pain points...');
-        await new Promise(resolve => setTimeout(resolve, 1500));
-
-        researchThinking.moveToSynthesizing('✨ Crafting compelling proposal email...');
-
-        const mockProposalEmail = {
-          subject: `Custom Solution Proposal for ${contact.company}`,
-          content: `Hi ${contact.firstName || contact.name},
-
-Thank you for taking the time to discuss ${contact.company}'s challenges with me. Based on our conversation, I've prepared a customized solution proposal that addresses your key requirements.
-
-Key highlights of our proposal:
-• 40% reduction in operational overhead
-• Streamlined workflow automation
-• 24/7 technical support included
-• Flexible implementation timeline
-
-I've attached the detailed proposal document for your review. I'd be happy to schedule a call to walk through the proposal and answer any questions you might have.
-
-Please let me know a convenient time for us to discuss this further.
-
-Best regards,
-Sales Representative`
-        };
-
-        setGeneratedContent({
-          type: 'proposal',
-          content: mockProposalEmail.content,
-          subject: mockProposalEmail.subject,
-          timestamp: new Date()
-        });
-        setShowContentModal(true);
-
-        researchThinking.complete('✅ Proposal email generated successfully!');
-      } else {
-        // Real proposal email generation
         researchThinking.moveToAnalyzing('🔍 Researching company needs and pain points...');
 
         const searchQuery = `${contact.company} ${contact.firstName} ${contact.lastName} business challenges industry trends solution needs`;
@@ -495,20 +334,23 @@ Sales Representative`
           companyContext: searchResults.sources
         });
 
+        if (!result?.content) {
+          throw new Error('The AI did not return any content');
+        }
+
         setGeneratedContent({
           type: 'proposal',
-          content: result.content || 'Proposal email generated successfully.',
+          content: result.content,
           subject: result.subject || `Custom Solution Proposal for ${contact.company}`,
           timestamp: new Date()
         });
         setShowContentModal(true);
 
         researchThinking.complete('✅ Proposal email generated with AI research!');
-      }
     } catch (error) {
       console.error('Failed to generate proposal email:', error);
       researchThinking.complete('❌ Failed to generate proposal email');
-      setError('Failed to generate proposal email');
+      setError(error instanceof Error ? error.message : 'Failed to generate proposal email');
     } finally {
       setLoading(false);
     }

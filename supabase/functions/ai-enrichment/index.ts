@@ -198,7 +198,7 @@ serve(async (req) => {
     const hasGemini = !!GEMINI_API_KEY
 
     if (!hasOpenAI && !hasGemini) {
-      console.warn('No AI API keys configured - using mock data fallback')
+      console.warn('No AI API keys configured')
     }
 
     return new Response(JSON.stringify({
@@ -233,21 +233,11 @@ async function findContactImage(data: any) {
     }
   }
 
-  // Fallback to mock images if AI fails
-  const mockImages = [
-    'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150&h=150&dpr=2',
-    'https://images.pexels.com/photos/1239291/pexels-photo-1239291.jpeg?auto=compress&cs=tinysrgb&w=150&h=150&dpr=2',
-    'https://images.pexels.com/photos/1222271/pexels-photo-1222271.jpeg?auto=compress&cs=tinysrgb&w=150&h=150&dpr=2',
-    'https://images.pexels.com/photos/614810/pexels-photo-614810.jpeg?auto=compress&cs=tinysrgb&w=150&h=150&dpr=2'
-  ]
-
-  const randomImage = mockImages[Math.floor(Math.random() * mockImages.length)]
-
+  // No stock or mock photo is substituted when image generation fails
   return {
-    success: true,
-    imageUrl: randomImage,
-    confidence: 0.75,
-    source: 'Fallback (Mock Data)',
+    success: false,
+    imageUrl: null,
+    error: 'Image generation is unavailable',
     enrichedAt: new Date().toISOString(),
     contact: contact
   }

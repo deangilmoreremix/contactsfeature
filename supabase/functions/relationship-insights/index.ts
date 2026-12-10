@@ -648,8 +648,15 @@ function analyzeTopicPatterns(interactions: any[]) {
 }
 
 function analyzeSentimentPatterns(interactions: any[]) {
-  // Placeholder for sentiment analysis
-  const sentiments = interactions.map(() => Math.random() * 2 - 1) // -1 to 1 scale
+  // Only real, recorded sentiment scores (-1..1) are used; nothing is simulated
+  const sentiments: number[] = interactions
+    .map((interaction) => interaction?.sentiment)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+
+  if (sentiments.length === 0) {
+    return { average: null, trend: 'unknown', volatility: null }
+  }
+
   const average = sentiments.reduce((a, b) => a + b, 0) / sentiments.length
 
   return {

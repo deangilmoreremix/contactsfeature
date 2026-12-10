@@ -62,26 +62,8 @@ export const useContactAI = (contactId: string): UseContactAIResult => {
         throw new Error(`Invalid contact data: ${validation.errors.join(', ')}`);
       }
 
-      // Check if this is demo/example data that should be protected
-      const isDemoData = contact.isExample || contact.createdBy === 'demo' || contact.mockDataType === 'demo';
-
-      if (isDemoData) {
-        // For demo contacts, provide mock AI scoring
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        const mockScore = Math.floor(Math.random() * 40) + 60; // 60-99 range
-        setAiScore(mockScore);
-
-        await updateContact(contact.id, {
-          aiScore: mockScore,
-          notes: contact.notes ?
-            `${contact.notes}\n\nAI Analysis: Demo contact scored at ${mockScore}/100` :
-            `AI Analysis: Demo contact scored at ${mockScore}/100`
-        });
-        return;
-      }
-
-      // Use real AI services for non-demo contacts
-      const score = await aiScoreContact(contact, { skipIfMock: true });
+      // Demo contacts are scored by the real AI like any other contact
+      const score = await aiScoreContact(contact);
 
       if (score?.overall) {
         const roundedScore = Math.round(score.overall);

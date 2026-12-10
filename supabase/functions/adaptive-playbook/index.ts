@@ -147,8 +147,8 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'adaptive-playbook',
-        model_id: 'playbook-ai',
-        tokens_used: JSON.stringify(playbook).length,
+        model_id: 'rule-based-no-llm', // this function runs no LLM
+        tokens_used: 0,
         success: true
       })
 

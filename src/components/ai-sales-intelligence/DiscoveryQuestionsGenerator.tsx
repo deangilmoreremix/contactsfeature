@@ -1,3 +1,4 @@
+import { authedFetch } from '../../utils/authedFetch';
 import React, { useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { analyticsService } from '../../services/analyticsService';
@@ -56,6 +57,7 @@ export const DiscoveryQuestionsGenerator: React.FC<DiscoveryQuestionsGeneratorPr
 }) => {
   const [questions, setQuestions] = useState<GeneratedQuestions | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [copiedQuestions, setCopiedQuestions] = useState<Set<string>>(new Set());
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showSettings, setShowSettings] = useState(false);
@@ -67,145 +69,58 @@ export const DiscoveryQuestionsGenerator: React.FC<DiscoveryQuestionsGeneratorPr
     const sessionId = analyticsService.startTracking('DiscoveryQuestionsGenerator', 'generate', contact.id);
 
     try {
-      // Check if this is mock data (similar to other components)
-      const isMockData = contact.name.includes('Demo') || contact.company === 'Demo Company' || contact.name.startsWith('Mock');
-
-      if (isMockData) {
-        // For mock contacts, simulate question generation with mock data
-        await new Promise(resolve => setTimeout(resolve, 1500));
-
-        // Generate mock questions data
-        const mockQuestions: GeneratedQuestions = {
-          questions: [
-            {
-              id: 'q1',
-              question: `What are the biggest challenges ${contact.name} is facing in ${contact.role} at ${contact.company}?`,
-              category: 'business',
-              priority: 'high',
-              reasoning: 'Understanding pain points helps tailor the solution and demonstrate value.'
-            },
-            {
-              id: 'q2',
-              question: 'How does your current process work for handling [specific business challenge]?',
-              category: 'technical',
-              priority: 'high',
-              reasoning: 'Reveals current workflow and identifies integration opportunities.'
-            },
-            {
-              id: 'q3',
-              question: `What are ${contact.company}'s top priorities for the next 6-12 months?`,
-              category: 'business',
-              priority: 'medium',
-              reasoning: 'Aligns solution with company goals and timeline expectations.'
-            },
-            {
-              id: 'q4',
-              question: 'Who else at your organization would be involved in this decision?',
-              category: 'decision_making',
-              priority: 'high',
-              reasoning: 'Identifies all stakeholders and decision-making process.'
-            },
-            {
-              id: 'q5',
-              question: 'What would success look like for you in this area?',
-              category: 'personal',
-              priority: 'medium',
-              reasoning: 'Uncovers personal motivations and success criteria.'
-            },
-            {
-              id: 'q6',
-              question: 'Have you evaluated any other solutions? What did you like/dislike about them?',
-              category: 'business',
-              priority: 'medium',
-              reasoning: 'Reveals competitive landscape and differentiation opportunities.'
-            },
-            {
-              id: 'q7',
-              question: 'What\'s your timeline for implementing a solution?',
-              category: 'decision_making',
-              priority: 'high',
-              reasoning: 'Establishes urgency and helps prioritize follow-up actions.'
-            },
-            {
-              id: 'q8',
-              question: 'What budget have you allocated for this type of solution?',
-              category: 'business',
-              priority: 'medium',
-              reasoning: 'Qualifies budget fit and pricing expectations.'
-            }
-          ],
-          summary: {
-            totalQuestions: 8,
-            categories: {
-              business: 3,
-              technical: 1,
-              personal: 1,
-              decision_making: 3
-            },
-            estimatedDuration: 25,
-            keyThemes: [
-              'Current challenges and pain points',
-              'Decision-making process and stakeholders',
-              'Timeline and budget considerations',
-              'Success criteria and expectations'
-            ]
-          }
-        };
-
-        setQuestions(mockQuestions);
-
-        // End analytics tracking - success
-        analyticsService.endTracking(sessionId, true, undefined, 'mock', 'mock');
-      } else {
-        // Real question generation for non-mock contacts
-        const response = await supabase.functions.invoke('discovery-questions', {
-          body: {
-            contact: {
-              id: contact.id,
-              name: contact.name,
-              title: contact.role,
-              company: contact.company,
-              industry: contact.industry,
-              companySize: contact.companySize
-            },
-            meetingContext,
-            questionType: 'comprehensive',
-            aiProvider: 'openai'
-          }
-        });
-
-        if (response.data?.data) {
-          // Transform the API response to match the expected questions structure
-          const apiData = response.data.data;
-          const transformedQuestions: GeneratedQuestions = {
-            questions: apiData.questions?.map((q: any, index: number) => ({
-              id: `q${index + 1}`,
-              question: q.question || q.text || 'Generated question',
-              category: q.category || 'business',
-              priority: q.priority || 'medium',
-              reasoning: q.reasoning || q.rationale || 'Strategic question for discovery'
-            })) || [],
-            summary: {
-              totalQuestions: apiData.questions?.length || 0,
-              categories: apiData.questions?.reduce((acc: any, q: any) => {
-                acc[q.category] = (acc[q.category] || 0) + 1;
-                return acc;
-              }, {}) || {},
-              estimatedDuration: Math.max(15, (apiData.questions?.length || 0) * 3),
-              keyThemes: ['Discovery', 'Requirements', 'Timeline', 'Budget']
-            }
-          };
-
-          setQuestions(transformedQuestions);
-
-          // End analytics tracking - success
-          analyticsService.endTracking(sessionId, true, undefined, response.data.provider, 'gpt-4o');
-        } else {
-          throw new Error('No questions data received');
-        }
+      setError(null);
+      const response = await authedFetch('/.netlify/functions/discovery-questions', {
+        method: 'POST',
+        body: JSON.stringify({
+          contact: {
+            id: contact.id,
+            name: contact.name,
+            title: contact.role,
+            company: contact.company,
+            industry: contact.industry,
+            companySize: contact.companySize
+          },
+          meetingContext,
+          questionType: 'comprehensive',
+          aiProvider: 'openai'
+        })
+      });
+      if (!response.ok) {
+        throw new Error(`Question generation failed (${response.status})`);
       }
+      const payload = await response.json();
+      const apiQuestions: any[] = payload?.data?.questions ?? [];
+      if (apiQuestions.length === 0) {
+        throw new Error('The AI returned no discovery questions');
+      }
+
+      const categoryCounts: Record<string, number> = {};
+      const transformedQuestions: GeneratedQuestions = {
+        questions: apiQuestions.map((q: any, index: number) => {
+          const category = q.category || 'business';
+          categoryCounts[category] = (categoryCounts[category] || 0) + 1;
+          return {
+            id: `q${index + 1}`,
+            question: q.question || q.text,
+            category,
+            priority: q.priority || 'medium',
+            reasoning: q.reasoning || q.rationale || ''
+          };
+        }),
+        summary: {
+          totalQuestions: apiQuestions.length,
+          categories: categoryCounts,
+          estimatedDuration: apiQuestions.length * 3,
+          keyThemes: Object.keys(categoryCounts)
+        }
+      };
+
+      setQuestions(transformedQuestions);
+      analyticsService.endTracking(sessionId, true, undefined, payload.provider, 'gpt-5.2');
     } catch (error) {
       console.error('Failed to generate questions:', error);
+      setError(error instanceof Error ? error.message : 'Failed to generate questions');
 
       // End analytics tracking - failure
       analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
@@ -294,6 +209,11 @@ export const DiscoveryQuestionsGenerator: React.FC<DiscoveryQuestionsGeneratorPr
 
   return (
     <GlassCard className="p-6">
+      {error && (
+        <div role="alert" className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+          {error}
+        </div>
+      )}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-green-100 rounded-lg">

@@ -90,6 +90,38 @@ The root `tsconfig.json` has `"files": []` with project references, so `tsc --no
 - Added `.github/workflows/ci.yml` (lint, `test:functions`, build). It deliberately omits the full Vitest suite and typecheck, which fail before this work (see below).
 - The full Vitest suite has many failures and timeouts that predate this work; results are in the summary of the session that produced this document.
 
+## No mock data from AI features (demo contacts run the real AI)
+
+Decision: demo contacts (`src/hooks/sampleContacts.ts`, `isMockData: true`) stay as seed data, but no AI feature generates mock output. A demo contact is ordinary input to the real server-side AI. Failures show an error; nothing is simulated.
+
+| Area | Change |
+|---|---|
+| `aiEnrichmentService` | `generateMockData` and every mock fallback removed (email, name, LinkedIn, social, multi-modal, real-time, bulk); errors are rethrown; the stock "Pexels avatar" fallback is gone; the anon-key `Authorization` override (which replaced the user's JWT) is gone |
+| `webSearchService` | mock opt-in (`useMockData`, `VITE_USE_MOCK_DATA`) removed |
+| `ai-predictive-analytics.service` | the fake ML engine (random factors, random time series, invented model accuracy) is replaced by real model calls via `ai-proxy`; thin data yields empty results |
+| `ai-task-queue.service` | sleep-and-random simulations replaced by real `contactAI` / `communicationAI` / predictive calls |
+| `ai-orchestrator.service` | canned fallbacks for enrichment, engagement, insights, tasks, email and field suggestions now throw; social "verification" is an honest URL-format check (no `Math.random`) |
+| `ai-integration.service` | dev-mode random-score fallbacks removed |
+| `ContactSidebar` | "Enrich", "AI Auto-Enrich" and "Research" always call the real services |
+| `ContactAnalytics` | hard-coded predictions replaced by real predictions |
+| `CommunicationHub` | sample history removed (empty until real data exists); generated email is shown instead of discarded; SMS text is AI-written; no canned strategy or "generated successfully" text |
+| `ContactJourneyTimeline` | no forced mock search; summaries use the real uploaded or downloaded file instead of placeholder content |
+| `AutomationPanel` | suggestions come from the model (the template rules with fixed confidences are gone); sample rules no longer show invented trigger counts or success rates; analytics are not gated on demo contacts |
+| `DealHealthPanel`, `DiscoveryQuestionsGenerator` | call the Netlify LLM functions through `authedFetch` (previously the heuristic edge functions with a different payload); canned fallback scores and questions removed; errors displayed |
+| `CommunicationOptimizer` | optimizes the actual draft with the model; canned scores and rewritten text removed |
+| `SDRModal`, `PlaybookModal` | fake "live" metrics and demo result blocks removed |
+| `SDRButtonGroup`, `AutopilotControlPanel` | pre-built mock sequences and the mock autopilot status removed; fake progress delays removed; missing `gpt52EnrichmentService` import fixed |
+| `useContactAI`, `ContactsModal.handleAnalyzeContact`, `CustomizableAIToolbar` | random placeholder scores and `skipIfMock` removed; analysis uses the real scorer |
+| `CalendarView`, `DashboardView` | only real data (last-contact dates, contact creation counts); no invented events or trend numbers |
+| `meetingSchedulerService`, `socialMediaService`, `agentCustomizationService` | random availability, fake posts and fake A/B performance removed |
+| Edge functions | `ai-insights` now calls the real model and verifies the JWT; 12 heuristic functions log `rule-based-no-llm` and `tokens_used: 0` instead of a fake model id and token count; random lift, mock avatar fallback and random sentiment removed |
+
+Guard: `src/tests/no-mock-ai.test.ts` scans `src` (excluding tests and the landing demos) for `generateMock*`, `mockAnalysis`, `useMockData`, `VITE_USE_MOCK_DATA`, `skipIfMock`, random value generation and demo-contact name sniffing. `src/tests/demo-contact-ai.test.ts` checks that a demo contact is sent to the AI proxy and that failures surface as errors. Both run in `pnpm test:functions`.
+
+Deliberately left as-is (not AI output): `twilioService` and `videoCallService` random ids and placeholder numbers, `useEmailAI` random choice among template phrases, `TasksAndFunnel` dashboard placeholders, and the landing-page interactive demos.
+
+Still **Open** here: most of the other heuristic edge functions still return rule-based results (now labelled honestly in logs); the `/api/product-intelligence/*` backends do not exist, so those flows fail with an error.
+
 ## Verify with live credentials
 
 1. `ai-proxy`: with a real session token and `OPENAI_API_KEY`, call each of `responses`, `chat` and a `web_search` request.

@@ -249,11 +249,13 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
   const handleAnalyzeContact = async (contact: Contact) => {
     setAnalyzingContactIds(prev => [...prev, contact.id]);
     try {
-      // This will be handled by the contact card's internal AI logic now
-      // We'll keep this for compatibility but the real work happens in AIEnhancedContactCard
-      await updateContact(contact.id, { 
-        aiScore: contact.aiScore || Math.floor(Math.random() * 40) + 60 // Placeholder - real scoring happens in card
-      });
+      // Real AI scoring through the server-side scorer; a failure is reported, never papered over
+      const summary = await scoreBulkContacts([contact]);
+      const scored = summary.scored.find(entry => entry.contactId === contact.id);
+      if (!scored) {
+        throw new Error('The AI could not score this contact');
+      }
+      await updateContact(contact.id, { aiScore: scored.score });
       return true;
     } catch (error) {
       console.error('Analysis failed:', error);

@@ -81,15 +81,13 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
 
   const researchStatus = useResearchStatus();
 
-  const isMockContact = !!(editedContact.isMockData || editedContact.dataSource === 'mock' || editedContact.createdBy === 'demo');
-
   // Real AI enrichment through the server-side services (no mock data)
   const runRealEnrichment = async () => {
     researchStatus.startResearch('🔍 Enriching contact with AI...');
     try {
       let data: ContactEnrichmentData;
       if (editedContact.email) {
-        data = await aiEnrichmentService.enrichContactByEmail(editedContact.email, { isMockData: false, forceRealAI: true });
+        data = await aiEnrichmentService.enrichContactByEmail(editedContact.email);
       } else if (editedContact.firstName && editedContact.lastName) {
         data = await aiEnrichmentService.enrichContactByName(editedContact.firstName, editedContact.lastName, editedContact.company);
       } else {
@@ -207,34 +205,9 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
           <button
             onClick={async () => {
               console.log('🧠 AI Web Research button clicked for contact:', editedContact.name);
-              const isMockData = editedContact.isMockData || editedContact.dataSource === 'mock' || editedContact.createdBy === 'demo';
 researchStatus.startResearch('🔍 Researching contact background...');
 
 try {
-  if (isMockData) {
-    // Mock research implementation
-    researchStatus.updateStatus({
-      stage: 'analyzing',
-      message: '🔍 Researching background information...'
-    });
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    researchStatus.updateStatus({
-      stage: 'synthesizing',
-      message: '📊 Synthesizing analysis results...'
-    });
-
-    const mockEnrichmentData: ContactEnrichmentData = {
-      firstName: editedContact.firstName,
-      lastName: editedContact.lastName,
-      email: editedContact.email,
-      company: editedContact.company,
-      notes: `AI Web Research: Found comprehensive contact information including social media profiles and professional details.`,
-      confidence: 91
-    };
-
-    await handleAIEnrichment(mockEnrichmentData);
-    researchStatus.complete('✅ Research complete! Enhanced with web intelligence.');
-  } else {
     // Real research implementation
     const searchQuery = `${editedContact.company} ${editedContact.firstName} ${editedContact.lastName} executive leadership news`;
     const systemPrompt = `You are a business intelligence researcher...`;
@@ -258,11 +231,9 @@ try {
 
     await handleAIEnrichment(enrichmentData);
     researchStatus.complete('✅ Research complete! Enhanced with web intelligence.');
-  }
-
 } catch (error) {
   console.error('Web research failed:', error);
-  researchStatus.setError('Research failed. Using cached data instead.');
+  researchStatus.setError(error instanceof Error ? error.message : 'Research failed. Please try again.');
 }
             }}
             disabled={researchStatus.status.isActive}
@@ -373,15 +344,7 @@ try {
             </button>
 
             <button
-              onClick={() => {
-                if (!isMockContact) {
-                  void runRealEnrichment();
-                  return;
-                }
-                // Demo contacts: nothing real to look up
-                researchStatus.startResearch('Demo contact: enrichment is simulated');
-                researchStatus.complete('Demo contacts are not enriched with real data');
-              }}
+              onClick={() => { void runRealEnrichment(); }}
               className="p-3 flex flex-col items-center justify-center rounded-lg font-medium transition-all duration-200 border shadow-sm hover:shadow-md hover:scale-105 min-h-[3.5rem] bg-gradient-to-r from-gray-100 to-gray-200 text-gray-800 hover:from-gray-200 hover:to-gray-300 dark:from-gray-700 dark:to-gray-600 dark:text-gray-200 border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-gray-500"
             >
               <Search className="w-4 h-4 mb-1" />
@@ -391,48 +354,7 @@ try {
 
           {/* Enhanced AI Auto-Enrich Button */}
           <button
-            onClick={async () => {
-              const isMockData = isMockContact;
-
-              if (!isMockData) {
-                await runRealEnrichment();
-                return;
-              }
-
-              researchStatus.startResearch('🔍 Starting intelligent enrichment...');
-
-              try {
-                if (isMockData) {
-                  researchStatus.updateStatus({
-                    stage: 'researching',
-                    message: '🌐 Searching for contact information...'
-                  });
-
-                  await new Promise(resolve => setTimeout(resolve, 1500));
-
-                  const mockEnrichmentData: ContactEnrichmentData = {
-                    firstName: editedContact.firstName,
-                    lastName: editedContact.lastName,
-                    email: editedContact.email,
-                    company: editedContact.company,
-                    phone: editedContact.phone || `+1 555 ${Math.floor(Math.random() * 9000) + 1000}`,
-                    industry: editedContact.industry || 'Technology',
-                    notes: `AI Web Research: Found comprehensive contact information including social media profiles and professional details.`,
-                    confidence: 92,
-                    socialProfiles: {
-                      linkedin: `https://linkedin.com/in/${editedContact.firstName.toLowerCase()}${editedContact.lastName.toLowerCase()}`,
-                      twitter: `https://twitter.com/${editedContact.firstName.toLowerCase()}${editedContact.lastName.toLowerCase()}`
-                    }
-                  };
-
-                  await handleAIEnrichment(mockEnrichmentData);
-                  researchStatus.complete('✅ Contact enriched with web intelligence!');
-                }
-              } catch (error) {
-                console.error('Enrichment failed:', error);
-                researchStatus.setError('Enrichment failed. Please try again.');
-              }
-            }}
+            onClick={() => { void runRealEnrichment(); }}
             disabled={researchStatus.status.isActive}
             className="w-full flex items-center justify-center py-2 px-3 bg-gradient-to-r from-purple-600 to-blue-600 text-white rounded-lg hover:from-purple-700 hover:to-blue-700 text-sm font-medium transition-all duration-200 border border-purple-300/50 shadow-sm hover:shadow-md hover:scale-105 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-purple-500"
           >

@@ -28,7 +28,7 @@
     "netlify:deploy": "npx netlify deploy --prod",
     "netlify:deploy:preview": "npx netlify deploy --build",
     "test": "vitest run",
-    "test:functions": "vitest run src/tests/netlify",
+    "test:functions": "vitest run src/tests/netlify src/tests/no-mock-ai.test.ts src/tests/demo-contact-ai.test.ts",
     "test:agentmail": "node test-agentmail-webhook.js",
     "generate-gifs": "node scripts/generate-gifs.js",
     "rename-videos": "node scripts/rename-videos.js",

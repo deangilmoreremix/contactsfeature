@@ -272,8 +272,8 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'deal-health-analysis',
-        model_id: 'health-ai',
-        tokens_used: JSON.stringify(healthAnalysis).length,
+        model_id: 'rule-based-no-llm', // this function runs no LLM
+        tokens_used: 0,
         success: true
       })
 

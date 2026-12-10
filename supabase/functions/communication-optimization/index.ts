@@ -199,8 +199,8 @@ serve(async (req) => {
       .insert({
         user_id: user.user.id,
         feature_used: 'communication-optimization',
-        model_id: 'communication-ai',
-        tokens_used: JSON.stringify(optimization).length,
+        model_id: 'rule-based-no-llm', // this function runs no LLM
+        tokens_used: 0,
         success: true
       })
 
@@ -1017,7 +1017,7 @@ function createABTestingFramework(optimizedCommunication: any, testVariations: b
       id: `subject_${index}`,
       type: 'subject',
       variation,
-      expectedLift: 0.1 + (Math.random() * 0.2), // 10-30% lift
+      expectedLift: null, // unknown until the A/B test has real results
       testGroup: `group_${index}`
     })
   })
