@@ -29,6 +29,7 @@ import { validationService } from './validation.service';
 import { cacheService } from './cache.service';
 import { logger } from './logger.service';
 import { supabase } from './supabaseClient';
+import { fromDbRow, toDbRow, contactColumn } from '../utils/contactMapper';
 import { encryptionService } from '../utils/encryption';
 import { Contact } from '../types/contact';
 import apiConfig from '../config/api.config';
@@ -337,19 +338,24 @@ class ContactAPIService {
       logger.info('Using Supabase for contact creation');
       const { data, error } = await supabase
         .from('contacts')
-        .insert([sanitized])
+        .insert([toDbRow(sanitized)])
         .select()
-        .single();
+        .maybeSingle();
 
       if (error) {
         logger.error('Supabase contact creation failed', error);
         throw error;
       }
+      if (!data) {
+        throw new Error('Contact was not returned after creation');
+      }
+
+      const created = fromDbRow(data);
 
       // Cache the new contact
-      cacheService.setContact(data.id, data);
+      cacheService.setContact(created.id, created);
 
-      return data;
+      return created;
     } catch (error) {
       logger.error('Contact creation failed', error as Error);
       throw error;
@@ -427,25 +433,30 @@ class ContactAPIService {
       try {
         const { data, error } = await supabase
           .from('contacts')
-          .update(sanitized)
+          .update(toDbRow(sanitized))
           .eq('id', contactId)
           .select()
-          .single();
+          .maybeSingle();
 
         if (error) {
           logger.error('Supabase contact update failed', error);
           throw error;
         }
+        if (!data) {
+          throw new Error('Contact not found or not permitted');
+        }
+
+        const updated = fromDbRow(data);
 
         // Update cache
-        cacheService.setContact(contactId, data);
+        cacheService.setContact(contactId, updated);
 
         // Invalidate related cache entries
         cacheService.invalidateAllContacts();
 
         logger.info('Contact updated successfully via Supabase', { contactId, updates: Object.keys(updates) });
 
-        return data;
+        return updated;
       } catch (error) {
         logger.error('Contact update failed', error as Error);
         throw error;
@@ -559,7 +570,7 @@ class ContactAPIService {
       }
 
       const result: ContactListResponse = {
-        contacts: data || [],
+        contacts: (data || []).map(fromDbRow),
         total: count || 0,
         limit,
         offset,
@@ -641,7 +652,7 @@ class ContactAPIService {
     }
 
     if (filters.interestLevel && filters.interestLevel !== 'all') {
-      query = query.eq('interestLevel', filters.interestLevel);
+      query = query.eq(contactColumn('interestLevel'), filters.interestLevel);
     }
 
     if (filters.status && filters.status !== 'all') {
@@ -650,9 +661,9 @@ class ContactAPIService {
 
     if (filters.hasAIScore !== undefined) {
       if (filters.hasAIScore) {
-        query = query.not('aiScore', 'is', null);
+        query = query.not(contactColumn('aiScore'), 'is', null);
       } else {
-        query = query.is('aiScore', null);
+        query = query.is(contactColumn('aiScore'), null);
       }
     }
 
@@ -661,7 +672,7 @@ class ContactAPIService {
 
   private applySupabaseSorting(query: any, filters: ContactFilters): any {
     if (filters.sortBy) {
-      query = query.order(filters.sortBy, { ascending: filters.sortOrder === 'asc' });
+      query = query.order(contactColumn(filters.sortBy), { ascending: filters.sortOrder === 'asc' });
     } else {
       query = query.order('created_at', { ascending: false });
     }
@@ -758,7 +769,7 @@ class ContactAPIService {
       logger.info('Using Supabase for batch contact creation');
       const { data, error } = await supabase
         .from('contacts')
-        .insert(validatedContacts)
+        .insert(validatedContacts.map(toDbRow))
         .select();
 
       if (error) {
@@ -766,15 +777,17 @@ class ContactAPIService {
         throw error;
       }
 
+      const created = (data || []).map(fromDbRow);
+
       // Cache created contacts
-      (data || []).forEach(contact => {
+      created.forEach(contact => {
         cacheService.setContact(contact.id, contact);
       });
 
       // Invalidate all contact-related cache
       cacheService.invalidateAllContacts();
 
-      return data || [];
+      return created;
     } catch (error) {
       logger.error('Batch contact creation failed', error as Error);
       throw error;

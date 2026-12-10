@@ -30,7 +30,7 @@
     "netlify:deploy": "npx netlify deploy --prod",
     "netlify:deploy:preview": "npx netlify deploy --build",
     "test": "vitest run",
-    "test:functions": "vitest run src/tests/netlify src/tests/no-mock-ai.test.ts src/tests/demo-contact-ai.test.ts",
+    "test:functions": "vitest run src/tests/netlify src/tests/no-mock-ai.test.ts src/tests/demo-contact-ai.test.ts src/tests/contactMapper.test.ts",
     "generate-gifs": "node scripts/generate-gifs.js",
     "rename-videos": "node scripts/rename-videos.js",
     "demo:agents": "node scripts/demonstrate-agent-system.js"
