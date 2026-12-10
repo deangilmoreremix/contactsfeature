@@ -1,0 +1,101 @@
+// @vitest-environment node
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = process.cwd();
+const functionsDir = path.join(root, 'netlify/functions');
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'tests') continue;
+      walk(full, out);
+    } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.|\.spec\./.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const deployed = new Set(
+  fs
+    .readdirSync(functionsDir)
+    .filter((f) => /\.(js|cjs|mjs|ts)$/.test(f) && !f.startsWith('_'))
+    .map((f) => f.replace(/\.(js|cjs|mjs|ts)$/, ''))
+);
+
+/**
+ * Frontend references to Netlify functions that do not exist yet. This list was captured by the
+ * contacts AI audit. It may only shrink: add the function (or remove the dead caller) and delete the
+ * entry. A NEW reference to a missing function fails this test.
+ */
+const KNOWN_MISSING = new Set([
+  'send-contact-email',
+  'contact-agent-settings',
+  'openai-contact-analysis',
+  'openai-email-template',
+  'gemini-contact-research',
+  'get-agents',
+  'get-personas',
+  'save-agent-settings',
+  'get-agent-logs',
+  'calendar-list',
+  'calendar-schedule',
+  'deal-heatmap',
+  'memory-get',
+  'mood-preview',
+  'playbooks-ai',
+  'skills-api',
+  'video-agent',
+  'voice-agent',
+  'gemini-image-generator',
+  'execute-deal-ai',
+  'semantic-search',
+  'generate-demo-visuals',
+  'contact-analytics',
+]);
+
+function referencedFunctions(): Map<string, string[]> {
+  const refs = new Map<string, string[]>();
+  const re = /\/\.netlify\/functions\/([a-z0-9][a-z0-9-]*)/g;
+  for (const file of walk(path.join(root, 'src'))) {
+    const text = fs.readFileSync(file, 'utf8');
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text))) {
+      const name = m[1]!;
+      refs.set(name, [...(refs.get(name) ?? []), path.relative(root, file)]);
+    }
+  }
+  return refs;
+}
+
+describe('frontend → Netlify function contract', () => {
+  const refs = referencedFunctions();
+
+  it('finds function references to check', () => {
+    expect(refs.size).toBeGreaterThan(10);
+  });
+
+  it('does not add new calls to functions that do not exist', () => {
+    const newlyMissing = [...refs.keys()].filter((n) => !deployed.has(n) && !KNOWN_MISSING.has(n));
+    expect(newlyMissing, `Missing Netlify functions: ${newlyMissing.join(', ')}`).toEqual([]);
+  });
+
+  it('keeps KNOWN_MISSING honest (remove entries once the function exists)', () => {
+    const stale = [...KNOWN_MISSING].filter((n) => deployed.has(n));
+    expect(stale).toEqual([]);
+  });
+
+  it('never calls OpenAI directly from browser code', () => {
+    const offenders: string[] = [];
+    for (const file of walk(path.join(root, 'src'))) {
+      const text = fs.readFileSync(file, 'utf8');
+      if (/fetch\(\s*['"`]https:\/\/api\.openai\.com/.test(text)) offenders.push(path.relative(root, file));
+    }
+    // agentFramework and gpt51ResponsesService still hold direct calls; tracked for follow-up.
+    const allowed = new Set(['src/services/agentFramework.ts', 'src/services/gpt51ResponsesService.ts']);
+    expect(offenders.filter((f) => !allowed.has(f))).toEqual([]);
+  });
+});
