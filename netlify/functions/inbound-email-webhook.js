@@ -1,4 +1,5 @@
 const { supabase } = require('./_supabaseClient');
+const { insertBestEffort } = require('./_dbUtils');
 const { CORS_HEADERS, errorResponse } = require('./_auth');
 const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
 const { createLogger, generateCorrelationId } = require('./_logger');
@@ -85,12 +86,12 @@ exports.handler = async (event) => {
     const contact = await findContactByEmail(fromEmail);
 
     if (!contact) {
-      await supabase.from('agent_logs').insert({
+      await insertBestEffort(supabase, 'agent_logs', {
         agent_type: 'inbound_webhook',
         level: 'warn',
         message: `Inbound email from unknown contact`,
         metadata: { subject },
-      }).catch(() => {});
+      });
 
       return {
         statusCode: 200,
@@ -99,7 +100,7 @@ exports.handler = async (event) => {
       };
     }
 
-    await supabase.from('emails').insert({
+    await insertBestEffort(supabase, 'emails', {
       contact_id: contact.id,
       from_email: fromEmail,
       to_email: typeof to === 'string' ? to : (to?.email || to?.address || ''),
@@ -137,7 +138,7 @@ exports.handler = async (event) => {
         state: autopilotState.current_stage || 'sdr_outreach',
         event: 'REPLY_RECEIVED',
         details: { subject, preview: (text || '').substring(0, 200) },
-      }).catch(() => {});
+      });
 
       const bodyLower = (text || '').toLowerCase();
       const isUnsubscribe = bodyLower.includes('unsubscribe') ||
@@ -152,14 +153,14 @@ exports.handler = async (event) => {
           updated_at: new Date().toISOString(),
         }).eq('id', autopilotState.id);
 
-        await supabase.from('agent_logs').insert({
+        await insertBestEffort(supabase, 'agent_logs', {
           contact_id: contact.id,
           user_id: autopilotState.user_id,
           agent_type: 'inbound_webhook',
           level: 'info',
           message: 'Autopilot stopped: contact requested to unsubscribe',
           autopilot_state_id: autopilotState.id,
-        }).catch(() => {});
+        });
 
         log.info('Contact unsubscribed', { contactId: contact.id });
 

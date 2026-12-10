@@ -86,46 +86,6 @@ async function createResponse({ instructions, input, model = MODEL_CONFIG.defaul
 }
 
 /**
- * Create an agent with tools using the Agents API
- */
-async function createAgent({ name, instructions, tools = [], model = 'gpt-5.2-thinking' }) {
-  const agent = await openai.beta.agents.create({
-    name,
-    instructions,
-    model,
-    tools,
-  });
-  return agent;
-}
-
-/**
- * Create a run with streaming for an agent
- */
-async function* createAgentStream({ agentId, threadId, additionalInstructions, stream = true }) {
-  const run = openai.beta.threads.runs.createAndStream(threadId, {
-    agent_id: agentId,
-    additional_instructions: additionalInstructions,
-    stream: true,
-  });
-
-  for await (const event of run) {
-    if (event.type === 'thread.message.delta') {
-      yield {
-        type: 'token',
-        token: event.data.delta.content?.[0]?.text?.value || '',
-      };
-    } else if (event.type === 'thread.run.completed') {
-      yield { type: 'complete' };
-    } else if (event.type === 'thread.run.failed') {
-      yield {
-        type: 'error',
-        error: event.data.last_error,
-      };
-    }
-  }
-}
-
-/**
  * Create a thread for agent conversations
  */
 async function createThread() {
@@ -173,8 +133,6 @@ module.exports = {
   createStreamingResponse,
   createResponse,
   extractOutputText,
-  createAgent,
-  createAgentStream,
   createThread,
   addMessageToThread,
   getModelForTask,

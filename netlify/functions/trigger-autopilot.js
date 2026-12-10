@@ -1,4 +1,5 @@
 const { supabase } = require('./_supabaseClient');
+const { insertBestEffort } = require('./_dbUtils');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { validateContactId, parseBody } = require('./_validation');
 const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
@@ -58,7 +59,7 @@ async function checkDuplicateEmail(contactId, stage) {
 }
 
 async function logAgentActivity(contactId, userId, stateId, level, message) {
-  await supabase.from('agent_logs').insert({
+  await insertBestEffort(supabase, 'agent_logs', {
     contact_id: contactId,
     user_id: userId || null,
     agent_type: 'sdr',
@@ -69,7 +70,7 @@ async function logAgentActivity(contactId, userId, stateId, level, message) {
       state: 'sdr_outreach',
       event: level === 'error' ? 'ERROR' : 'OUTREACH_SENT',
     },
-  }).catch(() => {});
+  });
 }
 
 async function generateEmailWithAI(contact, stage, followUpCount, persona, customInstructions) {

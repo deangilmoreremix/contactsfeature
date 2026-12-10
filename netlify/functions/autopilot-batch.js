@@ -1,4 +1,5 @@
 const { supabase } = require('./_supabaseClient');
+const { insertBestEffort } = require('./_dbUtils');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { fetchWithTimeout } = require('./_fetchWithRetry');
 const { createLogger, generateCorrelationId } = require('./_logger');
@@ -84,14 +85,14 @@ exports.handler = withAuth(async (event, user) => {
         const errMsg = outcome.reason?.message || 'Unknown error';
         results.push({ contactId: state.lead_id, success: false });
         errors++;
-        await supabase.from('agent_logs').insert({
+        await insertBestEffort(supabase, 'agent_logs', {
           contact_id: state.lead_id,
           user_id: state.user_id,
           agent_type: 'sdr',
           level: 'error',
           message: `Batch autopilot error: ${errMsg}`,
           autopilot_state_id: state.id,
-        }).catch(() => {});
+        });
       }
     }
 
