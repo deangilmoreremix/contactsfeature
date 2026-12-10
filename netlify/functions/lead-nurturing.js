@@ -1,13 +1,10 @@
-const { createClient } = require('@supabase/supabase-js');
-
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_ANON_KEY
-);
+const { getUserClient } = require('./_supabaseClient');
 
 const { withAuth: _withAuth } = require('./_auth');
 
 const _handler = async (event) => {
+  // Per-request client carrying the caller's JWT so RLS applies to every query
+  const supabase = getUserClient(event.headers?.authorization || event.headers?.Authorization);
   if (event.httpMethod !== 'POST') {
     return {
       statusCode: 405,
