@@ -1,15 +1,33 @@
 /**
- * AI Product Intelligence Service - GPT-5.1 Enhanced
- * Handles web scraping, document analysis, and intelligence generation using GPT-5.1 Responses API
+ * Product Intelligence Service
+ * Web and document analysis via the authenticated `product-intelligence` Netlify
+ * function (GPT-5.2 with web search). Failures throw; no placeholder results are returned.
  */
 
-import { AnalysisResults, GeneratedContent } from '../types/productIntelligence';
-import { gpt51ResponsesService } from './gpt51ResponsesService';
-import { logger } from './logger.service';
+import { AnalysisResults } from '../types/productIntelligence';
+import { authedFetch } from '../utils/authedFetch';
+
+const FUNCTION_URL = '/.netlify/functions/product-intelligence';
+const MAX_DOCUMENT_CHARS = 60000;
+const TEXT_EXTENSIONS = /\.(txt|md|markdown|csv|json)$/i;
+const TEXT_MIME_TYPES = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+
+interface RawAnalysisSource {
+  type: 'web' | 'document' | 'social' | 'news';
+  url?: string;
+  title: string;
+  confidence: number;
+  snippet: string;
+  timestamp: string;
+}
+
+type RawAnalysis = Omit<AnalysisResults, 'timestamp' | 'sources'> & {
+  timestamp: string;
+  sources: RawAnalysisSource[];
+};
 
 export class ProductIntelligenceService {
   private static instance: ProductIntelligenceService;
-  private readonly API_BASE_URL = '/api/product-intelligence';
 
   static getInstance(): ProductIntelligenceService {
     if (!ProductIntelligenceService.instance) {
@@ -18,214 +36,56 @@ export class ProductIntelligenceService {
     return ProductIntelligenceService.instance;
   }
 
-  /**
-   * Analyze web content from URLs using GPT-5.1
-   */
-  async analyzeWebContent(urls: string[], context?: string): Promise<AnalysisResults> {
-    try {
-      logger.info('Starting web content analysis with GPT-5.1', { urls, context });
-
-      // Use GPT-5.1 for advanced analysis with high reasoning
-      const analysis = await gpt51ResponsesService.analyzeProductIntelligence(urls, [], context);
-
-      const result: AnalysisResults = {
-        company: analysis.company,
-        product: analysis.product,
-        market: analysis.market,
-        contacts: analysis.contacts,
-        financial: {},
-        sources: urls.map(url => ({
-          url,
-          title: `Analysis of ${url}`,
-          domain: new URL(url).hostname,
-          type: 'web' as const,
-          confidence: 85,
-          timestamp: new Date(),
-          snippet: `Analyzed content from ${url}`
-        })),
-        confidence: 90,
-        analysisId: `analysis_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-        timestamp: new Date()
-      };
-
-      logger.info('Web content analysis completed', {
-        analysisId: result.analysisId,
-        companyFound: !!result.company.name,
-        contactsFound: result.contacts.length
-      });
-
-      return result;
-    } catch (error) {
-      logger.error('Web content analysis failed:', error instanceof Error ? error : new Error(String(error)));
-      throw new Error('Failed to analyze web content. Please try again.');
+  private async post(body: Record<string, unknown>): Promise<RawAnalysis> {
+    const response = await authedFetch(FUNCTION_URL, { method: 'POST', body: JSON.stringify(body) });
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const message =
+        data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+          ? data.error
+          : `Analysis failed (${response.status})`;
+      throw new Error(message);
     }
+    return data as RawAnalysis;
   }
 
-  /**
-   * Analyze uploaded documents
-   */
-  async analyzeDocument(file: File, context?: string): Promise<AnalysisResults> {
-    try {
-      const formData = new FormData();
-      formData.append('document', file);
-      if (context) {
-        formData.append('context', context);
-      }
-
-      const response = await fetch(`${this.API_BASE_URL}/analyze-document`, {
-        method: 'POST',
-        body: formData
-      });
-
-      if (!response.ok) {
-        throw new Error(`Document analysis failed: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      return this.processAnalysisResult(data);
-    } catch (error) {
-      console.error('Document analysis failed:', error);
-      throw new Error('Failed to analyze document. Please try again.');
-    }
-  }
-
-  /**
-   * Generate content based on analysis results using GPT-5.1
-   */
-  async generateContent(analysis: AnalysisResults, context?: string): Promise<GeneratedContent> {
-    const analysisId = analysis.analysisId;
-    try {
-      logger.info('Generating content with GPT-5.1', { analysisId, context });
-
-      const content = await gpt51ResponsesService.generateContent(analysis, 'email');
-
-      const result: GeneratedContent = {
-        emails: [{
-          id: `email_${Date.now()}`,
-          subject: 'Generated Subject',
-          body: content,
-          template: 'ai_generated',
-          priority: 'normal' as const
-        }],
-        callScripts: [],
-        smsMessages: [],
-        discoveryQuestions: {
-          qualification: [],
-          discovery: [],
-          technical: [],
-          budget: [],
-          timeline: [],
-          decision: []
-        },
-        salesPlaybook: {
-          id: `playbook_${Date.now()}`,
-          name: 'AI Generated Sales Playbook',
-          phases: [],
-          estimatedDuration: 90,
-          successRate: 75,
-          targetDealSize: 50000
-        },
-        communicationOptimization: {
-          originalContent: '',
-          optimizedContent: content,
-          improvements: ['AI optimized content'],
-          score: 85,
-          suggestions: ['Use personalized messaging']
-        },
-        dealHealthAnalysis: {
-          overallScore: 75,
-          riskLevel: 'medium' as const,
-          recommendations: ['Follow up within 3 days'],
-          nextSteps: ['Schedule discovery call'],
-          warningSigns: [],
-          positiveIndicators: ['High engagement score']
-        }
-      };
-
-      logger.info('Content generation completed', {
-        emailsGenerated: result.emails.length,
-        playbookCreated: !!result.salesPlaybook.id
-      });
-
-      return result;
-    } catch (error) {
-      logger.error('Content generation failed:', error instanceof Error ? error : new Error(String(error)));
-      throw new Error('Failed to generate content. Please try again.');
-    }
-  }
-
-  /**
-   * Get analysis status for long-running operations
-   */
-  async getAnalysisStatus(analysisId: string): Promise<{ status: 'pending' | 'processing' | 'completed' | 'failed', progress?: number, result?: AnalysisResults }> {
-    try {
-      const response = await fetch(`${this.API_BASE_URL}/status/${analysisId}`);
-
-      if (!response.ok) {
-        throw new Error(`Status check failed: ${response.statusText}`);
-      }
-
-      return await response.json();
-    } catch (error) {
-      console.error('Status check failed:', error);
-      return { status: 'failed' };
-    }
-  }
-
-  /**
-   * Process and validate analysis results
-   */
-  private processAnalysisResult(data: any): AnalysisResults {
+  private toResults(raw: RawAnalysis): AnalysisResults {
     return {
-      company: data.company || {
-        name: '',
-        industry: '',
-        size: '',
-        location: '',
-        description: '',
-        socialProfiles: {}
-      },
-      product: data.product || {
-        name: '',
-        category: '',
-        pricing: { model: 'subscription', ranges: { min: 0, max: 0, currency: 'USD' }, examples: [] },
-        features: [],
-        targetMarket: '',
-        competitiveAdvantages: [],
-        useCases: []
-      },
-      contacts: data.contacts || [],
-      market: data.market || {
-        size: '',
-        growth: '',
-        competitors: [],
-        trends: [],
-        opportunities: [],
-        threats: []
-      },
-      financial: data.financial || {},
-      sources: data.sources || [],
-      confidence: data.confidence || 0,
-      analysisId: data.analysisId || `analysis_${Date.now()}`,
-      timestamp: new Date(data.timestamp || Date.now())
+      ...raw,
+      timestamp: new Date(raw.timestamp),
+      sources: raw.sources.map((s) => {
+        const { timestamp, ...rest } = s;
+        return { ...rest, timestamp: new Date(timestamp) };
+      }),
     };
   }
 
   /**
-   * Validate file type for document analysis
+   * Analyze web content from URLs (server-side GPT-5.2 web search, cited sources).
+   */
+  async analyzeWebContent(urls: string[], context?: string): Promise<AnalysisResults> {
+    const invalid = urls.find((u) => !this.validateUrl(u));
+    if (invalid) throw new Error(`Invalid URL: ${invalid}`);
+    return this.toResults(await this.post({ action: 'analyze-web', urls, context }));
+  }
+
+  /**
+   * Analyze an uploaded text document. The text is read in the browser and capped.
+   */
+  async analyzeDocument(file: File, context?: string): Promise<AnalysisResults> {
+    if (!this.validateFileType(file)) {
+      throw new Error(`Unsupported file type. Supported types: ${this.getSupportedFileTypes()}`);
+    }
+    const text = (await file.text()).slice(0, MAX_DOCUMENT_CHARS);
+    if (!text.trim()) throw new Error('The document is empty');
+    return this.toResults(await this.post({ action: 'analyze-document', fileName: file.name, text, context }));
+  }
+
+  /**
+   * Only text-based files can be read client-side.
    */
   validateFileType(file: File): boolean {
-    const allowedTypes = [
-      'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'text/plain',
-      'text/csv',
-      'application/vnd.ms-excel',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    ];
-
-    return allowedTypes.includes(file.type) || file.name.match(/\.(pdf|doc|docx|txt|csv|xls|xlsx)$/i) !== null;
+    return TEXT_MIME_TYPES.includes(file.type) || TEXT_EXTENSIONS.test(file.name);
   }
 
   /**
@@ -233,8 +93,8 @@ export class ProductIntelligenceService {
    */
   validateUrl(url: string): boolean {
     try {
-      new URL(url);
-      return url.startsWith('http://') || url.startsWith('https://');
+      const parsed = new URL(url);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
     } catch {
       return false;
     }
@@ -244,7 +104,7 @@ export class ProductIntelligenceService {
    * Get supported file types for display
    */
   getSupportedFileTypes(): string {
-    return 'PDF, DOC, DOCX, TXT, CSV, XLS, XLSX';
+    return 'TXT, MD, CSV, JSON';
   }
 }
 

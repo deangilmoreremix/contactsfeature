@@ -72,6 +72,7 @@ const newFunctions = [
   'contact-research.js',
   'send-contact-email.js',
   'playbooks-ai.js',
+  'realtime-session.js',
 ];
 
 describe('new AI functions: authentication', () => {
@@ -252,5 +253,27 @@ describe('email provider', () => {
   it('throws NoProviderError instead of pretending to send', async () => {
     const { sendEmailViaProvider, NoProviderError } = require(fnPath('_emailProvider.js'));
     await expect(sendEmailViaProvider({ to_email: 'a@b.co', subject: 's', body_text: 't' })).rejects.toBeInstanceOf(NoProviderError);
+  });
+});
+
+describe('realtime-session', () => {
+  it('returns only a short-lived client secret, never the API key', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ client_secret: { value: 'ek_temp', expires_at: 123 } }),
+      text: async () => '',
+    });
+    const { handler } = require(fnPath('realtime-session.js'));
+    const res = await handler(authed({}));
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ clientSecret: 'ek_temp', expiresAt: 123 });
+    expect(res.body).not.toContain('test-key');
+  });
+
+  it('errors when the provider returns no token', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
+    const { handler } = require(fnPath('realtime-session.js'));
+    expect((await handler(authed({}))).statusCode).toBe(502);
   });
 });

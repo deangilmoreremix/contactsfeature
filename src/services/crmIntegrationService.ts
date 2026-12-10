@@ -1,6 +1,8 @@
 /**
  * CRM Integration Service
- * Handles CRM record creation, opportunity management, and workflow automation
+ * Stores products, opportunities and workflows in the user's own CRM tables through the
+ * authenticated `crm-integration` Netlify function. Failures throw; nothing is faked.
+ * Workflow steps are records only: this service never sends email, SMS or places calls.
  */
 
 import {
@@ -11,10 +13,21 @@ import {
   AnalysisResults,
   GeneratedContent
 } from '../types/productIntelligence';
+import { authedFetch } from '../utils/authedFetch';
+
+const FUNCTION_URL = '/.netlify/functions/crm-integration';
+
+type Json = Record<string, any>;
+
+interface CrmResponse {
+  product?: Json;
+  opportunity?: Json;
+  workflow?: Json;
+  step?: Json;
+}
 
 export class CRMIntegrationService {
   private static instance: CRMIntegrationService;
-  private readonly API_BASE_URL = '/api/crm-integration';
 
   static getInstance(): CRMIntegrationService {
     if (!CRMIntegrationService.instance) {
@@ -23,123 +36,67 @@ export class CRMIntegrationService {
     return CRMIntegrationService.instance;
   }
 
+  private async call(action: string, payload: Json = {}): Promise<CrmResponse> {
+    const response = await authedFetch(FUNCTION_URL, {
+      method: 'POST',
+      body: JSON.stringify({ action, ...payload })
+    });
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const message =
+        data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+          ? data.error
+          : `CRM request failed (${response.status})`;
+      throw new Error(message);
+    }
+    if (!data || typeof data !== 'object') throw new Error('CRM request returned an empty response');
+    return data as CrmResponse;
+  }
+
+  private required(value: Json | undefined): Json {
+    if (!value) throw new Error('CRM request returned an incomplete response');
+    return value;
+  }
+
   /**
-   * Create a product record in CRM
+   * Create a product record
    */
   async createProduct(productData: Omit<CRMProduct, 'id'>): Promise<CRMProduct> {
-    try {
-      const response = await fetch(`${this.API_BASE_URL}/products`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(productData)
-      });
-
-      if (!response.ok) {
-        throw new Error(`Product creation failed: ${response.statusText}`);
-      }
-
-      const createdProduct = await response.json();
-      return this.processProductResponse(createdProduct);
-    } catch (error) {
-      console.error('Product creation failed:', error);
-      throw new Error('Failed to create product in CRM. Please try again.');
-    }
+    const data = await this.call('create-product', { product: productData });
+    return this.processProductResponse(this.required(data.product));
   }
 
   /**
-   * Create a sales opportunity in CRM
+   * Create a sales opportunity
    */
   async createSalesOpportunity(opportunityData: Omit<CRMSalesOpportunity, 'id'>): Promise<CRMSalesOpportunity> {
-    try {
-      const response = await fetch(`${this.API_BASE_URL}/opportunities`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(opportunityData)
-      });
-
-      if (!response.ok) {
-        throw new Error(`Opportunity creation failed: ${response.statusText}`);
-      }
-
-      const createdOpportunity = await response.json();
-      return this.processOpportunityResponse(createdOpportunity);
-    } catch (error) {
-      console.error('Opportunity creation failed:', error);
-      throw new Error('Failed to create sales opportunity. Please try again.');
-    }
+    const data = await this.call('create-opportunity', { opportunity: opportunityData });
+    return this.processOpportunityResponse(this.required(data.opportunity));
   }
 
   /**
-   * Create automated workflow for sales process
+   * Create a workflow (an ordered, recorded list of steps)
    */
   async createAutomatedWorkflow(workflowData: Omit<AutomatedWorkflow, 'id' | 'createdAt' | 'updatedAt'>): Promise<AutomatedWorkflow> {
-    try {
-      const response = await fetch(`${this.API_BASE_URL}/workflows`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          ...workflowData,
-          createdAt: new Date(),
-          updatedAt: new Date()
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`Workflow creation failed: ${response.statusText}`);
-      }
-
-      const createdWorkflow = await response.json();
-      return this.processWorkflowResponse(createdWorkflow);
-    } catch (error) {
-      console.error('Workflow creation failed:', error);
-      throw new Error('Failed to create automated workflow. Please try again.');
-    }
+    const data = await this.call('create-workflow', { workflow: workflowData });
+    return this.processWorkflowResponse(this.required(data.workflow));
   }
 
   /**
-   * Execute next step in automated workflow
+   * Record the outcome of a workflow step (status and timestamp only).
+   * This does NOT send an email, SMS or place a call.
    */
-  async executeWorkflowStep(workflowId: string, stepId: string): Promise<WorkflowStep> {
-    try {
-      const response = await fetch(`${this.API_BASE_URL}/workflows/${workflowId}/steps/${stepId}/execute`, {
-        method: 'POST'
-      });
-
-      if (!response.ok) {
-        throw new Error(`Step execution failed: ${response.statusText}`);
-      }
-
-      const executedStep = await response.json();
-      return this.processStepResponse(executedStep);
-    } catch (error) {
-      console.error('Step execution failed:', error);
-      throw new Error('Failed to execute workflow step. Please try again.');
-    }
+  async executeWorkflowStep(workflowId: string, stepId: string, status: 'completed' | 'failed' | 'skipped' = 'completed'): Promise<WorkflowStep> {
+    const data = await this.call('execute-workflow-step', { workflowId, stepId, status });
+    return this.processStepResponse(this.required(data.step));
   }
 
   /**
    * Get workflow status and progress
    */
   async getWorkflowStatus(workflowId: string): Promise<AutomatedWorkflow> {
-    try {
-      const response = await fetch(`${this.API_BASE_URL}/workflows/${workflowId}`);
-
-      if (!response.ok) {
-        throw new Error(`Workflow status check failed: ${response.statusText}`);
-      }
-
-      const workflow = await response.json();
-      return this.processWorkflowResponse(workflow);
-    } catch (error) {
-      console.error('Workflow status check failed:', error);
-      throw new Error('Failed to get workflow status. Please try again.');
-    }
+    const data = await this.call('get-workflow', { workflowId });
+    return this.processWorkflowResponse(this.required(data.workflow));
   }
 
   /**
@@ -189,7 +146,7 @@ export class CRMIntegrationService {
       const opportunity = await this.createSalesOpportunity(opportunityData);
 
       // Create automated workflow
-      const workflowSteps = this.generateWorkflowSteps(generatedContent, analysis);
+      const workflowSteps = this.generateWorkflowSteps(generatedContent);
       const workflowData: Omit<AutomatedWorkflow, 'id' | 'createdAt' | 'updatedAt'> = {
         opportunityId: opportunity.id,
         status: 'active',
@@ -201,8 +158,8 @@ export class CRMIntegrationService {
 
       return { product, opportunity, workflow };
     } catch (error) {
-      console.error('Complete CRM setup failed:', error);
-      throw new Error('Failed to create complete CRM setup. Please try again.');
+      const reason = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Failed to create complete CRM setup: ${reason}`);
     }
   }
 
@@ -241,7 +198,7 @@ export class CRMIntegrationService {
   /**
    * Generate workflow steps based on content and analysis
    */
-  private generateWorkflowSteps(content: GeneratedContent, analysis: AnalysisResults): WorkflowStep[] {
+  private generateWorkflowSteps(content: GeneratedContent): WorkflowStep[] {
     const steps: WorkflowStep[] = [];
     let stepId = 1;
 
@@ -375,30 +332,12 @@ export class CRMIntegrationService {
   }
 
   /**
-   * Get supported CRM platforms
+   * Third-party CRM connections are not supported; the server answers 501 and this
+   * method throws with that message. It never resolves to true.
    */
-  getSupportedCRMs(): string[] {
-    return ['Salesforce', 'HubSpot', 'Pipedrive', 'Zoho CRM', 'Microsoft Dynamics', 'Custom API'];
-  }
-
-  /**
-   * Validate CRM configuration
-   */
-  async validateCRMConnection(crmType: string, config: any): Promise<boolean> {
-    try {
-      const response = await fetch(`${this.API_BASE_URL}/validate-connection`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ crmType, config })
-      });
-
-      return response.ok;
-    } catch (error) {
-      console.error('CRM validation failed:', error);
-      return false;
-    }
+  async validateCRMConnection(crmType: string, config: unknown): Promise<boolean> {
+    await this.call('validate-connection', { crmType, config });
+    return true;
   }
 }
 

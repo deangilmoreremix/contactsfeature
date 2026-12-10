@@ -25,7 +25,7 @@ export const DocumentUpload: React.FC<DocumentUploadProps> = memo(({
   onFileProcessed,
   maxFiles = 5,
   maxFileSize = 10, // 10MB default
-  acceptedTypes = ['.pdf', '.doc', '.docx', '.txt', '.csv', '.xls', '.xlsx'],
+  acceptedTypes = ['.txt', '.md', '.csv', '.json'],
   isProcessing = false
 }) => {
   const [uploadedFiles, setUploadedFiles] = useState<FileUploadState[]>([]);

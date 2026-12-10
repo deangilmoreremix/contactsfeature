@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient';
 import { logger } from './logger.service';
+import { aiProxyFetch } from './aiProxy';
 import { mcpAdapter } from './mcpAdapter';
 import type {
   AgentConfig,
@@ -83,7 +84,6 @@ export interface OpenAIResponsesResponse {
 }
 
 class AgentFramework {
-  private readonly OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
   private readonly GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-exp:generateContent';
 
   /**
@@ -522,19 +522,8 @@ class AgentFramework {
    * Call OpenAI Responses API
    */
   private async callOpenAIResponses(request: OpenAIResponsesRequest): Promise<OpenAIResponsesResponse> {
-    const openaiApiKey = import.meta.env.VITE_OPENAI_API_KEY;
-    if (!openaiApiKey) {
-      throw new Error('OpenAI API key not configured');
-    }
-
-    const response = await fetch(this.OPENAI_API_URL, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${openaiApiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(request)
-    });
+    // Goes through the authenticated ai-proxy function; the key never reaches the browser.
+    const response = await aiProxyFetch('chat', request as unknown as Record<string, unknown>);
 
     if (!response.ok) {
       const errorData = await response.text();

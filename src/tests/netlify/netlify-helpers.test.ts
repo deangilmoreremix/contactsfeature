@@ -70,11 +70,27 @@ describe('ai-proxy sanitizePayload', () => {
     const out = sanitizePayload('responses', {
       model: 'gpt-5.2-thinking',
       input: 'x',
-      tools: [{ type: 'web_search' }, { type: 'function', name: 'rm_rf' }],
+      tools: [
+        { type: 'web_search' },
+        { type: 'function', name: 'lookup_contact', parameters: {} },
+        { type: 'function', name: 'bad name!' },
+        { type: 'code_interpreter' },
+        { type: 'mcp', server_url: 'https://evil.example' },
+      ],
     });
     expect(out.model).toBe('gpt-5.2-thinking');
     expect(out.max_output_tokens).toBe(2000);
-    expect(out.tools).toEqual([{ type: 'web_search' }]);
+    expect(out.tools).toEqual([
+      { type: 'web_search' },
+      { type: 'function', name: 'lookup_contact', parameters: {} },
+    ]);
+  });
+
+  it('accepts chat-format function tools and caps how many are forwarded', () => {
+    const { sanitizePayload } = require(fn('ai-proxy.js'));
+    const many = Array.from({ length: 40 }, (_, i) => ({ type: 'function', function: { name: `t${i}` } }));
+    const out = sanitizePayload('chat', { messages: [], tools: many });
+    expect(out.tools).toHaveLength(25);
   });
 });
 

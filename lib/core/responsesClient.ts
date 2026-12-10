@@ -141,7 +141,14 @@ export class ResponsesClient {
         createdAt: response.created_at,
         model: response.model,
         output: response.output,
-        usage: response.usage,
+        // The API returns snake_case usage; map it (missing fields become 0, never throw).
+        usage: {
+          inputTokens: response.usage?.input_tokens ?? 0,
+          inputTokensDetails: { cachedTokens: response.usage?.input_tokens_details?.cached_tokens ?? 0 },
+          outputTokens: response.usage?.output_tokens ?? 0,
+          outputTokensDetails: { reasoningTokens: response.usage?.output_tokens_details?.reasoning_tokens ?? 0 },
+          totalTokens: response.usage?.total_tokens ?? 0
+        },
         reasoning: response.reasoning,
         incompleteDetails: response.incomplete_details,
         error: response.error,

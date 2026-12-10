@@ -21,6 +21,22 @@ const ENDPOINTS = {
 
 const MAX_OUTPUT_TOKENS = 4000;
 const ALLOWED_TOOL_TYPES = new Set(['web_search', 'web_search_preview']);
+const MAX_FUNCTION_TOOLS = 25;
+const FUNCTION_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+/**
+ * Function tools only declare a schema; the model returns a call and the client
+ * decides what to run, so nothing executes server-side. Accept both the chat
+ * ({type, function:{name}}) and responses ({type, name}) shapes. Server-side tool
+ * types (code_interpreter, file_search, mcp, ...) are still dropped.
+ */
+function isAllowedTool(t) {
+  if (!t || typeof t !== 'object') return false;
+  if (ALLOWED_TOOL_TYPES.has(t.type)) return true;
+  if (t.type !== 'function') return false;
+  const name = t.function && typeof t.function === 'object' ? t.function.name : t.name;
+  return typeof name === 'string' && FUNCTION_NAME_RE.test(name);
+}
 
 function allowedModels() {
   return new Set([
@@ -60,7 +76,12 @@ function sanitizePayload(api, payload) {
   else out.max_completion_tokens = cap;
 
   if (Array.isArray(out.tools)) {
-    out.tools = out.tools.filter((t) => t && ALLOWED_TOOL_TYPES.has(t.type));
+    let functionTools = 0;
+    out.tools = out.tools.filter((t) => {
+      if (!isAllowedTool(t)) return false;
+      if (t.type === 'function') return ++functionTools <= MAX_FUNCTION_TOOLS;
+      return true;
+    });
     if (out.tools.length === 0) delete out.tools;
   }
 

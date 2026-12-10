@@ -94,7 +94,7 @@ export const ProductIntelligenceModal: React.FC<ProductIntelligenceModalProps> =
         ...prev,
         error: {
           type: 'generation',
-          message: 'Failed to generate content. Please try again.',
+          message: error instanceof Error ? error.message : 'Failed to generate content. Please try again.',
           recoverable: true
         },
         isGeneratingContent: false
@@ -129,7 +129,7 @@ export const ProductIntelligenceModal: React.FC<ProductIntelligenceModalProps> =
         ...prev,
         error: {
           type: 'integration',
-          message: 'Failed to create CRM records. Please try again.',
+          message: error instanceof Error ? error.message : 'Failed to create CRM records. Please try again.',
           recoverable: true
         },
         isCreatingCRM: false

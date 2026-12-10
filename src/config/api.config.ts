@@ -99,10 +99,10 @@ const config: ApiConfig = {
   aiProviders: {
     openai: {
       name: 'OpenAI',
-      enabled: !!import.meta.env.VITE_OPENAI_API_KEY,
-      apiKey: import.meta.env.VITE_OPENAI_API_KEY,
+      // The OpenAI key lives on the server; browser calls go through the ai-proxy function.
+      enabled: true,
       endpoint: {
-        baseURL: 'https://api.openai.com/v1',
+        baseURL: '/.netlify/functions/ai-proxy',
         timeout: 45000,
         retries: 2,
         rateLimit: {

@@ -5,6 +5,7 @@
 
 import { aiOrchestrator } from './ai-orchestrator.service';
 import { logger } from './logger.service';
+import { authedFetch } from '../utils/authedFetch';
 
 export interface ConversationMessage {
   id: string;
@@ -33,8 +34,6 @@ export interface ConversationContext {
 }
 
 export interface RealtimeAIConfig {
-  apiKey: string;
-  model: string;
   voice?: 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer';
   temperature?: number;
   maxTokens?: number;
@@ -55,14 +54,24 @@ class ConversationalAIService {
 
   // Initialize WebSocket connection for real-time communication
   async connectRealtime(sessionId: string): Promise<void> {
-    const wsUrl = `wss://api.openai.com/v1/realtime?model=${this.config.model}`;
-
-    this.websocket = new WebSocket(wsUrl, [], {
-      headers: {
-        'Authorization': `Bearer ${this.config.apiKey}`,
-        'OpenAI-Beta': 'realtime=v1'
-      }
+    // The OpenAI key stays on the server: an authenticated function mints a
+    // short-lived client secret and the browser passes it as a WebSocket subprotocol.
+    const sessionResponse = await authedFetch('/.netlify/functions/realtime-session', {
+      method: 'POST',
+      body: '{}'
     });
+    if (!sessionResponse.ok) {
+      const detail = await sessionResponse.json().catch(() => null) as { error?: string } | null;
+      throw new Error(detail?.error || `Could not start realtime session (${sessionResponse.status})`);
+    }
+    const { clientSecret, model } = await sessionResponse.json() as { clientSecret: string; model: string };
+
+    const wsUrl = `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`;
+    this.websocket = new WebSocket(wsUrl, [
+      'realtime',
+      `openai-insecure-api-key.${clientSecret}`,
+      'openai-beta.realtime-v1'
+    ]);
 
     this.websocket.onopen = () => {
       logger.info('Real-time AI connection established', undefined, {
@@ -1368,8 +1377,6 @@ When using functions, provide clear explanations of what you're doing and why. I
 
 // Export the service instance
 export const conversationalAIService = new ConversationalAIService({
-  apiKey: import.meta.env['VITE_OPENAI_API_KEY'] || '',
-  model: import.meta.env['VITE_OPENAI_MODEL'] || 'gpt-4o-mini',
   voice: 'alloy',
   temperature: 0.7,
   maxTokens: 4096

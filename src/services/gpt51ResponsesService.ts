@@ -7,6 +7,7 @@ import { getModelForTask, SMARTCRM_DEFAULT_MODEL } from '../config/ai';
 
 import { logger } from './logger.service';
 import { aiCache } from '../utils/cache';
+import { aiProxyFetch } from './aiProxy';
 
 export interface GPT51Request {
   model?: 'gpt-5.1' | 'gpt-5-mini' | 'gpt-5-nano';
@@ -59,8 +60,6 @@ export interface ToolCall {
 
 export class GPT51ResponsesService {
   private static instance: GPT51ResponsesService;
-  private readonly API_BASE_URL = 'https://api.openai.com/v1/responses';
-  private apiKey = import.meta.env['VITE_OPENAI_API_KEY'];
   private maxRetries = 3;
   private retryDelay = 1000;
 
@@ -72,20 +71,13 @@ export class GPT51ResponsesService {
   }
 
   constructor() {
-    logger.info('GPT-5.1 Responses Service initialized', {
-      hasApiKey: !!this.apiKey,
-      apiUrl: this.API_BASE_URL
-    });
+    logger.info('GPT-5.1 Responses Service initialized (requests go through the ai-proxy function)');
   }
 
   /**
    * Create a response using GPT-5.1 Responses API
    */
   async createResponse(request: GPT51Request): Promise<GPT51Response> {
-    if (!this.apiKey) {
-      throw new Error('OpenAI API key is not configured');
-    }
-
     const cacheKey = aiCache.getGPT51CacheKey(request);
     const cachedResponse = aiCache.get(cacheKey);
 
@@ -103,23 +95,16 @@ export class GPT51ResponsesService {
           hasTools: !!request.tools?.length
         });
 
-        const response = await fetch(this.API_BASE_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${this.apiKey}`
-          },
-          body: JSON.stringify({
-            model: request.model || getModelForTask('sdr') || SMARTCRM_DEFAULT_MODEL,
-            input: request.input,
-            reasoning: request.reasoning || { effort: 'none' },
-            text: request.text || { verbosity: 'medium' },
-            max_output_tokens: request.max_output_tokens,
-            tools: request.tools,
-            tool_choice: request.tool_choice,
-            previous_response_id: request.previous_response_id,
-            instructions: request.instructions
-          })
+        const response = await aiProxyFetch('responses', {
+          model: request.model || getModelForTask('sdr') || SMARTCRM_DEFAULT_MODEL,
+          input: request.input,
+          reasoning: request.reasoning || { effort: 'none' },
+          text: request.text || { verbosity: 'medium' },
+          max_output_tokens: request.max_output_tokens,
+          tools: request.tools,
+          tool_choice: request.tool_choice,
+          previous_response_id: request.previous_response_id,
+          instructions: request.instructions
         });
 
         if (!response.ok) {
@@ -385,10 +370,11 @@ Use the shell tool to run the command and analyze the results.
   }
 
   /**
-   * Validate API configuration
+   * The OpenAI key lives only on the server (ai-proxy). Whether it is set can
+   * only be learned from a real call, which surfaces its own error.
    */
   isConfigured(): boolean {
-    return !!this.apiKey;
+    return true;
   }
 }
 

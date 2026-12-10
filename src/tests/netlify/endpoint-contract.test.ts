@@ -92,10 +92,22 @@ describe('frontend → Netlify function contract', () => {
     const offenders: string[] = [];
     for (const file of walk(path.join(root, 'src'))) {
       const text = fs.readFileSync(file, 'utf8');
-      if (/fetch\(\s*['"`]https:\/\/api\.openai\.com/.test(text)) offenders.push(path.relative(root, file));
+      // wss://api.openai.com is the realtime socket, opened with a short-lived token from realtime-session.
+      if (/(?<!wss:\/\/)api\.openai\.com/.test(text) && !/\/tests?\//.test(file)) offenders.push(path.relative(root, file));
     }
-    // agentFramework and gpt51ResponsesService still hold direct calls; tracked for follow-up.
-    const allowed = new Set(['src/services/agentFramework.ts', 'src/services/gpt51ResponsesService.ts']);
-    expect(offenders.filter((f) => !allowed.has(f))).toEqual([]);
+    expect(offenders).toEqual([]);
+  });
+
+  it('never ships an OpenAI key or browser-mode SDK in the client bundle', () => {
+    const offenders: string[] = [];
+    const dirs = [path.join(root, 'src'), path.join(root, 'lib')];
+    for (const dir of dirs) {
+      for (const file of walk(dir)) {
+        if (/\/tests?\//.test(file)) continue;
+        const text = fs.readFileSync(file, 'utf8');
+        if (/VITE_OPENAI_API_KEY|dangerouslyAllowBrowser/.test(text)) offenders.push(path.relative(root, file));
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

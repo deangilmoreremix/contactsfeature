@@ -373,7 +373,7 @@ class TaskRouterService {
     // Check OpenAI
     try {
       const openaiConfig = apiConfig.aiProviders.openai;
-      availability.openai = openaiConfig.enabled && !!openaiConfig.apiKey;
+      availability.openai = openaiConfig.enabled;
     } catch (error) {
       logger.warn('OpenAI availability check failed', error);
     }
