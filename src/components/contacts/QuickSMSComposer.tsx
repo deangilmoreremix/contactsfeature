@@ -1,24 +1,34 @@
 import React, { useState, useCallback } from 'react';
 import { Contact } from '../../types';
 import { ModernButton } from '../ui/ModernButton';
-import { smsService, SMSData, SMSResult } from '../../services/smsService';
+import {
+  validatePhoneNumber,
+  openSmsLink,
+  countSmsSegments,
+  SMS_SEGMENT_LENGTH
+} from '../../utils/smsLink';
 import { callTrackingService } from '../../services/callTrackingService';
 import {
   X,
   Send,
   MessageSquare,
   Phone,
-  DollarSign,
   CheckCircle,
   AlertCircle,
   Loader2
 } from 'lucide-react';
 
+export interface SMSData {
+  to: string;
+  message: string;
+  metadata?: Record<string, unknown>;
+}
+
 interface QuickSMSComposerProps {
   contact: Contact;
   isOpen: boolean;
   onClose: () => void;
-  onSend?: (smsData: SMSData, result: SMSResult) => Promise<void>;
+  onSend?: (smsData: SMSData) => Promise<void>;
 }
 
 export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
@@ -29,13 +39,12 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
 }) => {
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [lastResult, setLastResult] = useState<SMSResult | null>(null);
+  const [opened, setOpened] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const maxLength = 160;
+  const maxLength = SMS_SEGMENT_LENGTH;
   const messageLength = message.length;
-  const segments = Math.ceil(messageLength / 160);
-  const costEstimate = smsService.estimateCost(message);
+  const segments = countSmsSegments(message);
 
   const handleSendSMS = useCallback(async () => {
     if (!message.trim()) {
@@ -49,7 +58,7 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
     }
 
     // Validate phone number
-    const phoneValidation = smsService.validatePhoneNumber(contact.phone);
+    const phoneValidation = validatePhoneNumber(contact.phone);
     if (!phoneValidation.isValid) {
       setError(phoneValidation.error || 'Invalid phone number');
       return;
@@ -57,7 +66,7 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
 
     setIsSending(true);
     setError(null);
-    setLastResult(null);
+    setOpened(false);
 
     try {
       const smsData: SMSData = {
@@ -69,46 +78,34 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
         }
       };
 
-      const result = await smsService.sendSMS(smsData);
+      // Hands the message to the device's messaging app. Delivery is not
+      // observable from here, so this is tracked as opened, not delivered.
+      openSmsLink(smsData.to, smsData.message);
+      setOpened(true);
 
-      setLastResult(result);
-
-      if (result.success) {
-        // Track SMS event
-        callTrackingService.trackCallEvent({
-          contactId: contact.id,
-          eventType: 'sms_sent',
-          phoneNumber: smsData.to,
-          callType: 'sms',
-          metadata: {
-            messageLength: message.length,
-            segments,
-            cost: result.cost,
-            messageId: result.messageId
-          }
-        });
-
-        // Call onSend callback if provided
-        if (onSend) {
-          await onSend(smsData, result);
+      callTrackingService.trackCallEvent({
+        contactId: contact.id,
+        eventType: 'sms_sent',
+        phoneNumber: smsData.to,
+        callType: 'sms',
+        metadata: {
+          messageLength: message.length,
+          segments,
+          channel: 'device-sms-link'
         }
+      });
 
-        // Clear message on success
-        setMessage('');
-
-        // Auto-close after successful send
-        setTimeout(() => {
-          onClose();
-        }, 2000);
-
-      } else {
-        setError(result.error || 'Failed to send SMS');
+      if (onSend) {
+        await onSend(smsData);
       }
 
+      setMessage('');
+      setTimeout(() => {
+        onClose();
+      }, 2000);
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to send SMS';
-      setError(errorMessage);
-      console.error('SMS send error:', err);
+      setError(err instanceof Error ? err.message : 'Failed to open SMS app');
+      console.error('SMS compose error:', err);
     } finally {
       setIsSending(false);
     }
@@ -118,7 +115,7 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
     if (!isSending) {
       setMessage('');
       setError(null);
-      setLastResult(null);
+      setOpened(false);
       onClose();
     }
   }, [isSending, onClose]);
@@ -136,7 +133,7 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
             </div>
             <div>
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                Send SMS
+                Open in Messages
               </h3>
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 to {contact.name}
@@ -183,10 +180,7 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
                 {messageLength}/{maxLength} characters
                 {segments > 1 && ` (${segments} segments)`}
               </span>
-              <div className="flex items-center space-x-1">
-                <DollarSign className="w-3 h-3" />
-                <span>${costEstimate.totalCost.toFixed(4)}</span>
-              </div>
+              <span>Opens in your messaging app</span>
             </div>
           </div>
 
@@ -199,12 +193,11 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
           )}
 
           {/* Success Display */}
-          {lastResult?.success && (
+          {opened && (
             <div className="flex items-center space-x-2 p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
               <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0" />
               <span className="text-sm text-green-700 dark:text-green-300">
-                SMS sent successfully!
-                {lastResult.cost && ` Cost: $${lastResult.cost.toFixed(4)}`}
+                Opened in your messaging app. Press send there to deliver it.
               </span>
             </div>
           )}
@@ -231,12 +224,12 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
             {isSending ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Sending...
+                Opening...
               </>
             ) : (
               <>
                 <Send className="w-4 h-4 mr-2" />
-                Send SMS
+                Open in Messages
               </>
             )}
           </ModernButton>

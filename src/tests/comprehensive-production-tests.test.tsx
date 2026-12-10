@@ -455,7 +455,6 @@ describe('SmartCRM Dashboard - Comprehensive Production Tests', () => {
         'openai',
         'gemini',
         'sendgrid',
-        'twilio',
         'zapier'
       ];
 

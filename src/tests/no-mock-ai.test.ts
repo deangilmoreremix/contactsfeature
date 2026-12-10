@@ -12,7 +12,6 @@ const SRC = join(process.cwd(), 'src');
 
 // Non-AI code that legitimately uses randomness (ids, phone/meeting placeholders, template phrase picks)
 const ALLOWED = new Set([
-  'services/twilioService.ts',
   'services/videoCallService.ts',
   'hooks/useEmailAI.ts',
   'components/TestWebSearch.tsx',

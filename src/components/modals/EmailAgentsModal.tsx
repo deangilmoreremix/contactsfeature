@@ -64,7 +64,7 @@ export const EmailAgentsModal: React.FC<EmailAgentsModalProps> = ({ isOpen, onCl
         {
           id: '1',
           name: 'Sales Assistant',
-          email: 'sales@smartcrm.agentmail.to',
+          email: 'sales@example.com',
           type: 'sales',
           status: 'active',
           stats: {
@@ -76,7 +76,7 @@ export const EmailAgentsModal: React.FC<EmailAgentsModalProps> = ({ isOpen, onCl
         {
           id: '2',
           name: 'Lead Qualifier',
-          email: 'qualify@smartcrm.agentmail.to',
+          email: 'qualify@example.com',
           type: 'qualification',
           status: 'active',
           stats: {
@@ -96,7 +96,7 @@ export const EmailAgentsModal: React.FC<EmailAgentsModalProps> = ({ isOpen, onCl
       const newAgent: Agent = {
         id: Date.now().toString(),
         name: newAgentData.name,
-        email: `${newAgentData.name.toLowerCase().replace(/\s+/g, '')}@smartcrm.agentmail.to`,
+        email: `${newAgentData.name.toLowerCase().replace(/\s+/g, '')}@example.com`,
         type: newAgentData.type,
         status: 'active',
         stats: {

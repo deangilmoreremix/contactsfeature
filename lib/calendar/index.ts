@@ -5,7 +5,7 @@ import { logger } from "../core/logger";
 /**
  * Schedules a meeting for a contact at given ISO datetime.
  * - Creates a calendar_event row in Supabase
- * - Sends email via AgentMail (or other MCP tool)
+ * - Sends email via the EmailTools MCP server
  */
 export async function scheduleMeeting(contactId: string, datetime: string) {
   const { data: contact, error: cErr } = await supabase
@@ -34,8 +34,8 @@ export async function scheduleMeeting(contactId: string, datetime: string) {
     throw eErr;
   }
 
-  // Email confirmation (via AgentMail MCP)
-  await executeTool("AgentMail", "send_message", {
+  // Email confirmation (via EmailTools MCP)
+  await executeTool("EmailTools", "send_message", {
     to: contact.email,
     subject: "Your meeting is scheduled 📅",
     body: `

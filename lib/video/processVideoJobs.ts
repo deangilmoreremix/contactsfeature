@@ -68,7 +68,7 @@ export async function processPendingVideoJobs(limit = 5) {
         .eq("id", job.id);
 
       // Email link / info to contact
-      await executeTool("AgentMail", "send_message", {
+      await executeTool("EmailTools", "send_message", {
         to: contact.email,
         subject: "Your personalized video is ready 🎥",
         body: `

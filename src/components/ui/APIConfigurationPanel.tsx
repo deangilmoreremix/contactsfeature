@@ -1,11 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { ModernButton } from './ModernButton';
 import { emailService } from '../../services/emailService';
-import { smsService } from '../../services/smsService';
 import {
   Settings,
   Mail,
-  MessageSquare,
   TestTube,
   CheckCircle,
   AlertCircle,
@@ -19,7 +17,7 @@ interface APIConfigurationPanelProps {
   onClose: () => void;
 }
 
-type ProviderType = 'email' | 'sms';
+type ProviderType = 'email';
 
 interface APIConfig {
   email: {
@@ -33,12 +31,6 @@ interface APIConfig {
     smtpPass: string;
     fromEmail: string;
     testEmail: string;
-  };
-  sms: {
-    accountSid: string;
-    authToken: string;
-    phoneNumber: string;
-    testNumber: string;
   };
 }
 
@@ -59,30 +51,21 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
       smtpPass: '',
       fromEmail: '',
       testEmail: ''
-    },
-    sms: {
-      accountSid: '',
-      authToken: '',
-      phoneNumber: '',
-      testNumber: ''
     }
   });
 
   const [showPasswords, setShowPasswords] = useState({
     sendgridApiKey: false,
     mailgunApiKey: false,
-    smtpPass: false,
-    authToken: false
+    smtpPass: false
   });
 
   const [testing, setTesting] = useState({
-    email: false,
-    sms: false
+    email: false
   });
 
   const [testResults, setTestResults] = useState<{
     email?: { success: boolean; error?: string } | null;
-    sms?: { success: boolean; error?: string } | null;
   }>({});
 
   // Load saved configuration on mount
@@ -121,13 +104,6 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
         testEmail: config.email.testEmail
       });
 
-      smsService.setConfig({
-        accountSid: config.sms.accountSid,
-        authToken: config.sms.authToken,
-        phoneNumber: config.sms.phoneNumber,
-        testNumber: config.sms.testNumber
-      });
-
       alert('Configuration saved successfully!');
     } catch (error) {
       console.error('Failed to save configuration:', error);
@@ -149,23 +125,6 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
       }));
     } finally {
       setTesting(prev => ({ ...prev, email: false }));
-    }
-  };
-
-  const testSMSConnection = async () => {
-    setTesting(prev => ({ ...prev, sms: true }));
-    setTestResults(prev => ({ ...prev, sms: null }));
-
-    try {
-      const result = await smsService.testConnection();
-      setTestResults(prev => ({ ...prev, sms: result }));
-    } catch (error) {
-      setTestResults(prev => ({
-        ...prev,
-        sms: { success: false, error: error instanceof Error ? error.message : 'Test failed' }
-      }));
-    } finally {
-      setTesting(prev => ({ ...prev, sms: false }));
     }
   };
 
@@ -202,7 +161,7 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
                 API Configuration
               </h3>
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Configure email and SMS service integrations
+                Configure email service integration
               </p>
             </div>
           </div>
@@ -226,17 +185,6 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
           >
             <Mail className="w-4 h-4" />
             <span>Email Services</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('sms')}
-            className={`flex-1 flex items-center justify-center space-x-2 py-4 px-6 font-medium transition-colors ${
-              activeTab === 'sms'
-                ? 'text-green-600 border-b-2 border-green-600 bg-green-50 dark:bg-green-900/20'
-                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span>SMS Services</span>
           </button>
         </div>
 
@@ -467,115 +415,6 @@ export const APIConfigurationPanel: React.FC<APIConfigurationPanelProps> = ({
                     )}
                     <span className="text-sm">
                       {testResults.email.success ? 'Connection successful!' : testResults.email.error}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'sms' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Twilio Account SID */}
-                <div className="space-y-2">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Twilio Account SID
-                  </label>
-                  <input
-                    type="text"
-                    value={config.sms.accountSid}
-                    onChange={(e) => updateConfig('sms', 'accountSid', e.target.value)}
-                    placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 dark:bg-gray-700 dark:text-white"
-                  />
-                </div>
-
-                {/* Twilio Auth Token */}
-                <div className="space-y-2">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Twilio Auth Token
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showPasswords.authToken ? 'text' : 'password'}
-                      value={config.sms.authToken}
-                      onChange={(e) => updateConfig('sms', 'authToken', e.target.value)}
-                      placeholder="your_auth_token_here"
-                      className="w-full pr-10 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 dark:bg-gray-700 dark:text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => togglePasswordVisibility('authToken')}
-                      className="absolute inset-y-0 right-0 pr-3 flex items-center"
-                    >
-                      {showPasswords.authToken ? (
-                        <EyeOff className="h-4 w-4 text-gray-400" />
-                      ) : (
-                        <Eye className="h-4 w-4 text-gray-400" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Twilio Phone Number */}
-                <div className="space-y-2">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Twilio Phone Number
-                  </label>
-                  <input
-                    type="tel"
-                    value={config.sms.phoneNumber}
-                    onChange={(e) => updateConfig('sms', 'phoneNumber', e.target.value)}
-                    placeholder="+15551234567"
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 dark:bg-gray-700 dark:text-white"
-                  />
-                </div>
-
-                {/* Test Phone Number */}
-                <div className="space-y-2">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Test Phone Number
-                  </label>
-                  <input
-                    type="tel"
-                    value={config.sms.testNumber}
-                    onChange={(e) => updateConfig('sms', 'testNumber', e.target.value)}
-                    placeholder="+15551234567"
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 dark:bg-gray-700 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              {/* Test Connection */}
-              <div className="flex items-center space-x-4">
-                <ModernButton
-                  variant="outline"
-                  onClick={testSMSConnection}
-                  disabled={testing.sms}
-                  className="flex items-center space-x-2"
-                >
-                  {testing.sms ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <TestTube className="w-4 h-4" />
-                  )}
-                  <span>Test Connection</span>
-                </ModernButton>
-
-                {testResults.sms && (
-                  <div className={`flex items-center space-x-2 px-3 py-2 rounded-lg ${
-                    testResults.sms.success
-                      ? 'bg-green-50 text-green-700 border border-green-200'
-                      : 'bg-red-50 text-red-700 border border-red-200'
-                  }`}>
-                    {testResults.sms.success ? (
-                      <CheckCircle className="w-4 h-4" />
-                    ) : (
-                      <AlertCircle className="w-4 h-4" />
-                    )}
-                    <span className="text-sm">
-                      {testResults.sms.success ? 'Connection successful!' : testResults.sms.error}
                     </span>
                   </div>
                 )}

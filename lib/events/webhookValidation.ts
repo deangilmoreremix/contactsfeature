@@ -2,7 +2,6 @@
  * Webhook Signature Validation
  * 
  * Provides signature validation for various email providers including:
- * - AgentMail
  * - SendGrid
  * - Mailgun
  * - Postmark
@@ -14,7 +13,6 @@ import { logger } from '../core/logger';
 
 // Configuration for webhook secrets
 interface WebhookConfig {
-  agentmailSecret?: string;
   sendgridSecret?: string;
   mailgunSecret?: string;
   postmarkSecret?: string;
@@ -24,7 +22,6 @@ interface WebhookConfig {
 // Get secrets from environment
 function getWebhookSecrets(): WebhookConfig {
   return {
-    agentmailSecret: process.env.AGENTMAIL_WEBHOOK_SECRET,
     sendgridSecret: process.env.SENDGRID_WEBHOOK_SECRET,
     mailgunSecret: process.env.MAILGUN_WEBHOOK_SECRET,
     postmarkSecret: process.env.POSTMARK_WEBHOOK_SECRET,
@@ -54,7 +51,7 @@ export interface ValidationResult {
 /**
  * Email providers supported
  */
-export type EmailProvider = 'agentmail' | 'sendgrid' | 'mailgun' | 'postmark' | 'ses';
+export type EmailProvider = 'sendgrid' | 'mailgun' | 'postmark' | 'ses';
 
 /**
  * Validate webhook signature based on provider
@@ -66,8 +63,6 @@ export function validateWebhookSignature(
   const secrets = getWebhookSecrets();
   
   switch (provider) {
-    case 'agentmail':
-      return validateAgentMailSignature(req, secrets.agentmailSecret);
     case 'sendgrid':
       return validateSendGridSignature(req, secrets.sendgridSecret);
     case 'mailgun':
@@ -88,9 +83,6 @@ export function autoValidateWebhook(req: WebhookRequest): ValidationResult {
   const { headers } = req;
   
   // Check for provider-specific headers
-  if (headers['x-agentmail-signature']) {
-    return validateWebhookSignature(req, 'agentmail');
-  }
   if (headers['x-sg-signature'] || headers['x-smtpapi']) {
     return validateWebhookSignature(req, 'sendgrid');
   }
@@ -104,81 +96,12 @@ export function autoValidateWebhook(req: WebhookRequest): ValidationResult {
     return validateWebhookSignature(req, 'ses');
   }
   
-  // Try to detect from content-type
-  const contentType = headers['content-type'] || '';
-  if (contentType.includes('application/json')) {
-    // Default to agentmail for JSON payloads without specific signature
-    const secrets = getWebhookSecrets();
-    if (secrets.agentmailSecret) {
-      return validateWebhookSignature(req, 'agentmail');
-    }
-  }
-  
   return { valid: false, error: 'Unable to detect provider or no signature present' };
 }
 
 // ============================================================================
 // Provider-specific validation implementations
 // ============================================================================
-
-/**
- * Validate AgentMail webhook signature
- * Uses HMAC-SHA256 signature in X-AgentMail-Signature header
- */
-function validateAgentMailSignature(
-  req: WebhookRequest,
-  secret?: string
-): ValidationResult {
-  const signature = req.headers['x-agentmail-signature'];
-  const timestamp = req.headers['x-agentmail-timestamp'];
-  
-  if (!secret) {
-    logger.warn('AgentMail webhook secret not configured');
-    return { valid: false, error: 'Webhook secret not configured' };
-  }
-  
-  if (!signature) {
-    return { valid: false, error: 'Missing X-AgentMail-Signature header' };
-  }
-  
-  try {
-    // Create signature payload: timestamp + "." + body
-    const timestampValue = timestamp || Math.floor(Date.now() / 1000).toString();
-    const payload = `${timestampValue}.${req.body}`;
-    
-    // Compute expected signature
-    const expectedSignature = createHmac('sha256', secret)
-      .update(payload)
-      .digest('hex');
-    
-    // Compare signatures (timing-safe)
-    const sigBuffer = Buffer.from(signature as string, 'hex');
-    const expectedBuffer = Buffer.from(expectedSignature, 'hex');
-    
-    if (sigBuffer.length !== expectedBuffer.length) {
-      return { valid: false, error: 'Invalid signature format' };
-    }
-    
-    const valid = timingSafeEqual(sigBuffer, expectedBuffer);
-    
-    if (!valid) {
-      logger.warn('AgentMail signature validation failed', {
-        providedSignature: signature,
-        expectedSignature
-      });
-    }
-    
-    return {
-      valid,
-      provider: 'agentmail',
-      timestamp: timestamp ? parseInt(timestamp as string, 10) : undefined,
-      error: valid ? undefined : 'Invalid signature'
-    };
-  } catch (error) {
-    logger.error('Error validating AgentMail signature', { error });
-    return { valid: false, error: 'Signature validation error' };
-  }
-}
 
 /**
  * Validate SendGrid webhook signature

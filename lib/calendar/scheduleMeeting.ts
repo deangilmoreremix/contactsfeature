@@ -10,7 +10,7 @@ export async function scheduleMeeting(contactId: string, datetime: string) {
 
   if (error) throw error;
 
-  await executeTool("AgentMail.send_message", {
+  await executeTool("EmailTools.send_message", {
     to: contactId,
     subject: "Your meeting is confirmed",
     body: `Your meeting is scheduled for ${datetime}.`

@@ -7,7 +7,7 @@ export async function rescheduleMeeting(eventId: string, newDatetime: string) {
     .update({ scheduled_for: newDatetime })
     .eq("id", eventId);
 
-  await executeTool("AgentMail.send_message", {
+  await executeTool("EmailTools.send_message", {
     subject: "Your meeting has been rescheduled",
     body: `New meeting time: ${newDatetime}`
   });
