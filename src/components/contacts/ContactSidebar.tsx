@@ -29,6 +29,8 @@ interface ContactSidebarProps {
   setLastEnrichment: (enrichment: ContactEnrichmentData | null) => void;
   isEnriching: boolean;
   setIsEnriching: (enriching: boolean) => void;
+  /** Opens the AI email tab for this contact */
+  onComposeEmail?: () => void;
 }
 
 export const ContactSidebar: React.FC<ContactSidebarProps> = ({
@@ -38,7 +40,8 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
   lastEnrichment,
   setLastEnrichment,
   isEnriching,
-  setIsEnriching
+  setIsEnriching,
+  onComposeEmail
 }) => {
   const {
     isEditing,
@@ -78,6 +81,28 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
 
   const researchStatus = useResearchStatus();
 
+  const isMockContact = !!(editedContact.isMockData || editedContact.dataSource === 'mock' || editedContact.createdBy === 'demo');
+
+  // Real AI enrichment through the server-side services (no mock data)
+  const runRealEnrichment = async () => {
+    researchStatus.startResearch('🔍 Enriching contact with AI...');
+    try {
+      let data: ContactEnrichmentData;
+      if (editedContact.email) {
+        data = await aiEnrichmentService.enrichContactByEmail(editedContact.email, { isMockData: false, forceRealAI: true });
+      } else if (editedContact.firstName && editedContact.lastName) {
+        data = await aiEnrichmentService.enrichContactByName(editedContact.firstName, editedContact.lastName, editedContact.company);
+      } else {
+        throw new Error('Add an email address or a full name before enriching.');
+      }
+      await handleAIEnrichment(data);
+      researchStatus.complete('✅ Contact enriched');
+    } catch (error) {
+      console.error('Enrichment failed:', error);
+      researchStatus.setError(error instanceof Error ? error.message : 'Enrichment failed. Please try again.');
+    }
+  };
+
   const handleAIEnrichment = async (enrichmentData: ContactEnrichmentData) => {
     setLastEnrichment(enrichmentData);
     setIsEnriching(true);
@@ -114,10 +139,8 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
         }
       }
 
-      // Update AI score if provided
-      if (enrichmentData.confidence) {
-        updates.aiScore = Math.round(enrichmentData.confidence);
-      }
+      // Note: enrichment `confidence` describes the data match, not lead quality, so it
+      // must not overwrite the contact's AI score.
 
       const updatedContact = { ...editedContact, ...updates };
       setEditedContact(updatedContact);
@@ -147,8 +170,8 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       return;
     }
 
-    // Open enhanced email composer
-    // This will be handled by parent component
+    // Open the AI email tab in the detail view
+    onComposeEmail?.();
   };
 
   const handleMakeCall = () => {
@@ -351,19 +374,13 @@ try {
 
             <button
               onClick={() => {
-                const searchQuery = {
-                  email: editedContact.email,
-                  firstName: editedContact.firstName,
-                  lastName: editedContact.lastName,
-                  company: editedContact.company
-                };
-                handleAIEnrichment({
-                  email: searchQuery.email,
-                  firstName: searchQuery.firstName,
-                  lastName: searchQuery.lastName,
-                  company: searchQuery.company,
-                  confidence: 75
-                });
+                if (!isMockContact) {
+                  void runRealEnrichment();
+                  return;
+                }
+                // Demo contacts: nothing real to look up
+                researchStatus.startResearch('Demo contact: enrichment is simulated');
+                researchStatus.complete('Demo contacts are not enriched with real data');
               }}
               className="p-3 flex flex-col items-center justify-center rounded-lg font-medium transition-all duration-200 border shadow-sm hover:shadow-md hover:scale-105 min-h-[3.5rem] bg-gradient-to-r from-gray-100 to-gray-200 text-gray-800 hover:from-gray-200 hover:to-gray-300 dark:from-gray-700 dark:to-gray-600 dark:text-gray-200 border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-gray-500"
             >
@@ -375,7 +392,12 @@ try {
           {/* Enhanced AI Auto-Enrich Button */}
           <button
             onClick={async () => {
-              const isMockData = editedContact.isMockData || editedContact.dataSource === 'mock' || editedContact.createdBy === 'demo';
+              const isMockData = isMockContact;
+
+              if (!isMockData) {
+                await runRealEnrichment();
+                return;
+              }
 
               researchStatus.startResearch('🔍 Starting intelligent enrichment...');
 
@@ -408,7 +430,7 @@ try {
                 }
               } catch (error) {
                 console.error('Enrichment failed:', error);
-                researchStatus.setError('Enrichment failed. Using cached data instead.');
+                researchStatus.setError('Enrichment failed. Please try again.');
               }
             }}
             disabled={researchStatus.status.isActive}

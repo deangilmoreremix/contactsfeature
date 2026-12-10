@@ -96,6 +96,7 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
             setLastEnrichment={setLastEnrichment}
             isEnriching={isEnriching}
             setIsEnriching={setIsEnriching}
+            onComposeEmail={() => changeTab('email')}
           />
 
           {/* Main Content Area */}
