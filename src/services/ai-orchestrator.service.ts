@@ -7,6 +7,7 @@ import { logger } from './logger.service';
 import { cacheService } from './cache.service';
 import { httpClient } from './http-client.service';
 import { aiProxyFetch } from './aiProxy';
+import { supabase } from '../lib/supabase';
 
 export interface AIRequest {
   id: string;
@@ -485,10 +486,15 @@ class AIOrchestrator {
 
   private async callSupabaseEdgeFunction(_provider: AIProvider, request: AIRequest): Promise<any> {
     const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'];
-    const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'];
 
-    if (!supabaseUrl || !supabaseKey) {
+    if (!supabaseUrl) {
       throw new Error('Supabase configuration missing for edge function fallback');
+    }
+
+    // Edge AI functions require a signed-in user (the anon key is not enough)
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) {
+      throw new Error('Not authenticated. Please sign in and try again.');
     }
 
     // Map request types to edge function endpoints
@@ -523,7 +529,7 @@ class AIOrchestrator {
         options: request.options
       },
       {
-        headers: { 'Authorization': `Bearer ${supabaseKey}` },
+        headers: { 'Authorization': `Bearer ${session.access_token}` },
         timeout: request.options?.timeout || 30000
       }
     );

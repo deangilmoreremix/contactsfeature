@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { getModel } from "../_shared/model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -106,13 +107,12 @@ Return ONLY valid JSON, no other text.`;
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "gpt-4o-mini",
+              model: getModel(),
               messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: userPrompt },
               ],
-              temperature: 0.7,
-              max_tokens: 800,
+              max_completion_tokens: 4000,
               response_format: { type: "json_object" },
             }),
           }
@@ -142,7 +142,7 @@ Return ONLY valid JSON, no other text.`;
             variables: generatedTemplate.variables,
             is_default: false,
             is_ai_generated: true,
-            model: "gpt-4o-mini",
+            model: getModel(),
           })
           .select()
           .single();
@@ -271,7 +271,7 @@ Return ONLY valid JSON, no other text.`;
     return new Response(
       JSON.stringify({
         error: "Operation failed",
-        details: error.message,
+        details: undefined,
       }),
       {
         status: 500,

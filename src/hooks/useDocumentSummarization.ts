@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { logger } from '../services/logger.service';
+import { supabase } from '../lib/supabase';
 
 interface DocumentSummary {
   summary: string;
@@ -24,55 +25,29 @@ export const useDocumentSummarization = () => {
     summaries: new Map()
   });
 
-  // Extract text from different file types
+  // Extract text from a file. Only formats readable in the browser without a
+  // parsing library are supported; anything else throws (we never invent text).
   const extractTextFromFile = useCallback(async (file: File): Promise<string> => {
-    const fileType = file.type;
+    const isText =
+      file.type.startsWith('text/') ||
+      file.type === 'application/json' ||
+      /\.(txt|md|csv|json)$/i.test(file.name);
 
-    if (fileType === 'text/plain') {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = (e) => resolve(e.target?.result as string);
-        reader.onerror = () => reject(new Error('Failed to read text file'));
-        reader.readAsText(file);
-      });
+    if (!isText) {
+      throw new Error(
+        `Summarizing ${file.type || 'this file type'} is not supported yet. Upload a .txt, .md, .csv or .json file.`
+      );
     }
 
-    // For PDF files, we'll use a simple text extraction approach
-    // In a real implementation, you'd use a proper PDF parsing library
-    if (fileType === 'application/pdf') {
-      // This is a placeholder - in production, use pdf-parse or similar
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          // Mock PDF text extraction - replace with actual PDF parsing
-          resolve(`[PDF Content Extracted from ${file.name}]\n\nThis is mock extracted text from the PDF file. In a real implementation, this would contain the actual text content extracted from the PDF using a proper PDF parsing library like pdf-parse or PDF.js.`);
-        };
-        reader.readAsArrayBuffer(file);
-      });
-    }
-
-    // For DOCX files
-    if (fileType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-      // This is a placeholder - in production, use mammoth.js or similar
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          // Mock DOCX text extraction
-          resolve(`[DOCX Content Extracted from ${file.name}]\n\nThis is mock extracted text from the Word document. In a real implementation, this would contain the actual text content extracted from the DOCX file using a proper document parsing library like mammoth.js.`);
-        };
-        reader.readAsArrayBuffer(file);
-      });
-    }
-
-    // For images, we'd use OCR in production
-    if (fileType.startsWith('image/')) {
-      return `[Image OCR from ${file.name}]\n\nThis is mock OCR text extracted from the image. In a real implementation, this would use Tesseract.js or a cloud OCR service to extract text from images.`;
-    }
-
-    throw new Error(`Unsupported file type: ${fileType}`);
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => resolve(String(e.target?.result ?? ''));
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.readAsText(file);
+    });
   }, []);
 
-  // Summarize document using GPT-4o-mini (cheapest model)
+  // Summarize document text with the server-side AI (document-summarizer edge function)
   const summarizeDocument = useCallback(async (
     fileId: string,
     fileName: string,
@@ -84,66 +59,50 @@ export const useDocumentSummarization = () => {
     const startTime = Date.now();
 
     try {
-      // Get Supabase URL and key from environment
-      const supabaseUrl = (import.meta.env as any).VITE_SUPABASE_URL || '';
-      const supabaseKey = (import.meta.env as any).VITE_SUPABASE_ANON_KEY || '';
-
-      if (!supabaseUrl || !supabaseKey) {
-        console.warn('Supabase environment variables not defined, using fallback mode');
-
-        // Create fallback summary
-        const fallbackSummary = createFallbackSummary(text, fileName, context);
-        const processingTime = Date.now() - startTime;
-
-        const summary: DocumentSummary = {
-          ...fallbackSummary,
-          processingTime,
-          model: 'fallback-model'
-        };
-
-        setState(prev => ({
-          ...prev,
-          isSummarizing: false,
-          summaries: new Map(prev.summaries).set(fileId, summary)
-        }));
-
-        return summary;
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] as string | undefined;
+      if (!supabaseUrl) {
+        throw new Error('Supabase is not configured (VITE_SUPABASE_URL is missing).');
       }
 
-      // Truncate text if too long (GPT-4o-mini has token limits)
-      const maxLength = 12000; // Conservative limit for token safety
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        throw new Error('Not authenticated. Please sign in and try again.');
+      }
+
+      if (!text.trim()) {
+        throw new Error('The file has no readable text to summarize.');
+      }
+
+      // Truncate very long text to keep the request within token limits
+      const maxLength = 12000;
       const truncatedText = text.length > maxLength ? text.substring(0, maxLength) + '...' : text;
 
-      // Call the Supabase Edge Function with GPT-4o-mini
       const response = await fetch(`${supabaseUrl}/functions/v1/document-summarizer`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${supabaseKey}`
+          'Authorization': `Bearer ${session.access_token}`
         },
-        body: JSON.stringify({
-          fileName,
-          text: truncatedText,
-          context,
-          model: 'gpt-4o-mini' // Cheapest GPT model
-        })
+        body: JSON.stringify({ fileName, text: truncatedText, context })
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Failed to summarize document: ${errorText}`);
+        throw new Error(`Failed to summarize document (HTTP ${response.status})`);
       }
 
       const result = await response.json();
+      if (!result || typeof result.summary !== 'string' || !result.summary) {
+        throw new Error('The AI returned no summary.');
+      }
       const processingTime = Date.now() - startTime;
 
       const summary: DocumentSummary = {
-        summary: result.summary || 'Summary not available',
-        keyPoints: result.keyPoints || [],
-        sentiment: result.sentiment || 'neutral',
-        confidence: result.confidence || 75,
-        model: result.model || 'gpt-4o-mini',
-        wordCount: text.split(/\s+/).length,
+        summary: result.summary,
+        keyPoints: Array.isArray(result.keyPoints) ? result.keyPoints : [],
+        sentiment: result.sentiment === 'positive' || result.sentiment === 'negative' ? result.sentiment : 'neutral',
+        confidence: typeof result.confidence === 'number' ? result.confidence : 0,
+        model: typeof result.model === 'string' ? result.model : 'unknown',
+        wordCount: text.split(/\s+/).filter(Boolean).length,
         processingTime
       };
 
@@ -163,7 +122,6 @@ export const useDocumentSummarization = () => {
       return summary;
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to summarize document';
-      const processingTime = Date.now() - startTime;
 
       setState(prev => ({
         ...prev,
@@ -172,16 +130,7 @@ export const useDocumentSummarization = () => {
       }));
 
       logger.error('Document summarization failed', error as Error, { fileId, fileName });
-
-      // Return fallback summary
-      const fallbackSummary = createFallbackSummary(text, fileName, context);
-      const summary: DocumentSummary = {
-        ...fallbackSummary,
-        processingTime,
-        model: 'fallback-model'
-      };
-
-      return summary;
+      throw error instanceof Error ? error : new Error(errorMessage);
     }
   }, []);
 
@@ -199,19 +148,8 @@ export const useDocumentSummarization = () => {
       return await summarizeDocument(fileId, file.name, text, context);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to process file';
-
       setState(prev => ({ ...prev, error: errorMessage }));
-
-      // Return a basic fallback summary
-      return {
-        summary: `Unable to process file: ${errorMessage}`,
-        keyPoints: [],
-        sentiment: 'neutral',
-        confidence: 0,
-        model: 'error',
-        wordCount: 0,
-        processingTime: 0
-      };
+      throw error instanceof Error ? error : new Error(errorMessage);
     }
   }, [extractTextFromFile, summarizeDocument]);
 
@@ -240,64 +178,3 @@ export const useDocumentSummarization = () => {
     })
   };
 };
-
-// Helper function to create fallback summaries
-function createFallbackSummary(
-  text: string,
-  fileName: string,
-  context?: { contactName?: string; companyName?: string }
-): Omit<DocumentSummary, 'processingTime' | 'model'> {
-  const wordCount = text.split(/\s+/).length;
-
-  // Simple sentiment analysis based on keywords
-  const positiveWords = ['good', 'great', 'excellent', 'amazing', 'wonderful', 'fantastic', 'outstanding'];
-  const negativeWords = ['bad', 'poor', 'terrible', 'awful', 'horrible', 'disappointing', 'unsatisfactory'];
-
-  const lowerText = text.toLowerCase();
-  const positiveCount = positiveWords.filter(word => lowerText.includes(word)).length;
-  const negativeCount = negativeWords.filter(word => lowerText.includes(word)).length;
-
-  let sentiment: 'positive' | 'neutral' | 'negative' = 'neutral';
-  if (positiveCount > negativeCount) sentiment = 'positive';
-  if (negativeCount > positiveCount) sentiment = 'negative';
-
-  // Generate basic summary
-  let summary = `Document "${fileName}" contains ${wordCount} words. `;
-
-  if (context?.contactName) {
-    summary += `This document appears to be related to ${context.contactName}`;
-    if (context.companyName) {
-      summary += ` from ${context.companyName}`;
-    }
-    summary += '. ';
-  }
-
-  summary += `The content appears to have a ${sentiment} sentiment. `;
-
-  if (wordCount > 500) {
-    summary += 'This is a substantial document that may contain detailed information. ';
-  } else if (wordCount > 100) {
-    summary += 'This is a moderately sized document. ';
-  } else {
-    summary += 'This is a brief document. ';
-  }
-
-  // Generate basic key points
-  const keyPoints = [
-    `Document type: ${fileName.split('.').pop()?.toUpperCase() || 'Unknown'}`,
-    `Word count: ${wordCount}`,
-    `Sentiment: ${sentiment.charAt(0).toUpperCase() + sentiment.slice(1)}`
-  ];
-
-  if (context?.companyName) {
-    keyPoints.push(`Related company: ${context.companyName}`);
-  }
-
-  return {
-    summary,
-    keyPoints,
-    sentiment,
-    confidence: 60,
-    wordCount
-  };
-}

@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { safeError } from "../_shared/errors.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const corsHeaders = {
@@ -33,7 +34,7 @@ serve(async (req) => {
       })
     }
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
+    return new Response(JSON.stringify({ error: safeError(error) }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })

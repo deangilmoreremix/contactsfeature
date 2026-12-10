@@ -1,4 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { requireUser } from "../_shared/auth.ts";
+import { getModel } from "../_shared/model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,6 +34,9 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const auth = await requireUser(req, corsHeaders);
+  if (auth instanceof Response) return auth;
+
   try {
     const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
 
@@ -52,7 +57,9 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const { fileName, text, context, model = "gpt-4o-mini" }: SummarizationRequest = await req.json();
+    const { fileName, text, context }: SummarizationRequest = await req.json();
+    // The model is chosen by the server; a client-supplied `model` is ignored.
+    const model = getModel();
 
     if (!text || text.trim().length === 0) {
       return new Response(
@@ -105,8 +112,7 @@ Guidelines:
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt }
         ],
-        temperature: 0.3,
-        max_tokens: 1000,
+        max_completion_tokens: 4000, // reasoning tokens count against this cap
         response_format: { type: "json_object" }
       }),
     });

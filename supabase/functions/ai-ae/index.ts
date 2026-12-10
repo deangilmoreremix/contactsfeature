@@ -1,4 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { requireUser } from "../_shared/auth.ts";
+import { getModel } from "../_shared/model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -21,6 +23,9 @@ Deno.serve(async (req: Request) => {
       headers: corsHeaders,
     });
   }
+
+  const auth = await requireUser(req, corsHeaders);
+  if (auth instanceof Response) return auth;
 
   try {
     const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
@@ -105,13 +110,12 @@ Be specific and actionable in your response.`;
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "gpt-4o",
+          model: getModel(),
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
           ],
-          temperature: 0.7,
-          max_tokens: 1000,
+          max_completion_tokens: 4000, // reasoning tokens count against this cap
           response_format: { type: "json_object" },
         }),
       }
@@ -165,7 +169,7 @@ Be specific and actionable in your response.`;
       images: generatedImages,
       demo_visual_url: generatedImages.length > 0 ? generatedImages[0].url : null,
       action_performed: action,
-      model: "gpt-4o",
+      model: getModel(),
       timestamp: new Date().toISOString(),
     };
 

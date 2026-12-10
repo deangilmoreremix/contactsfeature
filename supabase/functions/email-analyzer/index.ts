@@ -1,4 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { requireUser } from "../_shared/auth.ts";
+import { getModel } from "../_shared/model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -25,6 +27,9 @@ Deno.serve(async (req: Request) => {
       headers: corsHeaders,
     });
   }
+
+  const auth = await requireUser(req, corsHeaders);
+  if (auth instanceof Response) return auth;
 
   try {
     const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
@@ -136,13 +141,12 @@ Return ONLY valid JSON, no other text.`;
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "gpt-4o",
+          model: getModel(),
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
           ],
-          temperature: 0.3,
-          max_tokens: 1000,
+          max_completion_tokens: 4000, // reasoning tokens count against this cap
           response_format: { type: "json_object" },
         }),
       }
@@ -167,7 +171,7 @@ Return ONLY valid JSON, no other text.`;
       improvements: analysis.improvements,
       assessment: analysis.assessment,
       confidence: analysis.confidence,
-      model: "gpt-4o",
+      model: getModel(),
     };
 
     return new Response(JSON.stringify(result), {
@@ -181,7 +185,7 @@ Return ONLY valid JSON, no other text.`;
     return new Response(
       JSON.stringify({
         error: "Email analysis failed",
-        details: error.message,
+        details: undefined,
       }),
       {
         status: 500,

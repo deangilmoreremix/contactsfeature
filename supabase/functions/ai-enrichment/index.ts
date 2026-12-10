@@ -1,11 +1,13 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireUser } from '../_shared/auth.ts'
+import { getModel } from '../_shared/model.ts'
+import { safeError } from '../_shared/errors.ts'
 
 // AI API helper functions
-const OPENAI_API_KEY = Deno.env.get('VITE_OPENAI_API_KEY');
-const GEMINI_API_KEY = Deno.env.get('VITE_GEMINI_API_KEY');
+const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
 
-async function callOpenAI(prompt: string, model: string = 'gpt-4o'): Promise<string | null> {
+async function callOpenAI(prompt: string, model: string = getModel()): Promise<string | null> {
   if (!OPENAI_API_KEY) return null;
 
   try {
@@ -18,8 +20,7 @@ async function callOpenAI(prompt: string, model: string = 'gpt-4o'): Promise<str
       body: JSON.stringify({
         model: model,
         input: prompt,
-        max_output_tokens: 500,
-        temperature: 0.7,
+        max_output_tokens: 2000, // reasoning tokens count against this cap
       }),
     });
 
@@ -29,42 +30,15 @@ async function callOpenAI(prompt: string, model: string = 'gpt-4o'): Promise<str
     }
 
     const data = await response.json();
-    return data.output?.[0]?.content?.[0]?.text || null;
+    const text = (data.output ?? [])
+      .filter((item: { type: string }) => item.type === 'message')
+      .flatMap((item: { content?: Array<{ type: string; text?: string }> }) => item.content ?? [])
+      .filter((c: { type: string }) => c.type === 'output_text')
+      .map((c: { text?: string }) => c.text ?? '')
+      .join('');
+    return text || null;
   } catch (error) {
     console.error('OpenAI API call failed:', error);
-    return null;
-  }
-}
-
-async function callGemini(prompt: string, model: string = 'gemini-1.5-flash'): Promise<string | null> {
-  if (!GEMINI_API_KEY) return null;
-
-  try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{ text: prompt }]
-        }],
-        generationConfig: {
-          maxOutputTokens: 500,
-          temperature: 0.7,
-        },
-      }),
-    });
-
-    if (!response.ok) {
-      console.error('Gemini API error:', response.status, response.statusText);
-      return null;
-    }
-
-    const data = await response.json();
-    return data.candidates?.[0]?.content?.parts?.[0]?.text || null;
-  } catch (error) {
-    console.error('Gemini API call failed:', error);
     return null;
   }
 }
@@ -101,14 +75,8 @@ async function generateImageWithDalle(prompt: string): Promise<string | null> {
 
 async function getAIResponse(prompt: string): Promise<string | null> {
   // Try OpenAI first
-  let response = await callOpenAI(prompt);
-  if (response) return response;
-
-  // Fallback to Gemini
-  response = await callGemini(prompt);
-  if (response) return response;
-
-  return null;
+  // GPT-5.2 only (CLAUDE.md); no secondary provider.
+  return await callOpenAI(prompt);
 }
 
 const corsHeaders = {
@@ -124,6 +92,9 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
+
+  const auth = await requireUser(req, corsHeaders);
+  if (auth instanceof Response) return auth;
 
   try {
     const supabaseClient = createClient(
@@ -193,18 +164,13 @@ serve(async (req) => {
   } catch (error) {
     console.error('AI Enrichment Error:', error)
 
-    // Check if API keys are available
     const hasOpenAI = !!OPENAI_API_KEY
-    const hasGemini = !!GEMINI_API_KEY
-
-    if (!hasOpenAI && !hasGemini) {
-      console.warn('No AI API keys configured')
-    }
+    if (!hasOpenAI) console.warn('OPENAI_API_KEY is not configured')
 
     return new Response(JSON.stringify({
-      error: error.message || 'An unexpected error occurred',
+      error: safeError(error),
       success: false,
-      fallback: !hasOpenAI && !hasGemini ? 'No AI API keys configured' : null
+      fallback: !hasOpenAI ? 'No AI API keys configured' : null
     }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

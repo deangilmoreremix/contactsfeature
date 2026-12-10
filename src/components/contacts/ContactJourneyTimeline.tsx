@@ -324,7 +324,7 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
       }
 
       // Automatically summarize document files
-      const documentTypes = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'text/plain'];
+      const documentTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
       for (const result of successfulUploads) {
         if (documentTypes.includes(result.fileType)) {
           const uploadedFile = newUploadedFiles.find(f => f.id === result.fileId);

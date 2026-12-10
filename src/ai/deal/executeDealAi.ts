@@ -1,3 +1,5 @@
+import { supabase } from '../../services/supabaseClient';
+
 export type DealAiTask =
   | "deal_analyze"
   | "deal_favorite_insights"
@@ -92,16 +94,16 @@ export async function executeDealAi({
   contact?: any; // Contact object
 }): Promise<any> {
   try {
-    const response = await fetch('/.netlify/functions/execute-deal-ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task, dealId, workspaceId, options, contact })
+    // Supabase edge function; the SDK attaches the signed-in user's token.
+    const { data, error } = await supabase.functions.invoke('execute-deal-ai', {
+      body: { task, dealId, workspaceId, options, contact }
     });
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Server error');
+    if (error) {
+      throw new Error(error.message || 'Server error');
+    }
+    if (!data || typeof data.result !== 'string') {
+      throw new Error(data?.error || 'AI returned no result');
     }
 
     return data.result;

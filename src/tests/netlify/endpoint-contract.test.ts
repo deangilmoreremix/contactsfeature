@@ -48,10 +48,9 @@ const KNOWN_MISSING = new Set([
   'voice-agent',
   // src/api/contactAgentSettings.ts has no importers.
   'contact-agent-settings',
-  // Agent-framework tool definitions only (no UI caller). Deal AI runs as the Supabase edge
-  // function `execute-deal-ai`; image/visual generation and semantic search have no backend yet.
+  // Agent-framework tool definitions only (no UI caller); image/visual generation and semantic
+  // search have no backend yet.
   'gemini-image-generator',
-  'execute-deal-ai',
   'semantic-search',
   'generate-demo-visuals',
   'contact-analytics',

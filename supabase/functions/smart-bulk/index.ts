@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { safeError } from "../_shared/errors.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const corsHeaders = {
@@ -30,7 +31,7 @@ serve(async (req) => {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
+    return new Response(JSON.stringify({ error: safeError(error) }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
@@ -94,7 +95,7 @@ async function bulkEnrich(contacts: any[], options: any) {
     } catch (error) {
       results.failed.push({
         contact: contact,
-        error: error.message,
+        error: safeError(error),
         failedAt: new Date().toISOString()
       })
     }
@@ -133,7 +134,7 @@ async function bulkScore(contacts: any[], options: any) {
     } catch (error) {
       results.failed.push({
         contact: contact,
-        error: error.message,
+        error: safeError(error),
         failedAt: new Date().toISOString()
       })
     }
@@ -172,7 +173,7 @@ async function bulkCategorize(contacts: any[], options: any) {
   } catch (error) {
     results.failed = contacts.map(contact => ({
       contact,
-      error: error.message,
+      error: safeError(error),
       failedAt: new Date().toISOString()
     }))
     results.summary.failed = results.failed.length
@@ -213,7 +214,7 @@ async function bulkEmail(contacts: any[], options: any) {
     } catch (error) {
       results.failed.push({
         contact: contact,
-        error: error.message,
+        error: safeError(error),
         failedAt: new Date().toISOString()
       })
     }
@@ -247,7 +248,7 @@ async function bulkTag(contacts: any[], options: any) {
     } catch (error) {
       results.failed.push({
         contact: contact,
-        error: error.message,
+        error: safeError(error),
         failedAt: new Date().toISOString()
       })
     }
@@ -284,7 +285,7 @@ async function bulkDelete(contacts: any[], options: any) {
     } catch (error) {
       results.failed.push({
         contact: contact,
-        error: error.message,
+        error: safeError(error),
         failedAt: new Date().toISOString()
       })
     }
