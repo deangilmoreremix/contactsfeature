@@ -10,6 +10,11 @@ import { communicationAI } from '../services/communication-ai.service';
 import { logger } from '../services/logger.service';
 import { Contact } from '../types';
 
+export interface BulkScoreSummary {
+  scored: Array<{ contactId: string; score: number }>;
+  failed: number;
+}
+
 interface AIState {
   // Processing states
   isProcessing: boolean;
@@ -50,7 +55,7 @@ interface AIActions {
   getCommunicationStrategy: (contact: Contact) => Promise<any>;
   
   // Batch operations
-  scoreBulkContacts: (contacts: Contact[]) => Promise<void>;
+  scoreBulkContacts: (contacts: Contact[]) => Promise<BulkScoreSummary>;
   generateBulkInsights: (contacts: Contact[]) => Promise<void>;
   
   // State management
@@ -427,7 +432,7 @@ export const AIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     }
   }, []);
 
-  const scoreBulkContacts = useCallback(async (contacts: Contact[]): Promise<void> => {
+  const scoreBulkContacts = useCallback(async (contacts: Contact[]): Promise<BulkScoreSummary> => {
     const requestId = `bulk_score_${Date.now()}`;
     
     try {
@@ -451,6 +456,11 @@ export const AIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         total: contacts.length, 
         successful: results.filter(r => !r.error).length 
       });
+
+      const scored = results
+        .filter(r => r.insights && !r.error && typeof (r.insights as any).overall === 'number')
+        .map(r => ({ contactId: r.contactId, score: Math.round((r.insights as any).overall) }));
+      return { scored, failed: contacts.length - scored.length };
     } catch (error) {
       dispatch({ type: 'REMOVE_ACTIVE_REQUEST', payload: requestId });
       dispatch({ type: 'SET_ERROR', payload: { 

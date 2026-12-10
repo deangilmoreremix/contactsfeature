@@ -104,9 +104,15 @@ class ContactAIService {
 
     try {
       const response = await aiOrchestrator.executeImmediate(request);
-      
+
+      // A missing score means the model did not answer the question; never report 0 as a real score
+      const rawScore = Number(response.result?.score);
+      if (!Number.isFinite(rawScore)) {
+        throw new Error('AI scoring returned no score');
+      }
+
       return {
-        overall: response.result.score || 0,
+        overall: rawScore,
         breakdown: response.result.breakdown || {
           fitScore: 0,
           engagementScore: 0,
@@ -152,6 +158,10 @@ class ContactAIService {
     try {
       const response = await aiOrchestrator.executeImmediate(request);
       
+      if (!Array.isArray(response.result?.insights)) {
+        throw new Error('AI insights response was malformed');
+      }
+
       return response.result.insights.map((insight: any) => ({
         id: `insight_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
         type: insight.type,

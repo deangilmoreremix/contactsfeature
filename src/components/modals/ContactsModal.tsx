@@ -277,8 +277,9 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
 
     try {
       // Use the new bulk analysis service
-      await scoreBulkContacts(contactsToAnalyze);
-      setAiResults({ success: contactsToAnalyze.length, failed: 0 });
+      const summary = await scoreBulkContacts(contactsToAnalyze);
+      await Promise.all(summary.scored.map(s => updateContact(s.contactId, { aiScore: s.score })));
+      setAiResults({ success: summary.scored.length, failed: summary.failed });
     } catch (error) {
       console.error('Bulk analysis failed:', error);
       setAiResults({ success: 0, failed: contactsToAnalyze.length });
@@ -300,8 +301,9 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
 
     try {
       const selectedContactObjects = contacts.filter(c => selectedContacts.includes(c.id));
-      await scoreBulkContacts(selectedContactObjects);
-      setAiResults({ success: selectedContactObjects.length, failed: 0 });
+      const summary = await scoreBulkContacts(selectedContactObjects);
+      await Promise.all(summary.scored.map(s => updateContact(s.contactId, { aiScore: s.score })));
+      setAiResults({ success: summary.scored.length, failed: summary.failed });
     } catch (error) {
       console.error('Selected analysis failed:', error);
       setAiResults({ success: 0, failed: selectedContacts.length });
