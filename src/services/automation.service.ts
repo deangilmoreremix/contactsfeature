@@ -5,6 +5,7 @@
 
 import { contactAPI } from './contact-api.service';
 import { logger } from './logger.service';
+import { authedFetch } from '../utils/authedFetch';
 import { Contact } from '../types';
 import { ContactAutomation, AutomationExecution } from '../types/automation';
 
@@ -134,9 +135,8 @@ export class AutomationService {
 
   // Action implementations
   private async sendEmail(contact: Contact, config: any): Promise<void> {
-    const response = await fetch('/.netlify/functions/send-contact-email', {
+    const response = await authedFetch('/.netlify/functions/send-contact-email', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contact,
         templateId: config.templateId,
@@ -145,7 +145,8 @@ export class AutomationService {
     });
 
     if (!response.ok) {
-      throw new Error(`Email sending failed: ${response.statusText}`);
+      const detail = await response.json().catch(() => null) as { error?: string } | null;
+      throw new Error(detail?.error || `Email sending failed (${response.status})`);
     }
   }
 

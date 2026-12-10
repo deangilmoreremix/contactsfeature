@@ -1,6 +1,6 @@
 const { supabase } = require('./_supabaseClient');
 const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
-const { fetchWithTimeout } = require('./_fetchWithRetry');
+const { sendEmailViaProvider, NoProviderError } = require('./_emailProvider');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
 const log = createLogger('process-email-queue');
@@ -8,79 +8,15 @@ const log = createLogger('process-email-queue');
 const BATCH_SIZE = 10;
 const MAX_RETRIES = 3;
 
-async function sendEmailViaProvider(email) {
-  const resendKey = process.env.RESEND_API_KEY;
-  const sendgridKey = process.env.SENDGRID_API_KEY;
-  const fromEmail = process.env.SDR_FROM_EMAIL || process.env.FROM_EMAIL || 'noreply@smartcrm.app';
-  const fromName = process.env.SDR_FROM_NAME || 'SmartCRM';
 
-  if (resendKey) {
-    const response = await fetchWithTimeout(
-      'https://api.resend.com/emails',
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${resendKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: `${fromName} <${fromEmail}>`,
-          to: [email.to_email],
-          subject: email.subject,
-          html: email.body_html,
-          text: email.body_text,
-        }),
-      },
-      15000
-    );
-
-    if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
-      throw new Error(`Resend API error: ${response.status}`);
-    }
-
-    const result = await response.json();
-    return { provider: 'resend', messageId: result.id };
+/** Best-effort log row. Supabase query builders are thenables without .catch(). */
+async function logAgent(row) {
+  try {
+    const { error } = await supabase.from('agent_logs').insert(row);
+    if (error) log.warn('agent_logs insert failed', { error: error.message });
+  } catch (err) {
+    log.warn('agent_logs insert threw', { error: err.message });
   }
-
-  if (sendgridKey) {
-    const response = await fetchWithTimeout(
-      'https://api.sendgrid.com/v3/mail/send',
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${sendgridKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          personalizations: [{ to: [{ email: email.to_email }] }],
-          from: { email: fromEmail, name: fromName },
-          subject: email.subject,
-          content: [
-            { type: 'text/plain', value: email.body_text || email.body_html },
-            { type: 'text/html', value: email.body_html || email.body_text },
-          ],
-        }),
-      },
-      15000
-    );
-
-    if (!response.ok) {
-      throw new Error(`SendGrid API error: ${response.status}`);
-    }
-
-    const messageId = response.headers.get('x-message-id') || '';
-    return { provider: 'sendgrid', messageId };
-  }
-
-  await supabase.from('emails').update({
-    status: 'sent',
-    sent_at: new Date().toISOString(),
-    message_id: `local-${Date.now()}`,
-    updated_at: new Date().toISOString(),
-  }).eq('id', email.id);
-
-  return { provider: 'local', messageId: `local-${email.id}` };
 }
 
 exports.handler = withAuth(async (event, user) => {
@@ -138,20 +74,21 @@ exports.handler = withAuth(async (event, user) => {
           }).eq('id', email.autopilot_state_id);
         }
 
-        await supabase.from('agent_logs').insert({
+        await logAgent({
           contact_id: email.contact_id,
           user_id: email.user_id,
           agent_type: 'email_processor',
           level: 'info',
           message: `Email sent via ${sendResult.provider}`,
           autopilot_state_id: email.autopilot_state_id,
-        }).catch(() => {});
+        });
 
         results.push({ emailId: email.id, success: true, provider: sendResult.provider });
         sent++;
       } catch (err) {
         const attempts = (email.send_attempts || 0) + 1;
-        const newStatus = attempts >= MAX_RETRIES ? 'failed' : 'queued';
+        // A missing provider will not fix itself on retry.
+        const newStatus = err instanceof NoProviderError || attempts >= MAX_RETRIES ? 'failed' : 'queued';
 
         await supabase.from('emails').update({
           status: newStatus,
@@ -159,14 +96,14 @@ exports.handler = withAuth(async (event, user) => {
           updated_at: new Date().toISOString(),
         }).eq('id', email.id);
 
-        await supabase.from('agent_logs').insert({
+        await logAgent({
           contact_id: email.contact_id,
           user_id: email.user_id,
           agent_type: 'email_processor',
           level: 'error',
           message: `Email send failed (attempt ${attempts}/${MAX_RETRIES})`,
           autopilot_state_id: email.autopilot_state_id,
-        }).catch(() => {});
+        });
 
         results.push({ emailId: email.id, success: false, retriesLeft: MAX_RETRIES - attempts });
         failed++;

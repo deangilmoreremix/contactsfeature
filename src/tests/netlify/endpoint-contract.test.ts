@@ -32,11 +32,8 @@ const deployed = new Set(
  * entry. A NEW reference to a missing function fails this test.
  */
 const KNOWN_MISSING = new Set([
-  'send-contact-email',
-  'contact-agent-settings',
-  'openai-contact-analysis',
-  'openai-email-template',
-  'gemini-contact-research',
+  // Orphan panels outside the contacts module (voice, video, calendar, heatmap, memory, mood,
+  // skills, agent control). Nothing imports these components, so no screen can reach the calls.
   'get-agents',
   'get-personas',
   'save-agent-settings',
@@ -46,10 +43,13 @@ const KNOWN_MISSING = new Set([
   'deal-heatmap',
   'memory-get',
   'mood-preview',
-  'playbooks-ai',
   'skills-api',
   'video-agent',
   'voice-agent',
+  // src/api/contactAgentSettings.ts has no importers.
+  'contact-agent-settings',
+  // Agent-framework tool definitions only (no UI caller). Deal AI runs as the Supabase edge
+  // function `execute-deal-ai`; image/visual generation and semantic search have no backend yet.
   'gemini-image-generator',
   'execute-deal-ai',
   'semantic-search',

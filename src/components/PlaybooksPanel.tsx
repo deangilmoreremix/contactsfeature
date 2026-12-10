@@ -3,6 +3,7 @@ import { Settings } from "lucide-react";
 import { SDRAgentConfigurator } from "./sdr/SDRAgentConfigurator";
 import { SDRPreferencesService } from "../services/sdrPreferencesService";
 import { SDRUserPreferences } from "../types/sdr-preferences";
+import { authedFetch } from "../utils/authedFetch";
 
 interface PlaybooksResponse {
   dealId?: string;
@@ -34,9 +35,8 @@ export const PlaybooksPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      const res = await fetch("/.netlify/functions/playbooks-ai", {
+      const res = await authedFetch("/.netlify/functions/playbooks-ai", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contactId: contactId || undefined,
           dealId: dealId || undefined

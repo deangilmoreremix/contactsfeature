@@ -115,25 +115,16 @@ export const EmailTemplateSelector: React.FC<EmailTemplateSelectorProps> = ({
 
     setIsCreating(true);
     try {
-      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'];
-
-      if (!supabaseUrl) {
-        throw new Error('Supabase configuration is missing. Please check your environment variables.');
-      }
-
-      // Get the user's session
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       if (sessionError || !session) {
         throw new Error('User not authenticated. Please sign in to use this feature.');
       }
 
-      const response = await fetch(`${supabaseUrl}/functions/v1/create-email-template`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
+      // Row-level security scopes templates to the signed-in user.
+      const { data: created, error: insertError } = await supabase
+        .from('email_templates')
+        .insert({
+          user_id: session.user.id,
           name: newTemplate.name,
           description: newTemplate.description,
           subject: newTemplate.subject,
@@ -141,14 +132,14 @@ export const EmailTemplateSelector: React.FC<EmailTemplateSelectorProps> = ({
           variables: extractVariables(newTemplate.subject + ' ' + newTemplate.body),
           category: newTemplate.category
         })
-      });
+        .select()
+        .maybeSingle();
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-        throw new Error(errorData.error || 'Failed to create template');
+      if (insertError) {
+        throw new Error(insertError.message || 'Failed to create template');
       }
 
-      const result = await response.json();
+      const result = { template: created };
 
       // Reset form and close modal
       setNewTemplate({
