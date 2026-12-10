@@ -56,7 +56,8 @@ export class EdgeFunctionService {
   // Email functions
   async composeEmail(contactData: any, emailType: string, context: any = {}) {
     const { data: result, error } = await supabase.functions.invoke('email-composer', {
-      body: { contactData, emailType, context }
+      // email-composer expects { contact, purpose, ...options }
+      body: { contact: contactData, purpose: emailType, ...context }
     })
     if (error) throw error
     return result

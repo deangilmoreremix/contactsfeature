@@ -37,6 +37,7 @@ Deno.serve(async (req: Request) => {
 
   try {
     const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
+    const model = Deno.env.get("SMARTCRM_MODEL") || "gpt-5.2";
     if (!openaiApiKey) {
       throw new Error("OpenAI API key not configured");
     }
@@ -63,7 +64,7 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const firstName = contact.firstName || contact.name.split(" ")[0];
+    const firstName = contact.firstName || (typeof contact.name === "string" ? contact.name.split(" ")[0] : "there");
     const contextInfo = webResearch
       ? `\n\nRecent Research Context:\n${webResearch}`
       : "";
@@ -150,13 +151,13 @@ Return ONLY valid JSON, no other text.`;
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "gpt-4o",
+          model,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
           ],
-          temperature: tone === "creative" || tone === "casual" ? 0.7 : 0.4,
-          max_tokens: length === "long" ? 800 : length === "medium" ? 500 : 300,
+          // GPT-5.x reasoning models reject temperature; reasoning tokens count against the cap
+          max_completion_tokens: length === "long" ? 3000 : length === "medium" ? 2000 : 1500,
           response_format: { type: "json_object" },
         }),
       }
@@ -212,7 +213,7 @@ Return ONLY valid JSON, no other text.`;
       purpose,
       tone,
       confidence: 90,
-      model: "gpt-4o",
+      model,
       webResearchUsed: !!webResearch,
       sources: companyContext || [],
       images: generatedImages,
@@ -230,7 +231,7 @@ Return ONLY valid JSON, no other text.`;
     return new Response(
       JSON.stringify({
         error: "Email composition failed",
-        details: error.message,
+        details: error instanceof Error ? "See function logs" : undefined,
       }),
       {
         status: 500,
