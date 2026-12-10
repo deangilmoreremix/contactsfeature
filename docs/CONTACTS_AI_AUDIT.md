@@ -1,0 +1,97 @@
+# Contacts AI audit
+
+Scope: AI features in the contacts and "advanced contacts" modules. There is no module called "advanced contacts" in the code. The nearest definition is the "Enhanced Contacts Module" in `ENHANCED_CONTACTS_MODULE.md`, which in code is `ContactsModal`, `ContactDetailView` and its tabs, the SDR panels, playbooks and sales-intelligence panels.
+
+Method: static read of the frontend, Netlify functions, Supabase edge functions, migrations and tests; then fixes with lint, build and new tests as evidence. **Nothing was run against live OpenAI or a live database**, so end-to-end behaviour with real keys is unverified.
+
+Status key: **Fixed** (changed and covered by lint/build/tests where noted), **Open** (known, not fixed), **Verify** (needs a live run).
+
+## Summary
+
+| Area | Before | Now |
+|---|---|---|
+| `pnpm lint` | 6 errors | 0 errors (59 existing warnings) |
+| `pnpm build` | not checked | passes |
+| Netlify functions loading under Node | root `type: module` made CommonJS functions fail to load; one syntax error | all load |
+| Unauthenticated Netlify functions | 10 | 0 (verified by tests returning 401) |
+| Browser-held OpenAI key in the contact AI path | 6 services | orchestrator, web search, enrichment, tools service go through `ai-proxy`; 2 services still direct (see Open) |
+| Tests for the above | none | 25 Vitest tests (`pnpm test:functions`) |
+
+## Important: `pnpm typecheck` does not check anything
+
+The root `tsconfig.json` has `"files": []` with project references, so `tsc --noEmit` checks no files and always passes. `tsc -p tsconfig.app.json` stops at syntax errors in `src/tests/integration/performance.test.ts` and `src/tests/agent-system-integration.test.ts` and reports no type errors at all. With those tests excluded there are about 1,400 strict-mode type errors across `src`. They were not fixed. Errors in files touched by this work were checked and none were added beyond existing ones. **Open.**
+
+## Findings
+
+### Broken at runtime
+
+| Item | Status |
+|---|---|
+| `ai-insights.js`, `email-composer.js` import `createStreamingResponse` which was not exported, so every call returned 500 | Fixed (`_streamingUtils.js`; test) |
+| Netlify functions are CommonJS but the root package is `type: module` | Fixed (`netlify/functions/package.json`) |
+| `communication-optimization`, `deal-health-analysis`, `discovery-questions` read `item.type === 'text'`, which never matches | Fixed (`_responsesText.js`) |
+| `email-analyzer` read `content` before initialization | Fixed |
+| `discovery-sdr.cjs` syntax error; `CommunicationSettings.tsx` was truncated mid-JSX; `useSmartAI.ts` had stray text | Fixed (CommunicationSettings tail was reconstructed from its handlers; review it) |
+| Responses API calls sent `max_tokens` and `temperature`, which GPT-5.x rejects | Fixed in `_openaiClient.js`, the four raw-fetch functions and the `email-composer` edge function |
+| `json_schema` strict blocks without `additionalProperties: false` | Fixed (`json_object`) |
+| SDR, autopilot, `AgentButton` and thread calls sent no `Authorization` header (401) | Fixed (`authedFetch`) |
+| `AgentButton` nested its options under `input`; fallback called a non-existent `agent-runner` | Fixed |
+| `composeEmail` sent `{contactData, emailType}` but the edge function needs `{contact, purpose}` | Fixed |
+| Legacy functions inserted into tables with no migration, using an anon client | Migration added (not applied); functions now use a per-request user client |
+| `lib/core/responsesClient.ts` maps usage fields wrongly | **Open** |
+| `_openaiClient.js` `createAgent`/`createAgentStream` call APIs that do not exist | **Open** (unused by the contact path) |
+| `.catch()` directly on Supabase query builders (about 8 places in `trigger-autopilot`, `autopilot-batch`, `process-email-queue`, `inbound-email-webhook`) | **Open**, unverified |
+| Streaming functions return a `ReadableStream` body, which a classic Lambda handler cannot stream | **Open** |
+| Edge payload mismatches: `useSmartAI` → `smart-*`, `personalized-messages`, and the sales-forecasting, deal-health, communication-optimization and discovery-questions edge calls | **Open** |
+| Missing backends: `create-email-template` (edge), `send-contact-email`, `/api/product-intelligence`, `/api/content-generation`, `/api/crm-integration`, and the others in `KNOWN_MISSING` in `endpoint-contract.test.ts` | **Open** (tracked; the contract test blocks new ones) |
+| Three different `contacts` table definitions; camel-case columns read as `undefined` | **Open** |
+
+### Fake AI presented as real
+
+| Item | Status |
+|---|---|
+| Orchestrator returned random scores when the reply was not bare JSON, or on fallback | Fixed (errors surface; fenced JSON is parsed) |
+| `scoreContact` reported `0` when the model gave no score | Fixed (throws) |
+| `webSearchService` asked the model to invent citations; mock sources returned on any error | Fixed (Responses API `web_search` tool with real `url_citation` annotations; errors surface). Mock data now only for explicit demo contacts or `VITE_USE_MOCK_DATA` |
+| Email enrichment returned mock data on error and told the model to "use generic information" | Fixed (errors surface; unknown fields stay empty) |
+| Sidebar "Enrich" hardcoded confidence 75 and wrote it to `aiScore`; "AI Auto-Enrich" spun forever for real contacts; "Email AI" did nothing | Fixed (real enrichment; opens the Email tab) |
+| Bulk "AI Score All" never persisted scores and always reported 0 failures | Fixed |
+| Other `aiEnrichmentService` methods (name, LinkedIn, social, bulk) still fall back to mock data on error | **Open** |
+| `ContactAnalytics` hardcoded predictions; `CommunicationHub` sample history and discarded generated email; Journey tab fake `File` objects; Automation `sampleAutomations` | **Open** |
+| Seeded sample contacts are all `isMockData: true`, so AI buttons take demo branches on them | **Open** (by design for demos) |
+| 12 edge functions log fake `model_id`/token counts; about 40 edge "AI" functions contain no LLM call | **Open** |
+| Per-card "Analyze" is unreachable and would write `Math.random()` | **Open** |
+
+### Security and conventions
+
+| Item | Status |
+|---|---|
+| `run-ae-agent`, `get-autopilot-status`, `manage-sdr-thread` (service role, no auth) | Fixed (auth + ownership; cleanup scoped to caller) |
+| Seven anonymous anon-key functions | Fixed (`withAuth`, per-request user client) |
+| Five legacy `.cjs` duplicates (gpt-4o, no auth) | Removed |
+| Raw `error.message` returned to clients in several functions | Fixed in the ones touched; **Open** elsewhere |
+| OpenAI key in the browser bundle | Fixed for the contact AI path; **Open** for `agentFramework.ts`, `gpt51ResponsesService.ts`, `conversational-ai.service.ts`, `lib/core/openaiClient.ts` (`dangerouslyAllowBrowser`) |
+| Most edge AI functions do not verify the JWT | **Open** |
+| No backend reads models from `src/config/ai.ts`; `gpt-4o`, `gpt-4`, `gpt-4.1` and Gemini remain in other Netlify functions, edge functions and `lib/` | **Open** (fixed in the files listed above) |
+| `.env.example` contains a real-looking Supabase URL and anon key | **Open**, rotate or replace with placeholders |
+| `send-sms` (Twilio) and AgentMail code contradict `CLAUDE.md` | **Open** |
+
+### Data layer
+
+- Migration `20261210000000_create_contact_ai_result_tables.sql` adds `contact_insights`, `communication_optimizations`, `deal_health_analyses`, `discovery_questions`, `sales_forecasts` and `lead_nurturing_strategies` with RLS and separate policies. **It has not been applied anywhere and the SQL has not been run.**
+- The Supabase project available to this session ("VideoRemix Product") is a shared multi-app database and has none of these tables. Nothing was applied to it.
+- Still without migrations: `activities` (read by `ai-insights`, `reactivation-sdr`), and `deals.user_id`/`deals.name` assumptions in several functions.
+
+### Tests and tooling
+
+- Added `src/tests/netlify/` (25 tests): response parsing, JSON parsing, `ai-proxy` sanitizing, 401 on 13 functions, CORS preflight, method checks, a frontend-to-function endpoint contract, and a ban on new direct `fetch` calls to OpenAI.
+- `pnpm test:functions` now runs those tests offline. The old script targeted functions that do not exist and was removed.
+- Playwright pointed at port 5174 while Vite uses 5175, and used `npm`; fixed. The Playwright suite itself was not run.
+- Added `.github/workflows/ci.yml` (lint, `test:functions`, build). It deliberately omits the full Vitest suite and typecheck, which fail before this work (see below).
+- The full Vitest suite has many failures and timeouts that predate this work; results are in the summary of the session that produced this document.
+
+## Verify with live credentials
+
+1. `ai-proxy`: with a real session token and `OPENAI_API_KEY`, call each of `responses`, `chat` and a `web_search` request.
+2. `ai-insights`, `email-composer` and the SDR functions end to end, including the database writes once the migration is applied.
+3. Contact detail tabs, sidebar Enrich/Auto-Enrich, and bulk scoring in the browser.
