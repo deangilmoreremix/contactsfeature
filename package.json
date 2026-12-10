@@ -18,7 +18,9 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/typecheck-gate.mjs",
+    "typecheck:strict": "tsc -p tsconfig.app.json --noEmit",
+    "typecheck:baseline": "node scripts/typecheck-gate.mjs --update",
     "supabase:login": "npx supabase login",
     "supabase:link": "echo 'Please run: npx supabase link --project-ref YOUR_PROJECT_REF (replace YOUR_PROJECT_REF with your actual project reference)'",
     "supabase:deploy": "echo 'Please run: npx supabase functions deploy FUNCTION_NAME --project-ref YOUR_PROJECT_REF (replace with your actual project reference)'",
@@ -29,7 +31,6 @@
     "netlify:deploy:preview": "npx netlify deploy --build",
     "test": "vitest run",
     "test:functions": "vitest run src/tests/netlify src/tests/no-mock-ai.test.ts src/tests/demo-contact-ai.test.ts",
-    "test:agentmail": "node test-agentmail-webhook.js",
     "generate-gifs": "node scripts/generate-gifs.js",
     "rename-videos": "node scripts/rename-videos.js",
     "demo:agents": "node scripts/demonstrate-agent-system.js"

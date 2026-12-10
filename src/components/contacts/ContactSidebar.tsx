@@ -1,17 +1,15 @@
 import React from 'react';
 import { AvatarUpload } from '../ui/AvatarUpload';
-import { ModernButton } from '../ui/ModernButton';
 import { Contact } from '../../types/contact';
-import { contactService } from '../../services/contactService';
 import { useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { aiEnrichmentService, ContactEnrichmentData } from '../../services/aiEnrichmentService';
 import { webSearchService } from '../../services/webSearchService';
 import { useContactEditing } from '../../hooks/useContactEditing';
 import {
-  X, Edit, Mail, Phone, Plus, MessageSquare, FileText, Calendar,
-  User, Globe, Clock, Building, Tag, Brain, TrendingUp,
-  BarChart3, Zap, Activity, Database, Target,
-  Search, Sparkles, Wand2, Settings, Heart, HeartOff
+  X, Edit, Mail, Phone, Plus, MessageSquare, FileText,
+  User, Globe, Clock, Building, Brain,
+  Zap, Target,
+  Search, Sparkles, Wand2, Heart
 } from 'lucide-react';
 import {
   interestColors,
@@ -39,7 +37,6 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
   onUpdate,
   lastEnrichment,
   setLastEnrichment,
-  isEnriching,
   setIsEnriching,
   onComposeEmail
 }) => {
@@ -48,18 +45,10 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
     setIsEditing,
     editedContact,
     setEditedContact,
-    handleToggleFavorite,
     handleEditField,
     handleStartEditingField,
     handleSaveField,
-    handleAddCustomField,
-    handleRemoveCustomField,
-    showAddField,
     setShowAddField,
-    newFieldName,
-    setNewFieldName,
-    newFieldValue,
-    setNewFieldValue,
     handleAddSocialProfile,
     handleAddSourceToContact,
     handleRemoveSource,

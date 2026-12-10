@@ -1,11 +1,10 @@
 import { authedFetch } from '../../utils/authedFetch';
 import React, { useState } from 'react';
-import { supabase } from '../../lib/supabase';
 import { analyticsService } from '../../services/analyticsService';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { AgentButton } from './AgentButton';
-import { Heart, TrendingUp, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
+import { Heart, AlertTriangle, CheckCircle } from 'lucide-react';
 
 interface Deal {
   id: string;
@@ -40,7 +39,6 @@ interface DealHealthPanelProps {
 
 export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
   deal,
-  onRunAnalysis,
   onGenerateReport,
   onViewRecommendations
 }) => {
@@ -99,42 +97,6 @@ export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
     } finally {
       setLoading(false);
     }
-  };
-
-  const calculateTimeline = (deal: Deal): number => {
-    if (!deal.closeDate) return 90; // Default 90 days
-
-    const closeDate = new Date(deal.closeDate);
-    const today = new Date();
-    const diffTime = closeDate.getTime() - today.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-    return Math.max(0, diffDays);
-  };
-
-  const determineRiskLevel = (analysis: any): 'low' | 'medium' | 'high' | 'critical' => {
-    const score = analysis.score || 75;
-    if (score >= 80) return 'low';
-    if (score >= 60) return 'medium';
-    if (score >= 40) return 'high';
-    return 'critical';
-  };
-
-  const generateNextSteps = (analysis: any): string[] => {
-    const steps = [];
-
-    if (analysis.risks?.some((r: any) => r.severity === 'high')) {
-      steps.push('Address high-priority risks immediately');
-    }
-
-    if (analysis.recommendations?.length > 0) {
-      steps.push('Review and implement recommendations');
-    }
-
-    steps.push('Schedule next stakeholder touchpoint');
-    steps.push('Update deal progress in CRM');
-
-    return steps;
   };
 
   const getHealthColor = (score: number) => {

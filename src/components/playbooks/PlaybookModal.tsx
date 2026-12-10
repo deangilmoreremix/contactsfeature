@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Playbook } from '../../data/playbooks';
 import { Contact } from '../../types/contact';
 import { PlaybookSelector } from './PlaybookSelector';
 import { PlaybookExecutor } from './PlaybookExecutor';
 import { ModernButton } from '../ui/ModernButton';
-import { X, BookOpen, Activity, TrendingUp } from 'lucide-react';
+import { X, BookOpen } from 'lucide-react';
 
 interface PlaybookModalProps {
   isOpen: boolean;

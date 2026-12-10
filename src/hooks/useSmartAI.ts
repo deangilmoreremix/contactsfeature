@@ -5,7 +5,6 @@
 
 import { useState, useCallback } from 'react';
 import { enhancedAI, EnhancedAIAnalysisRequest, SmartBulkRequest } from '../services/enhanced-ai-integration.service';
-import { taskRouter } from '../services/task-router.service';
 import { logger } from '../services/logger.service';
 import { aiOrchestrator, AIRequest } from '../services/ai-orchestrator.service';
 import { Contact } from '../types';
@@ -39,10 +38,10 @@ export const useSmartAI = () => {
     
     try {
       // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-      const openaiApiKey = import.meta.env.VITE_OPENAI_API_KEY;
-      const geminiApiKey = import.meta.env.VITE_GEMMA_API_KEY;
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] || '';
+      const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'] || '';
+      const openaiApiKey = import.meta.env['VITE_OPENAI_API_KEY'];
+      const geminiApiKey = import.meta.env['VITE_GEMMA_API_KEY'];
 
       // Use AI Orchestrator instead of direct calls
       const request: Omit<AIRequest, 'id'> = {
@@ -96,16 +95,16 @@ export const useSmartAI = () => {
         throw new Error(errorText);
       }
       
-      const result = await response.json();
+      const edgeResult = await response.json();
       
       setState(prev => ({
         ...prev,
         analyzing: false,
-        results: { ...prev.results, [`score_${contactId}`]: result }
+        results: { ...prev.results, [`score_${contactId}`]: edgeResult }
       }));
       
       logger.info('Smart contact scoring completed', { contactId, urgency });
-      return result;
+      return edgeResult;
       
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Scoring failed';
@@ -130,8 +129,8 @@ export const useSmartAI = () => {
     
     try {
       // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] || '';
+      const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'] || '';
       
       if (!supabaseUrl || !supabaseKey) {
         console.warn('Supabase environment variables not defined, using fallback mode');
@@ -195,8 +194,8 @@ export const useSmartAI = () => {
     
     try {
       // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] || '';
+      const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'] || '';
       
       if (!supabaseUrl || !supabaseKey) {
         console.warn('Supabase environment variables not defined, using fallback mode');
@@ -253,8 +252,8 @@ export const useSmartAI = () => {
     
     try {
       // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] || '';
+      const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'] || '';
       
       if (!supabaseUrl || !supabaseKey) {
         console.warn('Supabase environment variables not defined, using fallback mode');
@@ -315,8 +314,8 @@ export const useSmartAI = () => {
     
     try {
       // Call the Supabase Edge Function directly
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-      const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+      const supabaseUrl = import.meta.env['VITE_SUPABASE_URL'] || '';
+      const supabaseKey = import.meta.env['VITE_SUPABASE_ANON_KEY'] || '';
       
       if (!supabaseUrl || !supabaseKey) {
         console.warn('Supabase environment variables not defined, using fallback mode');
@@ -324,9 +323,9 @@ export const useSmartAI = () => {
         const request: SmartBulkRequest = {
           contacts,
           analysisType,
-          urgency: options?.urgency,
-          costLimit: options?.costLimit,
-          timeLimit: options?.timeLimit
+          ...(options?.urgency !== undefined && { urgency: options.urgency }),
+          ...(options?.costLimit !== undefined && { costLimit: options.costLimit }),
+          ...(options?.timeLimit !== undefined && { timeLimit: options.timeLimit })
         };
         
         const result = await enhancedAI.smartBulkAnalysis(request);

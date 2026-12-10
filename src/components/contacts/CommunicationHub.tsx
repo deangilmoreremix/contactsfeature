@@ -1,15 +1,13 @@
 import { aiGenerateText } from '../../utils/aiText';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { CitationBadge } from '../ui/CitationBadge';
+import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { Contact } from '../../types';
 import { edgeFunctionService } from '../../services/edgeFunctionService';
 import { webSearchService } from '../../services/webSearchService';
 import { gpt5ToolsService } from '../../services/gpt5ToolsService';
-import { SDRPersonaSelector } from './SDRPersonaSelector';
 import {
   Mail,
   Phone,
@@ -18,22 +16,8 @@ import {
   Calendar,
   Send,
   Paperclip,
-  Smile,
-  MoreHorizontal,
-  Clock,
-  CheckCircle,
-  AlertCircle,
   Filter,
   Search,
-  Download,
-  Settings,
-  Linkedin,
-  Twitter,
-  Facebook,
-  Smartphone,
-  ExternalLink,
-  BarChart3,
-  TrendingUp,
   Brain,
   X
 } from 'lucide-react';
@@ -73,13 +57,11 @@ const statusColors = {
 };
 
 export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) => {
-    const [activeTab, setActiveTab] = useState('timeline');
     const [selectedType, setSelectedType] = useState('all');
-    const [isComposing, setIsComposing] = useState(false);
-    const [composeType, setComposeType] = useState<'email' | 'sms' | 'call'>('email');
+    const [, setIsComposing] = useState(false);
     const [communications] = useState<CommunicationRecord[]>([]);
     const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [, setError] = useState<string | null>(null);
     const [generatedContent, setGeneratedContent] = useState<{
       type: 'email' | 'meeting' | 'proposal' | 'strategy';
       content: string;
@@ -91,14 +73,7 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
    // Research state management
    const researchThinking = useResearchThinking();
    const researchStatus = useResearchStatus();
-   const [researchSources, setResearchSources] = useState<any[]>([]);
-
-  const tabs = [
-    { id: 'timeline', label: 'Timeline', icon: Clock },
-    { id: 'compose', label: 'Compose', icon: Send },
-    { id: 'templates', label: 'Templates', icon: Mail },
-    { id: 'analytics', label: 'Analytics', icon: MoreHorizontal }
-  ];
+   const [, setResearchSources] = useState<any[]>([]);
 
   const communicationTypes = [
     { value: 'all', label: 'All Communications' },

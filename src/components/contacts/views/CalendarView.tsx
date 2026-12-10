@@ -1,16 +1,14 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Contact } from '../../../types/contact';
 import { GlassCard } from '../../ui/GlassCard';
 import { ModernButton } from '../../ui/ModernButton';
 import {
   ChevronLeft,
   ChevronRight,
-  Calendar as CalendarIcon,
   Mail,
   Phone,
   Video,
-  MessageSquare,
-  Plus
+  MessageSquare
 } from 'lucide-react';
 
 interface CalendarViewProps {
@@ -43,7 +41,6 @@ const eventTypeColors = {
 
 export function CalendarView({ contacts, onContactClick }: CalendarViewProps) {
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
 
   // Only real data: each contact's recorded last-contact date. No invented events.
   const events: CalendarEvent[] = contacts.flatMap((contact): CalendarEvent[] => {
@@ -162,7 +159,7 @@ export function CalendarView({ contacts, onContactClick }: CalendarViewProps) {
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <ModernButton variant="secondary" onClick={navigateToToday} className="text-sm">
+            <ModernButton variant="outline" onClick={navigateToToday} className="text-sm">
               Today
             </ModernButton>
             <button
@@ -175,7 +172,7 @@ export function CalendarView({ contacts, onContactClick }: CalendarViewProps) {
         </div>
 
         <div className="flex items-center gap-2">
-          <ModernButton variant="primary" icon={Plus} className="text-sm">
+          <ModernButton variant="primary" className="text-sm">
             Schedule Activity
           </ModernButton>
         </div>

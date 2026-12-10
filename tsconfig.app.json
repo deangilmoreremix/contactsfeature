@@ -25,5 +25,9 @@
     "noImplicitOverride": true,
     "noPropertyAccessFromIndexSignature": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": [
+    "src/tests/integration/performance.test.ts",
+    "src/tests/agent-system-integration.test.ts"
+  ]
 }

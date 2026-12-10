@@ -20,6 +20,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Lint
         run: pnpm lint
+      - name: Typecheck (no new type errors beyond scripts/typecheck-baseline.json)
+        run: pnpm typecheck
       - name: Netlify function and endpoint contract tests
         run: pnpm test:functions
       - name: Build

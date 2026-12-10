@@ -10,7 +10,7 @@ import { ContactActions } from './ContactActions';
 import { AIInsightsPreview } from './AIInsightsPreview';
 import { ContactMetadata } from './ContactMetadata';
 import { CustomizableAIToolbar } from '../ui/CustomizableAIToolbar';
-import { AIErrorBoundary } from '../ui/ErrorBoundary';
+import { ErrorBoundary as AIErrorBoundary } from '../ui/ErrorBoundary';
 
 interface AIEnhancedContactCardProps {
   contact: Contact;
@@ -33,9 +33,7 @@ const AIEnhancedContactCardComponent: React.FC<AIEnhancedContactCardProps> = mem
   onEdit,
   onAnalyze,
   isAnalyzing = false,
-  variant = 'default',
-  density,
-  viewMode
+  variant = 'default'
 }) => {
   const [showActions, setShowActions] = useState(false);
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Contact } from '../../types/contact';
 import { SDRPersonaSelector } from '../contacts/SDRPersonaSelector';
 import { SDRButtonGroup } from '../deals/SDRButtonGroup';
@@ -17,9 +17,7 @@ import {
   Zap,
   Bot,
   Target,
-  Settings,
-  TrendingUp,
-  Activity
+  Settings
 } from 'lucide-react';
 
 interface SDRModalProps {

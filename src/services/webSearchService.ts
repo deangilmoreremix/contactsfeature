@@ -65,7 +65,7 @@ class WebSearchService {
     query: string,
     systemPrompt: string,
     userPrompt: string,
-    options: WebSearchOptions = {}
+    _options: WebSearchOptions = {}
   ): Promise<WebSearchResult> {
     const startTime = Date.now();
 

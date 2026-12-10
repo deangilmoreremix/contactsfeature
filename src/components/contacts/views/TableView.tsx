@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Contact } from '../../../types/contact';
 import { viewPreferencesService } from '../../../services/viewPreferences.service';
 import { GlassCard } from '../../ui/GlassCard';
+import { ModernButton } from '../../ui/ModernButton';
 import {
   ArrowUpDown,
   ArrowUp,
@@ -10,14 +11,7 @@ import {
   Star,
   CheckSquare,
   Square,
-  Download,
-  Trash2,
   ChevronDown,
-  Tag,
-  MoreHorizontal,
-  Flame,
-  Snowflake,
-  RefreshCw
 } from 'lucide-react';
 import { useContactStore } from '../../../hooks/useContactStore';
 import { useUpdateOneRecord } from '../../../hooks/useRecords';
@@ -50,9 +44,10 @@ const allColumns: ColumnDefinition[] = [
           alt={contact.name}
           className="w-8 h-8 rounded-full object-cover"
           onError={(e) => {
-            e.target.onerror = null;
-            e.target.src = 'https://images.pexels.com/photos/735911/pexels-photo-735911.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2';
-            e.target.style.opacity = '0.7';
+            const target = e.currentTarget;
+            target.onerror = null;
+            target.src = 'https://images.pexels.com/photos/735911/pexels-photo-735911.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2';
+            target.style.opacity = '0.7';
           }}
           loading="lazy"
         />
@@ -103,7 +98,7 @@ const allColumns: ColumnDefinition[] = [
         inactive: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400'
       };
       return (
-        <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${statusColors[value] || statusColors.inactive}`}>
+        <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${statusColors[value] || statusColors['inactive']}`}>
           {value}
         </span>
       );
@@ -231,7 +226,11 @@ export function TableView({ contacts, onContactClick }: TableViewProps) {
 
   const loadTablePreferences = async () => {
     try {
-      const prefs = await viewPreferencesService.getTableColumnPreferences();
+      const prefs = (await viewPreferencesService.getTableColumnPreferences()) as {
+        visible_columns: string[];
+        column_order: string[];
+        column_widths: Record<string, number>;
+      } | null;
       if (prefs) {
         setVisibleColumns(prefs.visible_columns);
         setColumnOrder(prefs.column_order);
@@ -276,22 +275,12 @@ export function TableView({ contacts, onContactClick }: TableViewProps) {
     });
   };
 
-  const updateContactField = async (contactId: string, field: string, rawValue: any) => {
-    const contact = contacts.find(c => c.id === contactId);
-    if (!contact) return;
-    const normalized = ['lead', 'prospect', 'customer', 'churned', 'active', 'pending', 'inactive'].includes(String(rawValue).toLowerCase())
-      ? String(rawValue).toLowerCase()
-      : rawValue;
-    const updates: Partial<Contact> = { [field]: normalized as any, updatedAt: new Date().toISOString() };
-    updateContact(contactId, updates);
-    updateRecord(contactId, updates);
-  };
-
   const bulkUpdateField = async (field: string, value: any) => {
     const ids = Array.from(selectedContacts);
-    if (!ids.length) return;
+    const firstId = ids[0];
+    if (!firstId) return;
     updateContact(field, value as any);
-    await updateRecord(ids[0], { [field]: value, updatedAt: new Date().toISOString() });
+    await updateRecord(firstId, { [field]: value, updatedAt: new Date().toISOString() });
     setSelectedContacts(new Set());
     setShowColumnConfig(false);
   };
@@ -306,9 +295,11 @@ export function TableView({ contacts, onContactClick }: TableViewProps) {
 
   const bulkExportSelected = () => {
     const selected = contacts.filter(c => selectedContacts.has(c.id));
-    const header = Object.keys(selected[0]).join(',');
+    const first = selected[0];
+    if (!first) return;
+    const header = Object.keys(first).join(',');
     const rows = selected.map(c => Object.values(c).map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
-    const blob = new Blob([header, ...rows].join('\n'), { type: 'text/csv' });
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -371,10 +362,10 @@ export function TableView({ contacts, onContactClick }: TableViewProps) {
                   <button onClick={bulkDeleteContacts} className="w-full text-left px-3 py-2 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md">Delete Selected</button>
                 </div>
               </GlassCard>
-              <ModernButton variant="primary" onClick={() => setShowColumnConfig(!showColumnConfig)} icon={MoreHorizontal} className="text-sm">Bulk Actions</ModernButton>
+              <ModernButton variant="primary" onClick={() => setShowColumnConfig(!showColumnConfig)} className="text-sm">Bulk Actions</ModernButton>
             </div>
           )}
-          <ModernButton variant="secondary" onClick={() => setShowColumnConfig(!showColumnConfig)} icon={Settings} className="text-sm">Columns</ModernButton>
+          <ModernButton variant="outline" onClick={() => setShowColumnConfig(!showColumnConfig)} className="text-sm">Columns</ModernButton>
         </div>
       </div>
 

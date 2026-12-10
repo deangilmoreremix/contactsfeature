@@ -131,6 +131,7 @@ class AITaskQueueService {
 
     for (let i = 0; i < this.queue.length && batch.length < maxBatchSize; i++) {
       const task = this.queue[i];
+      if (!task) continue;
       
       // Check if task can be added to current batch
       if (this.canBatchWith(task, batch)) {
@@ -148,6 +149,7 @@ class AITaskQueueService {
     
     // Can batch tasks of the same type with similar priority
     const firstTask = batch[0];
+    if (!firstTask) return true;
     return task.type === firstTask.type && 
            task.priority === firstTask.priority &&
            task.options.provider === firstTask.options.provider;
@@ -193,11 +195,12 @@ class AITaskQueueService {
       // Handle results
       results.forEach((result, index) => {
         const task = batch[index];
+        if (!task) return;
         
         if (result.success) {
           this.completeTask(task, result.data);
         } else {
-          this.failTask(task, result.error);
+          this.failTask(task, result.error ?? 'Task failed');
         }
       });
 
@@ -213,7 +216,7 @@ class AITaskQueueService {
     try {
       // Check rate limits for the provider that would be used
       const provider = batch[0]?.options.provider || 'auto';
-      const endpoint = this.getEndpointForTaskType(batch[0]?.type);
+      const endpoint = this.getEndpointForTaskType(batch[0]?.type ?? '');
       
       const rateCheck = await rateLimiter.checkLimit(
         `ai_${provider}`,
@@ -230,11 +233,12 @@ class AITaskQueueService {
   }
 
   private async executeBatch(batch: QueuedTask[]): Promise<Array<{ success: boolean; data?: any; error?: string }>> {
-    const taskType = batch[0].type;
+    const taskType = batch[0]?.type;
     
     // Progress tracking
     const updateProgress = (taskIndex: number, progress: number) => {
       const task = batch[taskIndex];
+      if (!task) return;
       task.progress = progress;
       if (task.callbacks.onProgress) {
         task.callbacks.onProgress(progress);
@@ -272,6 +276,7 @@ class AITaskQueueService {
     
     for (let i = 0; i < batch.length; i++) {
       const task = batch[i];
+      if (!task) continue;
       updateProgress(i, 25);
       
       try {
@@ -298,6 +303,7 @@ class AITaskQueueService {
     
     for (let i = 0; i < batch.length; i++) {
       const task = batch[i];
+      if (!task) continue;
       updateProgress(i, 30);
       
       try {
@@ -324,6 +330,7 @@ class AITaskQueueService {
     
     for (let i = 0; i < batch.length; i++) {
       const task = batch[i];
+      if (!task) continue;
       updateProgress(i, 20);
       
       try {
@@ -350,6 +357,7 @@ class AITaskQueueService {
     
     for (let i = 0; i < batch.length; i++) {
       const task = batch[i];
+      if (!task) continue;
       updateProgress(i, 15);
       
       try {
@@ -376,6 +384,7 @@ class AITaskQueueService {
     
     for (let i = 0; i < batch.length; i++) {
       const task = batch[i];
+      if (!task) continue;
       updateProgress(i, 35);
       
       try {

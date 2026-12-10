@@ -86,7 +86,7 @@ export class AgentCustomizationService {
     }
 
     // Modify user prompt template
-    let userPrompt = this.buildUserPrompt(contact, type, context, customization);
+    let userPrompt = this.buildUserPrompt(contact, type, context ?? '', customization);
     if (customization.customPrompts?.userPromptTemplate) {
       userPrompt = this.interpolateTemplate(
         customization.customPrompts.userPromptTemplate,

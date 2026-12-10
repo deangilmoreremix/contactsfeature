@@ -39,10 +39,6 @@ export interface AIProvider {
 
 class AIEnrichmentService {
   // AI calls are made server-side (ai-proxy / Supabase edge functions); no provider keys live in the browser.
-  private providers: AIProvider[] = [
-    { name: 'openai', enabled: true },
-  ];
-
   async enrichContactByEmail(
     email: string
   ): Promise<ContactEnrichmentData> {
@@ -398,11 +394,6 @@ class AIEnrichmentService {
       logger.error('Bulk contact enrichment failed', error as Error);
       throw error;
     }
-  }
-
-  // Providers are configured server-side, so enrichment is always attempted
-  private hasConfiguredProviders(): boolean {
-    return this.providers.some(p => p.enabled);
   }
 }
 

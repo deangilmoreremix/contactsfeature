@@ -94,7 +94,7 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
   const [analysisProgress, setAnalysisProgress] = useState<{current: number, total: number} | null>(null);
   const [aiResults, setAiResults] = useState<{success: number, failed: number} | null>(null);
   const [analyzingContactIds, setAnalyzingContactIds] = useState<string[]>([]);
-  const [isLoadingContacts, setIsLoadingContacts] = useState(false);
+  const [isLoadingContacts] = useState(false);
   
   // Modal States
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -437,12 +437,6 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     } finally {
       setIsClearingData(false);
     }
-  };
-
-  const handleAnalysisComplete = (results: any, content: any) => {
-    console.log('Analysis complete:', results, content);
-    // Here you could integrate with the CRM or show success message
-    setIsProductIntelligenceOpen(false);
   };
 
   // Export functionality

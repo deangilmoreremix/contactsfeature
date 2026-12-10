@@ -1,6 +1,5 @@
 import { authedFetch } from '../../utils/authedFetch';
 import React, { useState } from 'react';
-import { supabase } from '../../lib/supabase';
 import { analyticsService } from '../../services/analyticsService';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
@@ -126,23 +125,6 @@ export const DiscoveryQuestionsGenerator: React.FC<DiscoveryQuestionsGeneratorPr
       analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const getFocusAreas = (meetingType: string): string[] => {
-    switch (meetingType) {
-      case 'discovery':
-        return ['pain_points', 'goals', 'timeline', 'budget'];
-      case 'demo':
-        return ['current_solution', 'requirements', 'integration', 'training'];
-      case 'follow_up':
-        return ['feedback', 'objections', 'next_steps', 'timeline'];
-      case 'negotiation':
-        return ['terms', 'pricing', 'timeline', 'support'];
-      case 'closing':
-        return ['final_objections', 'implementation', 'success_metrics'];
-      default:
-        return ['general'];
     }
   };
 

@@ -39,7 +39,7 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
   onUpdate
 }) => {
   // Provide a default onUpdate function to handle cases where it's not provided
-  const handleUpdate: (id: string, updates: Partial<Contact>) => Promise<Contact> = onUpdate || ((id: string, updates: Partial<Contact>) => Promise.resolve(contact));
+  const handleUpdate: (id: string, updates: Partial<Contact>) => Promise<Contact> = onUpdate || ((_id: string, _updates: Partial<Contact>) => Promise.resolve(contact));
   // State management
   const { activeTab, changeTab } = useContactTabs('overview');
   const researchStatus = useResearchStatus();

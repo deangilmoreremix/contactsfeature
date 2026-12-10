@@ -1,5 +1,11 @@
-import { supabase } from "../../lib/supabase";
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { supabase as supabaseClient } from "../../lib/supabase";
 import { authedFetch } from '../../utils/authedFetch';
+
+// The shared client is not generated with a Database type, so table rows resolve to `never`.
+// Use a loosely-typed view of it for the autopilot_state table.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const supabase = supabaseClient as unknown as SupabaseClient<any, 'public', any>;
 
 export interface AutopilotState {
   leadId: string;
