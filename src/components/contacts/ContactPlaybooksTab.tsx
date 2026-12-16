@@ -28,7 +28,9 @@ interface ContactPlaybooksTabProps {
 type PlaybookView = 'home' | 'selector' | 'executor' | 'adaptive';
 
 export const ContactPlaybooksTab: React.FC<ContactPlaybooksTabProps> = ({
-  contact
+  contact,
+  setShowAPIConfig,
+  setShowAISettings
 }) => {
   const [currentView, setCurrentView] = useState<PlaybookView>('home');
   const [selectedPlaybook, setSelectedPlaybook] = useState<any>(null);

@@ -76,11 +76,13 @@ class FileStorageService {
       }
 
       // Generate unique file ID
-      const fileId = `${contactId}/${Date.now()}-${Math.random().toString(36).substr(2, 9)}-${file.name}`;
+      // Object path must be contacts/<contactId>/... (storage RLS checks the contact owner from it)
+      const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, '_');
+      const fileId = `${contactId}/${Date.now()}-${Math.random().toString(36).slice(2, 11)}-${safeName}`;
       const filePath = `contacts/${fileId}`;
 
       // Upload to Supabase Storage
-      const { data, error } = await supabase.storage
+      const { error } = await supabase.storage
         .from(this.BUCKET_NAME)
         .upload(filePath, file, {
           cacheControl: '3600',
@@ -119,18 +121,19 @@ class FileStorageService {
         .from('contact_files')
         .insert([fileMetadata])
         .select()
-        .single();
+        .maybeSingle();
 
-      if (dbError) {
-        logger.error('File metadata storage failed', dbError);
+      if (dbError || !insertedFile) {
+        // Do not report success for a file with no metadata row: remove the orphaned object
+        logger.error('File metadata storage failed', dbError ?? new Error('No row returned'));
+        await supabase.storage.from(this.BUCKET_NAME).remove([filePath]);
+        throw dbError ?? new Error('File metadata was not saved');
       }
 
-      const resultFileId = insertedFile?.id || fileId;
+      const resultFileId = insertedFile.id;
 
       // Cache file metadata
-      if (insertedFile) {
-        cacheService.setFileMetadata(resultFileId, insertedFile);
-      }
+      cacheService.setFileMetadata(resultFileId, insertedFile);
 
       logger.info('File uploaded successfully', { fileId: resultFileId, fileName: file.name });
 
@@ -141,7 +144,7 @@ class FileStorageService {
         fileSize: file.size,
         fileType: file.type,
         url: urlData.publicUrl,
-        uploadedAt: insertedFile?.created_at || new Date().toISOString()
+        uploadedAt: insertedFile.created_at || new Date().toISOString()
       };
 
     } catch (error) {
@@ -193,7 +196,7 @@ class FileStorageService {
         .maybeSingle();
 
       if (error || !data) {
-        logger.error('Failed to get file metadata', error);
+        logger.error('Failed to get file metadata', error ?? undefined);
         return null;
       }
 
@@ -280,7 +283,7 @@ class FileStorageService {
         .maybeSingle();
 
       if (fetchError || !fileData) {
-        logger.error('File not found for deletion', { fileId });
+        logger.error('File not found for deletion', undefined, { fileId });
         return false;
       }
 
@@ -327,7 +330,7 @@ class FileStorageService {
         .maybeSingle();
 
       if (error || !fileData) {
-        logger.error('File not found for download', { fileId });
+        logger.error('File not found for download', undefined, { fileId });
         return false;
       }
 
