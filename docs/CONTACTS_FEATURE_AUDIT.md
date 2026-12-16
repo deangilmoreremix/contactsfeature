@@ -1,0 +1,84 @@
+# Contacts and Contact Detail feature audit
+
+Scope: the contacts list (`ContactsModal`, List/Table/Kanban/Calendar/Dashboard/Timeline views, import/export, bulk actions) and the contact detail view (sidebar, header, and all 11 tabs), including every AI feature on them.
+
+Method: static read of every component, service, Netlify function, edge function and migration; fixes; then new tests. **Nothing was run against live OpenAI or a live Supabase project.** What *is* proven is in "What the tests prove".
+
+Status key: **Fixed** (changed and covered where noted), **Working** (read and found sound, not changed), **Left** (known, intentionally not changed).
+
+## Contacts list
+
+| Feature | Before | Now |
+|---|---|---|
+| Initial list | Never loaded from the database; always the built-in sample contacts | **Fixed.** Loads from Supabase (paged, "Load more"); labelled demo contacts only when signed out or the user has none |
+| Create / update | Worked, but a dev-only fallback showed success when the API failed | **Fixed.** Errors surface; no local fake success |
+| Delete (single, bulk, Clear Data) | Never reached the database; Clear Data claimed to | **Fixed.** Real deletes (`deleteContacts`, `clearAllContacts`) with confirmation |
+| Selection and bulk actions | List view selection hard-wired off; Add Tags was a dead button | **Fixed.** Selection shared by List and Table; Analyze, Export, Add Tags (persisted) and Delete work |
+| Table sort / bulk status+interest | Wrong sort direction; bulk update changed only the first row, through a camelCase path | **Fixed** |
+| Table row drag-reorder | Dispatched an event nothing listened to | **Fixed** (removed) |
+| Import CSV/XLSX | Lowercased headers dropped `firstName`/`lastName`; invented company/title/avatar; always reported success; silent local fallback | **Fixed.** Header aliases, no invented values, chunked import with real success/failure counts |
+| Search | Client search worked; server search broke on commas/parens | **Fixed** (term sanitised) |
+| Card AI Score button | Did not exist | **Fixed.** Scores via the real scorer and saves; failures save nothing |
+| Card Email / Call | `console.log` only | **Fixed.** `mailto:` / `tel:` |
+| Card "agent active" badge | Hard-coded true | **Fixed** (removed) |
+| AI Score All / Analyze Selected | One failed save lost the whole batch; no real progress | **Fixed.** Each save independent; real failure counts |
+| Timeline view | Invented events and text | **Fixed.** Real created/last-contact/updated/journey events or an empty state |
+| Kanban drag/drop, Calendar, view switching, Export (modal) | Read and sound | **Working** |
+| Kanban shows only 4 statuses | Contacts with `active`/`pending`/`inactive` appear in no column | **Left** (needs a product decision) |
+| Dashboard view statistics | Not audited in depth | **Left** |
+
+## Contact detail view
+
+| Tab / feature | Before | Now |
+|---|---|---|
+| Header Edit / Save / Cancel / Favorite | No-ops | **Fixed.** Edit mode saves changed fields; Favorite persists (`is_favorite`) |
+| Overview field editing, social links, custom fields | Stubs | **Fixed** |
+| Sidebar Call / SMS / Email, Files | Did nothing | **Fixed.** Open the call, SMS (device messaging app) and email dialogs; Files opens Journey. "AI Goals" external link removed |
+| Sidebar Enrich / AI Auto-Enrich / AI Web Research | Worked (earlier round) | **Working** |
+| Journey | Upload bucket not created by any migration; silent failures for demo contacts | **Fixed** (migration file for the bucket; visible errors; no events when every upload failed). File summaries: text/markdown/CSV/JSON only |
+| Analytics | Hard-coded KPIs, a placeholder backend call and a `test-contact-123` fallback | **Fixed.** KPIs come from this contact's real `activities` and journey rows, with "No data yet" states. Generate Predictions unchanged |
+| Communication (email, SMS, call, invite, proposal) | Worked | **Working** |
+| Communication Strategy | Always threw (placeholder backend) | **Fixed.** New `communication-strategy` Netlify function |
+| Automation | Local state seeded with sample rules, lost on close; Optimize faked a +10% result | **Fixed.** Rules persist in `contact_automations`; AI suggestions saved as inactive rules; Optimize removed |
+| Sales Intelligence | Deal Health used an invented deal; Run Analysis only logged | **Fixed.** Uses the contact's real deal plus a small form for value, close date and stakeholders |
+| Sales Intelligence tab opened | **Crashed** (`AgentButton` read `name` of an unexpected row) | **Fixed** (found by the browser test) |
+| Playbooks | Mock execution progress; Launch SDR was a stub | **Fixed.** Real progress in `contact_playbook_runs`; Launch opens the SDR modal |
+| AI Insights | Web research never reached generation; effect could loop on failure; errors only logged | **Fixed.** Context passed through; runs once per contact; error + Retry. Feedback is saved on this device only (no table column for it) |
+| Email tab | "Send" only opened Gmail | **Fixed.** Sends through `send-contact-email` (clear message when no email provider is configured); separate "Open in mail app". Schedule/Analytics sub-tabs removed (in-memory scheduler and mock history) |
+| AI Agents / SDR Agents | Save/Start failed (`ON CONFLICT` with no unique constraint) | **Fixed** in the migration file (dedupe + unique index); logic shared in `useContactAgentAutopilot` |
+| Rule-based edge functions presented as AI | `smart-score`, `contact-card-ai`, `contact-detail-ai`: no model, no auth | **Fixed.** `smart-score` requires sign-in and is labelled rule-based; the other two (no callers) deleted |
+
+Dead code removed: the 8 duplicate tabs in `modals/tabs`, `pages/Contacts.tsx`, `store/contactStore.ts`, `ContactAIToolbar`, `AIEnhancedContactCard` and its children, `InlineEditCell`, `EmailAnalytics`, `EmailScheduler`, `api/contactAgentSettings.ts`, and the placeholder `communication-manager`, `analytics-manager`, `contact-card-ai`, `contact-detail-ai` edge functions.
+
+Also fixed along the way: `lib/core/logger.ts` and `mcpExecutor.ts` read `process.env` in browser code, which throws at load.
+
+## What the tests prove
+
+`pnpm test:e2e:audit` (Playwright, real Chrome against the dev server) fakes a signed-in session and intercepts every Supabase and AI request. 10 tests:
+
+- contacts load from the REST endpoint with a Bearer token and show no demo banner
+- card Score sends an authenticated AI request with the contact in the payload, then saves `ai_score` through the contacts table; a 500 from the AI saves nothing and shows no score
+- select a card, Actions, Delete Selected issues a real DELETE
+- all 11 detail tabs open without a page error
+- Favorite persists; Enrich and AI Web Research make authenticated AI calls; AI Insights makes an authenticated call and shows an error when the backend fails
+- Analytics shows none of the old hard-coded numbers and never calls the placeholder function
+
+`pnpm test:functions` (Vitest) adds handler tests for the new Netlify functions, store tests (load, demo fallback, delete, chunked import, no fake success), playbook-run tests, and the `no-mock-ai` guard.
+
+This proves wiring, authentication, payload shape, persistence calls and error display. It does **not** prove the quality of live model output.
+
+## Before this works live
+
+1. **Apply the migrations** to the project that serves this app, in order: `20261210000000_create_contact_ai_result_tables.sql`, `20261211000000_product_intelligence_tables.sql`, `20261212000000_reconcile_contacts_columns.sql` (**before deploying this build**; contact writes are now snake_case), `20261213000000_contact_automations_and_storage.sql`. The last was run twice on a throwaway Postgres (dedupe, unique index, RLS, storage policies); the others were not all run. None has been applied to any project from here.
+2. **Netlify env:** `OPENAI_API_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SMARTCRM_MODEL` / `SMARTCRM_THINKING_MODEL` / `SMARTCRM_FAST_MODEL`, and `RESEND_API_KEY` or `SENDGRID_API_KEY` (+ `FROM_EMAIL`) for sending email.
+3. **Build env:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+4. **Supabase edge function secrets:** `OPENAI_API_KEY`, `SMARTCRM_MODEL`, `SMARTCRM_FAST_MODEL`; deploy the edge functions.
+5. **Smoke test once with a real user:** open a contact, then Score, Enrich, AI Web Research, AI Insights, Communication Strategy, Discovery Questions, and Send email; check the Netlify and Supabase logs for 200s.
+
+## Known limits
+
+- Live OpenAI/Supabase behaviour, realtime voice, Resend/SendGrid delivery and RLS against the real database are unverified.
+- `src/tests/edge-function-service.test.ts` has failing tests that call the real Supabase client without a mock; it is not part of `test:functions` and was not fixed.
+- The type-check gate allows the existing baseline; it now stands lower than before this work.
+- The `contact-files` bucket is public (matching `contact-attachments`); a private bucket with signed URLs would be a follow-up.
+- The CRM setup flow is still not transactional.

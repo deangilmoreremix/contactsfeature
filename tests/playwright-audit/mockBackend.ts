@@ -82,6 +82,10 @@ export const SCORE_JSON = JSON.stringify({
   confidence: 90
 });
 
+export const ENRICH_JSON = JSON.stringify({
+  name: 'Ada Lovelace', title: 'CTO', company: 'Analytical Engines', industry: 'Software', confidence: 80
+});
+
 export interface MockOptions {
   /** Make every AI endpoint fail with HTTP 500 */
   failAi?: boolean;
@@ -189,7 +193,13 @@ export async function installMocks(page: Page, options: MockOptions = {}) {
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
     if (options.failAi) return json(route, { error: 'upstream failure' }, 500);
     const name = new URL(request.url()).pathname.split('/').pop();
-    if (name === 'ai-proxy') return json(route, responsesPayload(SCORE_JSON));
+    if (name === 'ai-proxy') {
+      const body = (request.postDataJSON() ?? {}) as { api?: string };
+      if (body.api === 'chat') {
+        return json(route, { choices: [{ message: { role: 'assistant', content: ENRICH_JSON } }] });
+      }
+      return json(route, responsesPayload(SCORE_JSON));
+    }
     return json(route, { success: true, data: {} });
   });
 

@@ -37,8 +37,14 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
   const [executionResult, setExecutionResult] = useState<AgentExecutionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Use functionName if provided, otherwise use agentId as function name
-  const activeFunctionName = functionName || agentId;
+  // Netlify function behind each agent id when no explicit functionName is given
+  const AGENT_FUNCTIONS: Record<string, string> = {
+    'ai-ae-agent': 'run-ae-agent',
+    'ai-journeys-agent': 'lead-nurturing'
+  };
+  const activeFunctionName = functionName || AGENT_FUNCTIONS[agentId] || agentId;
+  // Readable label used when there is no agent_metadata row for this id
+  const fallbackAgent = { id: agentId, name: agentId.replace(/-agent$/, '').replace(/-/g, ' ') } as AgentConfig;
 
   // Load agent metadata when component mounts (only if no functionName)
   React.useEffect(() => {
@@ -56,18 +62,19 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
         .from('agent_metadata')
         .select('*')
         .eq('id', agentId)
-        .single();
+        .maybeSingle();
 
       if (error) throw error;
-      setAgent(data);
+      // No metadata row (or an unexpected shape): the button still works, labelled from the id
+      setAgent(data && typeof (data as AgentConfig).name === 'string' ? (data as AgentConfig) : fallbackAgent);
     } catch (err) {
       console.error('Failed to load agent metadata:', err);
-      setError('Failed to load agent');
+      setAgent(fallbackAgent);
     }
   };
 
   const handleExecuteAgent = async (input?: Record<string, any>) => {
-    if (!agent && !functionName) return;
+    if (!agent) return;
 
     setLoading(true);
     setError(null);
@@ -76,9 +83,9 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
     try {
       let result: AgentExecutionResult;
 
-      if (functionName) {
+      if (activeFunctionName) {
         // Call Netlify function directly
-        const response = await authedFetch(`/.netlify/functions/${functionName}`, {
+        const response = await authedFetch(`/.netlify/functions/${activeFunctionName}`, {
           method: 'POST',
           body: JSON.stringify({
             // Netlify agent functions read their options from the top level of the body
@@ -89,7 +96,7 @@ export const AgentButton: React.FC<AgentButtonProps> = ({
         });
 
         if (!response.ok) {
-          throw new Error(`Function ${functionName} failed: ${response.statusText}`);
+          throw new Error(`Function ${activeFunctionName} failed: ${response.statusText}`);
         }
 
         result = await response.json();

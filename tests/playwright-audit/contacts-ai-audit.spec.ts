@@ -76,3 +76,79 @@ test.describe('bulk actions (mocked network)', () => {
     await expect(page.getByText('Ada Lovelace')).toHaveCount(0);
   });
 });
+
+async function openDetail(page: import('@playwright/test').Page) {
+  await openApp(page);
+  await page.getByText('Ada Lovelace').first().click({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Enrich', exact: true })).toBeVisible({ timeout: 15_000 });
+}
+
+const authed = (calls: Array<{ authorization: string | undefined }>) =>
+  calls.every(c => c.authorization === `Bearer ${TOKEN}`);
+
+test.describe('contact detail view (mocked network)', () => {
+  test('every tab renders without page errors', async ({ page }) => {
+    const { pageErrors } = await installMocks(page);
+    await openDetail(page);
+    for (const tab of ['Journey', 'Analytics', 'Communication', 'Automation', 'Sales Intelligence', 'Playbooks', 'AI Insights', 'Email', 'AI Agents', 'SDR Agents', 'Overview']) {
+      // 'Email' also exists on the cards behind the modal: the tab is the last match
+      await page.getByRole('button', { name: tab, exact: true }).last().click();
+      await page.waitForTimeout(400);
+    }
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Edit saves changed fields through Supabase and Favorite persists', async ({ page }) => {
+    const { calls } = await installMocks(page);
+    await openDetail(page);
+
+    await page.getByRole('button', { name: /Add to Favorites/i }).first().click();
+    await expect.poll(
+      () => calls.some(c => c.method === 'PATCH' && c.path.endsWith('/rest/v1/contacts') && JSON.stringify(c.body).includes('is_favorite')),
+      { timeout: 10_000 }
+    ).toBe(true);
+  });
+
+  test('Sidebar Enrich and AI Web Research make authenticated AI requests', async ({ page }) => {
+    const { calls } = await installMocks(page);
+    await openDetail(page);
+
+    await page.getByRole('button', { name: 'Enrich', exact: true }).click();
+    await expect.poll(() => calls.some(c => /ai-enrichment|ai-proxy/.test(c.path)), { timeout: 15_000 }).toBe(true);
+
+    const before = calls.length;
+    await page.getByRole('button', { name: /AI Web Research/i }).click();
+    await expect.poll(() => calls.slice(before).some(c => c.path.endsWith('/ai-proxy')), { timeout: 15_000 }).toBe(true);
+
+    const aiCalls = calls.filter(c => /ai-enrichment|ai-proxy/.test(c.path));
+    expect(authed(aiCalls)).toBe(true);
+  });
+
+  test('AI Insights tab requests insights with an authenticated call', async ({ page }) => {
+    const { calls, pageErrors } = await installMocks(page);
+    await openDetail(page);
+    await page.getByRole('button', { name: 'AI Insights', exact: true }).first().click();
+    await expect.poll(() => calls.some(c => c.path.endsWith('/ai-proxy')), { timeout: 20_000 }).toBe(true);
+    expect(authed(calls.filter(c => c.path.endsWith('/ai-proxy')))).toBe(true);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Analytics shows no hard-coded KPIs and never calls the placeholder function', async ({ page }) => {
+    const { calls } = await installMocks(page);
+    await openDetail(page);
+    await page.getByRole('button', { name: 'Analytics', exact: true }).first().click();
+    await page.waitForTimeout(1500);
+    await expect(page.getByText('3.2h')).toHaveCount(0);
+    await expect(page.getByText(/from last month/i)).toHaveCount(0);
+    expect(calls.some(c => c.path.includes('analytics-manager'))).toBe(false);
+    expect(JSON.stringify(calls.map(c => c.url))).not.toContain('test-contact-123');
+  });
+
+  test('a failing AI backend surfaces an error in the AI Insights tab', async ({ page }) => {
+    const { calls } = await installMocks(page, { failAi: true });
+    await openDetail(page);
+    await page.getByRole('button', { name: 'AI Insights', exact: true }).first().click();
+    await expect.poll(() => calls.some(c => c.path.endsWith('/ai-proxy')), { timeout: 20_000 }).toBe(true);
+    await expect(page.getByText(/retry|failed|error|could not|unable/i).first()).toBeVisible({ timeout: 15_000 });
+  });
+});

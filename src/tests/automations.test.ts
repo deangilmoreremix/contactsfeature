@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { automationService } from '../services/automation.service';
 import { contactAPI } from '../services/contact-api.service';
+import { authedFetch } from '../utils/authedFetch';
 
 // Mock dependencies
 vi.mock('../services/contact-api.service');
+vi.mock('../utils/authedFetch', () => ({ authedFetch: vi.fn() }));
 vi.mock('../services/logger.service', () => ({
   logger: {
     info: vi.fn(),
@@ -15,6 +17,11 @@ vi.mock('../services/logger.service', () => ({
 describe('Automation Service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    // Restore spies (e.g. on getActiveAutomations) so they do not leak into later tests
+    vi.restoreAllMocks();
   });
 
   describe('processContactAutomation', () => {
@@ -75,20 +82,19 @@ describe('Automation Service', () => {
         updatedAt: '2024-01-01T00:00:00Z'
       }];
 
-      // Mock fetch for Netlify function call
-      global.fetch = vi.fn().mockResolvedValue({
+      // Mock the authenticated Netlify function call
+      vi.mocked(authedFetch).mockResolvedValue({
         ok: true,
         json: () => Promise.resolve({ success: true })
-      });
+      } as Response);
 
       vi.spyOn(automationService, 'getActiveAutomations').mockResolvedValue(mockAutomations);
 
       await automationService.processContactAutomation(mockContact, 'contact_created');
 
       expect(automationService.getActiveAutomations).toHaveBeenCalledWith('contact_created');
-      expect(global.fetch).toHaveBeenCalledWith('/.netlify/functions/send-contact-email', {
+      expect(authedFetch).toHaveBeenCalledWith('/.netlify/functions/send-contact-email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contact: mockContact,
           templateId: 'welcome',
