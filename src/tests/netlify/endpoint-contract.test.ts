@@ -48,7 +48,6 @@ const KNOWN_MISSING = new Set([
   'voice-agent',
   // Agent-framework tool definitions only (no UI caller); image/visual generation and semantic
   // search have no backend yet.
-  'gemini-image-generator',
   'semantic-search',
   'generate-demo-visuals',
   'contact-analytics',

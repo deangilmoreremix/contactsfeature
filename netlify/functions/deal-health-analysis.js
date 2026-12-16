@@ -35,9 +35,6 @@ const _handler = async (event) => {
       case 'openai':
         result = await analyzeWithOpenAI(deal, healthMetrics, analysisDepth, riskFactors);
         break;
-      case 'gemini':
-        result = await analyzeWithGemini(deal, healthMetrics, analysisDepth, riskFactors);
-        break;
       default:
         result = await analyzeWithOpenAI(deal, healthMetrics, analysisDepth, riskFactors);
     }
@@ -53,7 +50,7 @@ const _handler = async (event) => {
         recommendations: result.recommendations,
         next_actions: result.nextActions,
         health_trends: result.healthTrends,
-        ai_provider: aiProvider,
+        ai_provider: 'openai',
         created_at: new Date().toISOString()
       });
 
@@ -67,7 +64,7 @@ const _handler = async (event) => {
       body: JSON.stringify({
         success: true,
         data: result,
-        provider: aiProvider,
+        provider: 'openai',
         timestamp: new Date().toISOString()
       })
     };
@@ -142,7 +139,7 @@ Generate comprehensive health analysis with:
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: DEFAULT_MODEL,
+        model: require('./_userKey').currentAi().model,
         instructions: systemPrompt,
         input: userPrompt,
         text: { format: { type: "json_object" } }
@@ -171,79 +168,6 @@ Generate comprehensive health analysis with:
     };
   } catch (error) {
     console.error('OpenAI deal health analysis failed:', error);
-    throw error;
-  }
-}
-
-async function analyzeWithGemini(deal, healthMetrics, analysisDepth, riskFactors) {
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Gemini API key not configured');
-    }
-
-    const prompt = `Analyze the health of this deal:
-
-Deal: ${deal.name} at ${deal.company}
-Value: $${deal.value || 'TBD'}
-Stage: ${deal.stage}
-Metrics: ${JSON.stringify(healthMetrics)}
-
-Return JSON with healthScore, riskLevel, healthIndicators, riskFactors, recommendations, nextActions, and healthTrends.`;
-
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: prompt
-          }]
-        }],
-        generationConfig: {
-          temperature: 0.2,
-          topK: 32,
-          topP: 0.8,
-          maxOutputTokens: 1000
-        }
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gemini API error: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    const responseContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!responseContent) {
-      throw new Error('Invalid response from Gemini');
-    }
-
-    // Extract JSON from the response text
-    const jsonMatch = responseContent.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error('No JSON found in response');
-    }
-
-    const healthData = JSON.parse(jsonMatch[0]);
-
-    return {
-      healthScore: healthData.healthScore || 75,
-      riskLevel: healthData.riskLevel || 'medium',
-      healthIndicators: healthData.healthIndicators || [],
-      riskFactors: healthData.riskFactors || [],
-      recommendations: healthData.recommendations || [],
-      nextActions: healthData.nextActions || [],
-      healthTrends: healthData.healthTrends || [],
-      analysisDepth,
-      analyzed: new Date().toISOString()
-    };
-  } catch (error) {
-    console.error('Gemini deal health analysis failed:', error);
     throw error;
   }
 }

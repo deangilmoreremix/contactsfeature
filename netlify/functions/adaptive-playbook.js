@@ -57,7 +57,7 @@ function validateInput(contact, currentStage, businessGoals, automationType, pla
   }
 
   // Validate aiProvider
-  const validProviders = ['openai', 'gemini'];
+  const validProviders = ['openai'];
   if (!validProviders.includes(aiProvider)) {
     throw new Error(`Invalid aiProvider: must be one of ${validProviders.join(', ')}`);
   }
@@ -103,9 +103,6 @@ const _handler = async (event) => {
       case 'openai':
         result = await generateWithOpenAI(contact, currentStage, businessGoals, automationType, playbookType);
         break;
-      case 'gemini':
-        result = await generateWithGemini(contact, currentStage, businessGoals, automationType, playbookType);
-        break;
       default:
         result = await generateWithOpenAI(contact, currentStage, businessGoals, automationType, playbookType);
     }
@@ -119,7 +116,7 @@ const _handler = async (event) => {
       automation_sequence: result.automationSequence,
       triggers: result.triggers,
       conditions: result.conditions,
-      ai_provider: aiProvider,
+      ai_provider: 'openai',
       created_at: new Date().toISOString()
     };
 
@@ -137,7 +134,7 @@ const _handler = async (event) => {
       body: JSON.stringify({
         success: true,
         data: result,
-        provider: aiProvider,
+        provider: 'openai',
         timestamp: new Date().toISOString()
       })
     };
@@ -241,10 +238,9 @@ Generate a detailed sales playbook with the following structure:
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: 'gpt-5.2',
+        model: require('./_userKey').currentAi().model,
         instructions: systemPrompt,
         input: userPrompt,
-        temperature: 0.3,
         text: {
           format: {
             type: 'json_object'
@@ -295,86 +291,6 @@ Generate a detailed sales playbook with the following structure:
     };
   } catch (error) {
     console.error('OpenAI adaptive playbook generation failed:', error);
-    throw error;
-  }
-}
-
-async function generateWithGemini(contact, currentStage, businessGoals, automationType, playbookType) {
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Gemini API key not configured');
-    }
-
-    const prompt = `Create a ${playbookType} sales playbook for this contact:
-
-Contact: ${contact.name} at ${contact.company}
-Current Stage: ${currentStage}
-Business Goals: ${businessGoals.join(', ')}
-Playbook Type: ${playbookType}
-
-${getPlaybookTypeInstructions(playbookType)}
-
-Return JSON with strategy, phases, riskMitigation, successIndicators, competitivePositioning, and other playbook components.`;
-
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: prompt
-          }]
-        }],
-        generationConfig: {
-          temperature: 0.3,
-          topK: 32,
-          topP: 0.8,
-          maxOutputTokens: 1000
-        }
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gemini API error: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    const responseContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!responseContent) {
-      throw new Error('Invalid response from Gemini');
-    }
-
-    // Extract JSON from the response text
-    const jsonMatch = responseContent.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error('No JSON found in response');
-    }
-
-    const playbook = JSON.parse(jsonMatch[0]);
-
-    return {
-      strategy: playbook.strategy,
-      phases: playbook.phases || [],
-      riskMitigation: playbook.riskMitigation || [],
-      successIndicators: playbook.successIndicators || [],
-      competitivePositioning: playbook.competitivePositioning || {},
-      recommendedActions: playbook.recommendedActions || [],
-      automationSequence: playbook.automationSequence || [],
-      triggers: playbook.triggers || [],
-      conditions: playbook.conditions || [],
-      successMetrics: playbook.successMetrics || [],
-      fallbackActions: playbook.fallbackActions || [],
-      currentStage,
-      automationType,
-      generated: new Date().toISOString()
-    };
-  } catch (error) {
-    console.error('Gemini adaptive playbook generation failed:', error);
     throw error;
   }
 }

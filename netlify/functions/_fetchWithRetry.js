@@ -73,8 +73,9 @@ async function callOpenAI(messages, config = {}) {
   const { apiKey, model: userModel } = require('./_userKey').currentAi();
 
   const model = config.model || userModel || process.env.SMARTCRM_MODEL || 'gpt-5.2';
-  const temperature = config.temperature ?? 0.7;
-  const maxTokens = config.maxTokens ?? 1000;
+  // GPT-5.x reasoning models reject temperature/top_p and `max_tokens`; reasoning tokens also
+  // count against the cap, so keep a floor high enough to leave room for the answer.
+  const maxTokens = Math.min(Math.max(Number(config.maxTokens) || 1000, 2000), 8000);
 
   const response = await fetchWithRetry(
     'https://api.openai.com/v1/chat/completions',
@@ -87,8 +88,7 @@ async function callOpenAI(messages, config = {}) {
       body: JSON.stringify({
         model,
         messages,
-        temperature,
-        max_tokens: maxTokens,
+        max_completion_tokens: maxTokens,
       }),
     },
     { maxRetries: 2, timeoutMs: 45000, baseDelayMs: 2000 }

@@ -84,7 +84,6 @@ export interface OpenAIResponsesResponse {
 }
 
 class AgentFramework {
-  private readonly GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-exp:generateContent';
 
   /**
    * Execute an agent using OpenAI Responses API
@@ -346,7 +345,7 @@ class AgentFramework {
     const toolDefinitions: Record<string, any> = {
       'ai-enrichment': {
         name: 'ai-enrichment',
-        description: 'AI contact scoring and lead qualification using GPT-4 and Gemini',
+        description: 'AI contact scoring and lead qualification using GPT-5.2',
         parameters: {
           type: 'object',
           properties: {
@@ -371,7 +370,7 @@ class AgentFramework {
       },
       'generate-demo-visuals': {
         name: 'generate-demo-visuals',
-        description: 'Generate presentation visuals using Gemini 2.5 Flash',
+        description: 'Generate presentation visuals using OpenAI image generation',
         parameters: {
           type: 'object',
           properties: {
@@ -609,9 +608,9 @@ class AgentFramework {
         return await this.callNetlifyFunction('email-composer', args);
 
       case 'generate-demo-visuals':
-        return await this.callNetlifyFunction('gemini-image-generator', {
+        return await this.callNetlifyFunction('openai-image', {
           prompt: args?.prompt || '',
-          variants: 3,
+          variants: 1,
           aspect_ratio: '16:9',
           contact_id: args?.contact_id,
           deal_id: args?.deal_id,

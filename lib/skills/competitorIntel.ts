@@ -1,4 +1,4 @@
-import { callGemini } from "../core/callGemini";
+import { callModel } from "../core/callModel";
 import { Skill } from "./types";
 
 export const competitorIntelSkill: Skill = {
@@ -22,8 +22,8 @@ Task:
 Return a concise summary with bullet points.
     `;
 
-    const res = await callGemini(prompt, {
-      model: "gemini-1.5-pro"
+    const res = await callModel(prompt, {
+      model: "gpt-5.2"
     });
 
     return res;

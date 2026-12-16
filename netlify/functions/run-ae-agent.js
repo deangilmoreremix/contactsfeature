@@ -147,7 +147,7 @@ exports.handler = async (event, context) => {
       };
     }
 
-    const model = process.env.SMARTCRM_MODEL || 'gpt-5.2';
+    const model = require('./_userKey').currentAi().model;
     const aiResponse = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -163,8 +163,7 @@ exports.handler = async (event, context) => {
           },
           { role: 'user', content: prompt }
         ],
-        temperature: 0.5,
-        max_tokens: 2000
+        max_completion_tokens: 4000
       })
     });
 

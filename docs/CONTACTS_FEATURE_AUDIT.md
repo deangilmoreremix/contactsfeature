@@ -95,3 +95,35 @@ The platform holds no OpenAI key. Each user adds theirs under Settings -> AI Set
 - The type-check gate allows the existing baseline; it now stands lower than before this work.
 - The `contact-files` bucket is public (matching `contact-attachments`); a private bucket with signed URLs would be a follow-up.
 - The CRM setup flow is still not transactional.
+
+## OpenAI compatibility audit (BYOK, OpenAI only)
+
+Goal: every feature must work with only a user's own OpenAI key. Static audit of Netlify functions, edge
+functions, shared `lib/` code and browser call sites; fixes below. **Nothing was run against live OpenAI.**
+
+| Finding | Fix |
+|---|---|
+| `callOpenAI` (used by ~20 SDR/agent functions, autopilot, inbound webhook) and `run-ae-agent` sent `temperature` and `max_tokens`, which GPT-5.x rejects | Removed `temperature`; `max_tokens` -> `max_completion_tokens` (floor 2000 because reasoning tokens count against the cap) |
+| 4 Responses-API functions sent `temperature` | Removed |
+| `lead-nurturing`, `sales-forecasting`, `_validation` hard-coded `gpt-4o` | Use the caller's chosen model (GPT-5.2 family) |
+| 7 functions had Gemini as alternate/fallback and needed a server `GEMINI_API_KEY` | Gemini branches removed; OpenAI only (`ai_provider: 'openai'`) |
+| Image generation was Gemini only: browser `VITE_GEMINI_API_KEY`, and the `gemini-image-generator` edge function returned `placeholder.com` URLs (a silent mock) | New `openai-image` Netlify function and `_shared/images.ts`: `gpt-image-1` (edits when seeds are given), `dall-e-3` fallback for plain generation. Placeholder function deleted. `GeminiImageModal`, `imageAgentService`, `agentFramework`, `ai-ae`, `email-composer` all use it |
+| Settings pickers and `api.config.ts` listed gpt-4o / gpt-3.5 / Gemini, and read `VITE_GEMINI_API_KEY` / `VITE_ANTHROPIC_API_KEY` in the browser | GPT-5.2 family only; Gemini and Anthropic providers disabled, browser keys removed |
+| `lib/core/callGemini.ts` (Gemini SDK at import time) used by two skills | Replaced by `lib/core/callModel.ts` (via `ai-proxy`); `callGemini.ts` deleted |
+| `src/lib/outboundAgent.ts` and `src/agents/runOutboundAgent.ts` used `openai('gpt-4o')` from the browser and had no importers | Deleted |
+
+Guards (in `src/tests/byok-guard.test.ts`): no Gemini endpoints/keys/SDK, no `temperature`/`max_tokens`/`top_p` in
+server code that calls `api.openai.com`, no pre-GPT-5 chat model literals in server code.
+New tests: `src/tests/netlify/openai-image.test.ts` (auth, 428 without a key, user's key used, dall-e-3 fallback,
+edits with seeds, seed validation, upstream 401, key never returned).
+
+**Caveats**
+- `gpt-image-1` needs a verified OpenAI organization. Without it, generation falls back to `dall-e-3`; editing with
+  seed images returns a clear 403 message.
+- Image generation costs the user's credits per image.
+- SDR agents keep per-task model routing, so the user's chosen model applies to proxy/structured-JSON paths.
+- Audio (`whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-tts`) and the realtime model
+  (`SMARTCRM_REALTIME_MODEL`) are OpenAI models but were not verified; the `lib/voice` helpers are not wired to a
+  server function.
+- `@google/generative-ai` is still in `package.json` (unused); remove it with `pnpm remove` when you can refresh
+  the lockfile.

@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireUser } from "../_shared/auth.ts";
 import { requireUserAi, keyRejectedResponse } from "../_shared/userKey.ts";
+import { generateImages } from "../_shared/images.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -134,30 +135,12 @@ Be specific and actionable in your response.`;
     // Generate demo visuals if requested
     if (generate_images) {
       try {
-        const imageResponse = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/gemini-image-generator`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': req.headers.get('Authorization') || '',
-          },
-          body: JSON.stringify({
-            prompt: custom_prompt || `Create professional demo visuals for ${action}. Business presentation style, modern design, suitable for sales demos.`,
-            variants: 3,
-            aspect_ratio: '16:9',
-            deal_id,
-            contact_id,
-            agent_id: 'ai-ae-agent',
-            feature: 'demo-visuals',
-            format: 'presentation'
-          })
-        });
-
-        if (imageResponse.ok) {
-          const imageResult = await imageResponse.json();
-          if (imageResult.success) {
-            generatedImages = imageResult.images;
-          }
-        }
+        generatedImages = await generateImages(
+          openaiApiKey,
+          custom_prompt || `Create professional demo visuals for ${action}. Business presentation style, modern design, suitable for sales demos.`,
+          "1536x1024",
+          1,
+        );
       } catch (imageError) {
         console.warn('Demo visual generation failed:', imageError);
         // Continue without images - don't fail the whole request

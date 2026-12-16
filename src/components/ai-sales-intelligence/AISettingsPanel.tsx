@@ -5,7 +5,7 @@ import { ModernButton } from '../ui/ModernButton';
 import { Settings, Brain, Zap, Clock, Target, Save, RotateCcw } from 'lucide-react';
 
 interface AISettings {
-  model: 'gpt-4o' | 'gpt-4' | 'gpt-3.5-turbo' | 'gemini-1.5-flash' | 'gemini-1.5-pro' | 'gpt-5.2';
+  model: 'gpt-5.2' | 'gpt-5.2-thinking' | 'gpt-5.2-instant' | 'gpt-5.2-pro';
   temperature: number;
   maxTokens: number;
   responseStyle: 'concise' | 'detailed' | 'comprehensive';
@@ -24,7 +24,7 @@ interface AISettingsPanelProps {
 }
 
 const defaultSettings: AISettings = {
-  model: 'gpt-4o',
+  model: 'gpt-5.2',
   temperature: 0.3,
   maxTokens: 1000,
   responseStyle: 'detailed',
@@ -160,12 +160,10 @@ export const AISettingsPanel: React.FC<AISettingsPanelProps> = ({
                 onChange={(e) => updateSetting('model', e.target.value as AISettings['model'])}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
               >
-                <option value="gpt-5.2">GPT-5.2 (Latest)</option>
-                <option value="gpt-4o">GPT-4o (Recommended)</option>
-                <option value="gpt-4">GPT-4</option>
-                <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
-                <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
-                <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
+                <option value="gpt-5.2">GPT-5.2 (Recommended)</option>
+                <option value="gpt-5.2-thinking">GPT-5.2 Thinking</option>
+                <option value="gpt-5.2-instant">GPT-5.2 Instant</option>
+                <option value="gpt-5.2-pro">GPT-5.2 Pro</option>
               </select>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 Choose the AI model for generating content

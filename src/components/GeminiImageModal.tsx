@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 // Google Generative AI is optional - imported dynamically to prevent crashes
 import { ModernButton } from './ui/ModernButton';
 import { GlassCard } from './ui/GlassCard';
@@ -19,6 +19,7 @@ import {
   type HistoryEntry,
 } from "../lib/history";
 import { imageStorageService, type SavedImage } from "../services/imageStorage.service";
+import { authedFetch } from "../utils/authedFetch";
 import { SavedImagesGallery } from "./SavedImagesGallery";
 import {
   X,
@@ -47,7 +48,7 @@ import {
 } from 'lucide-react';
 
 /** --- CONFIG --- */
-const MODEL = "gemini-2.5-flash-image-preview";
+const MODEL = "gpt-image-1"; // OpenAI image model, run server-side with the user's own key
 
 interface StreamingUpdate {
   type: 'progress' | 'image' | 'complete' | 'error';
@@ -70,20 +71,6 @@ async function fileToDataUrl(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
   const base64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
   return `data:${file.type || "image/png"};base64,${base64}`;
-}
-
-/** Utility: convert dataURL -> inlineData parts */
-async function dataUrlToInlineData(dataUrl: string) {
-  const res = await fetch(dataUrl);
-  const blob = await res.blob();
-  const ab = await blob.arrayBuffer();
-  const base64 = btoa(String.fromCharCode(...new Uint8Array(ab)));
-  return {
-    inlineData: {
-      mimeType: blob.type || "image/png",
-      data: base64,
-    },
-  };
 }
 
 /** Utility: trigger download of data URL as file */
@@ -135,26 +122,7 @@ export default function GeminiImageModal({ open, onClose, contactData }: Props) 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamingControllerRef = useRef<AbortController | null>(null);
 
-  // Cached AI client for image generation - lazily initialized
-let aiClient: any = null;
-const getAIClient = async () => {
-  if (aiClient) return aiClient;
-  try {
-    const key = import.meta.env['VITE_GEMINI_API_KEY'];
-    if (!key) {
-      console.warn('VITE_GEMINI_API_KEY not configured - image generation disabled');
-      return null;
-    }
-    const { GoogleGenerativeAI } = await import("@google/generative-ai");
-    aiClient = new GoogleGenerativeAI(key);
-    return aiClient;
-  } catch (e) {
-    console.warn('Google Generative AI not available - image generation disabled', e);
-    return null;
-  }
-};
 
-const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
 
   // init / reset
   useEffect(() => {
@@ -238,15 +206,6 @@ const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
 
   // Enhanced streaming generation with collaborative features
   async function generate(runFromHistoryId?: string, onProgress?: (update: StreamingUpdate) => void) {
-    // Lazily get AI client
-    const ai = await getAIClient();
-    if (!ai) {
-      setError('Google Generative AI is not available. Please configure VITE_GEMINI_API_KEY.');
-      setLoading(false);
-      onProgress?.({ type: 'error', error: 'Google Generative AI not configured' });
-      return;
-    }
-
     setLoading(true);
     setError(null);
     setImages([]);
@@ -281,14 +240,24 @@ const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
     }
 
     try {
-      const contents: any[] = [{ text: promptText }];
-      if (seeds.length) {
-        const inlines = await Promise.all(seeds.map(dataUrlToInlineData));
-        contents.push(...inlines);
-      }
-
       const outs: string[] = [];
-      const model = ai.getGenerativeModel({ model: MODEL });
+      // One image per call so progress can stream per variant. The server holds the user's key.
+      const generateOne = async (): Promise<string[]> => {
+        const res = await authedFetch('/.netlify/functions/openai-image', {
+          method: 'POST',
+          body: JSON.stringify({
+            prompt: promptText,
+            aspect_ratio: aspect,
+            variants: 1,
+            seeds,
+            feature,
+            format,
+          }),
+        });
+        const data = await res.json().catch(() => ({})) as { success?: boolean; error?: string; images?: Array<{ url: string }> };
+        if (!res.ok || !data.success) throw new Error(data.error || 'Image generation failed');
+        return (data.images || []).map((img) => img.url);
+      };
 
       if (isStreamingMode) {
         // Streaming generation with progress updates
@@ -303,22 +272,15 @@ const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
           onProgress?.({ type: 'progress', progress });
 
           try {
-            const res = await model.generateContent(contents);
-            const parts = res?.response?.candidates?.[0]?.content?.parts || [];
+            for (const imageData of await generateOne()) {
+              outs.push(imageData);
 
-            for (const p of parts) {
-              if (p?.inlineData?.data) {
-                const mime = p.inlineData.mimeType || "image/png";
-                const imageData = `data:${mime};base64,${p.inlineData.data}`;
-                outs.push(imageData);
-
-                // Stream individual image completion
-                onProgress?.({
-                  type: 'image',
-                  imageData,
-                  variantIndex: i
-                });
-              }
+              // Stream individual image completion
+              onProgress?.({
+                type: 'image',
+                imageData,
+                variantIndex: i
+              });
             }
           } catch (variantError) {
             console.warn(`Variant ${i + 1} failed:`, variantError);
@@ -335,14 +297,7 @@ const ai = useMemo(() => null, []); // Will be lazily initialized in generate()
       } else {
         // Regular batch generation
         for (let i = 0; i < Math.max(1, Math.min(6, variants)); i++) {
-          const res = await model.generateContent(contents);
-          const parts = res?.response?.candidates?.[0]?.content?.parts || [];
-          for (const p of parts) {
-            if (p?.inlineData?.data) {
-              const mime = p.inlineData.mimeType || "image/png";
-              outs.push(`data:${mime};base64,${p.inlineData.data}`);
-            }
-          }
+          outs.push(...(await generateOne()));
         }
       }
 

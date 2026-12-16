@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { authedFetch } from '../utils/authedFetch';
 import { logger } from './logger.service';
 import { imageStorageService, type SavedImage } from './imageStorage.service';
 
@@ -46,7 +47,7 @@ export interface AgentImageContext {
 }
 
 class ImageAgentService {
-  private readonly GEMINI_FUNCTION_URL = '/.netlify/functions/gemini-image-generator';
+  private readonly IMAGE_FUNCTION_URL = '/.netlify/functions/openai-image';
 
   /**
    * Generate images for AI AE Agent (demo visuals)
@@ -262,12 +263,9 @@ class ImageAgentService {
         throw new Error('User must be authenticated');
       }
 
-      const response = await fetch(this.GEMINI_FUNCTION_URL, {
+      // authedFetch adds the session token and turns a missing OpenAI key into a clear error.
+      const response = await authedFetch(this.IMAGE_FUNCTION_URL, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`
-        },
         body: JSON.stringify(request)
       });
 

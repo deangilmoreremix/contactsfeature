@@ -251,7 +251,7 @@ export const SavedImagesGallery: React.FC<SavedImagesGalleryProps> = ({
                         <div className="mt-1">
                           <span className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 text-green-800 text-xs rounded-full">
                             <Sparkles className="w-3 h-3" />
-                            Gemini {image.metadata.gemini_model.replace('gemini-2.5-flash-image-preview', '2.5 Flash')}
+                            {image.metadata.gemini_model.replace('gemini-2.5-flash-image-preview', 'Gemini 2.5 Flash')}
                           </span>
                         </div>
                       )}
@@ -343,7 +343,7 @@ export const SavedImagesGallery: React.FC<SavedImagesGalleryProps> = ({
                     {selectedImage.metadata.gemini_model && (
                       <div>
                         <span className="text-gray-500">Model:</span>
-                        <span className="ml-2 font-medium">Gemini {selectedImage.metadata.gemini_model.replace('gemini-2.5-flash-image-preview', '2.5 Flash')}</span>
+                        <span className="ml-2 font-medium">{selectedImage.metadata.gemini_model.replace('gemini-2.5-flash-image-preview', 'Gemini 2.5 Flash')}</span>
                       </div>
                     )}
                   </div>

@@ -841,7 +841,7 @@ describe('SmartCRM Agent System - Integration Test Guide', () => {
       expect(result).toBeDefined();
       expect(result.response.tool_calls).toBeDefined();
       expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/.netlify/functions/gemini-image-generator'),
+        expect.stringContaining('/.netlify/functions/openai-image'),
         expect.any(Object)
       );
     });

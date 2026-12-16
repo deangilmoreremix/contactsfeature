@@ -54,6 +54,45 @@ describe('BYOK guard: no platform OpenAI key', () => {
   });
 });
 
+describe('OpenAI-only guard', () => {
+  it('no code calls Gemini or reads a Gemini key', () => {
+    const offenders: string[] = [];
+    for (const dir of ['netlify/functions', 'supabase/functions', 'lib', 'src']) {
+      for (const file of walk(path.join(ROOT, dir))) {
+        const text = readFileSync(file, 'utf8');
+        if (/generativelanguage\.googleapis\.com|GEMINI_API_KEY|@google\/generative-ai/.test(text)) {
+          offenders.push(path.relative(ROOT, file));
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('request bodies sent to api.openai.com carry no GPT-5-incompatible params', () => {
+    const offenders: string[] = [];
+    for (const dir of ['netlify/functions', 'supabase/functions']) {
+      for (const file of walk(path.join(ROOT, dir))) {
+        const text = readFileSync(file, 'utf8');
+        if (!text.includes('api.openai.com')) continue;
+        const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+        if (/\btemperature\s*:|\bmax_tokens\s*:|\btop_p\s*:/.test(code)) offenders.push(path.relative(ROOT, file));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('no server code hard-codes a pre-GPT-5 chat model', () => {
+    const offenders: string[] = [];
+    for (const dir of ['netlify/functions', 'supabase/functions']) {
+      for (const file of walk(path.join(ROOT, dir))) {
+        const text = readFileSync(file, 'utf8');
+        if (/['"]gpt-(4o|4o-mini|4-turbo|4\.1|3\.5-turbo)['"]/.test(text)) offenders.push(path.relative(ROOT, file));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('authedFetch BYOK handling', () => {
   beforeEach(() => {
     vi.resetModules();

@@ -253,7 +253,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, i
                       >
                         <option value="auto">Auto (Recommended)</option>
                         <option value="openai">OpenAI (your key)</option>
-                        <option value="gemini">Google Gemini</option>
                       </select>
                     </div>
 

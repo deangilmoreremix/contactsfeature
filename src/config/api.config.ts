@@ -112,49 +112,45 @@ const config: ApiConfig = {
       },
       capabilities: ['enrichment', 'analysis', 'categorization', 'tagging', 'chat', 'completion'],
       priority: 1,
-      defaultModel: 'gpt-4o',
+      defaultModel: 'gpt-5.2',
       models: [
         {
-          id: 'gpt-4o',
-          name: 'GPT-4 Omni',
+          id: 'gpt-5.2',
+          name: 'GPT-5.2',
           capabilities: ['chat', 'completion', 'analysis', 'enrichment'],
           maxTokens: 128000,
-          costPer1kTokens: 0.005,
-          description: 'Most capable GPT-4 model with vision and advanced reasoning'
+          description: 'Default balanced model'
         },
         {
-          id: 'gpt-4o-mini',
-          name: 'GPT-4 Omni Mini',
+          id: 'gpt-5.2-thinking',
+          name: 'GPT-5.2 Thinking',
+          capabilities: ['chat', 'completion', 'analysis', 'enrichment'],
+          maxTokens: 128000,
+          description: 'Deep reasoning for SDR, research and analysis'
+        },
+        {
+          id: 'gpt-5.2-instant',
+          name: 'GPT-5.2 Instant',
           capabilities: ['chat', 'completion', 'analysis'],
           maxTokens: 128000,
-          costPer1kTokens: 0.00015,
-          description: 'Faster and cheaper GPT-4 model for most tasks'
+          description: 'Fast model for summaries and UI helpers'
         },
         {
-          id: 'gpt-4-turbo',
-          name: 'GPT-4 Turbo',
-          capabilities: ['chat', 'completion', 'analysis'],
+          id: 'gpt-5.2-pro',
+          name: 'GPT-5.2 Pro',
+          capabilities: ['chat', 'completion', 'analysis', 'enrichment'],
           maxTokens: 128000,
-          costPer1kTokens: 0.01,
-          description: 'High-performance GPT-4 model with latest training data'
-        },
-        {
-          id: 'gpt-3.5-turbo',
-          name: 'GPT-3.5 Turbo',
-          capabilities: ['chat', 'completion'],
-          maxTokens: 16385,
-          costPer1kTokens: 0.0005,
-          description: 'Fast and efficient model for simple tasks'
+          description: 'Heavy analytics (slower, costlier)'
         }
       ],
     },
     
     gemini: {
       name: 'Google Gemini & Gemma',
-      enabled: !!import.meta.env.VITE_GEMINI_API_KEY,
-      apiKey: import.meta.env.VITE_GEMINI_API_KEY,
+      // Not used: the app is OpenAI-only (BYOK). Provider kept only so the config type stays stable.
+      enabled: false,
       endpoint: {
-        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        baseURL: '',
         timeout: 45000,
         retries: 2,
         rateLimit: {
@@ -254,7 +250,6 @@ const config: ApiConfig = {
     anthropic: {
       name: 'Anthropic Claude',
       enabled: false,
-      apiKey: import.meta.env.VITE_ANTHROPIC_API_KEY,
       endpoint: {
         baseURL: 'https://api.anthropic.com/v1',
         timeout: 45000,

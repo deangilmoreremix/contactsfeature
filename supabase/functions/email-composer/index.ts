@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireUser } from "../_shared/auth.ts";
 import { requireUserAi, keyRejectedResponse } from "../_shared/userKey.ts";
+import { generateImages } from "../_shared/images.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -183,29 +184,12 @@ Return ONLY valid JSON, no other text.`;
     // Generate email banner images if requested
     if (generateImages) {
       try {
-        const imageResponse = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/gemini-image-generator`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': req.headers.get('Authorization') || '',
-          },
-          body: JSON.stringify({
-            prompt: `Create a professional email banner for ${contact.company} ${purpose} campaign. ${tone} style, suitable for email headers. Company: ${contact.company}, Industry: ${contact.industry || 'general'}. Make it visually appealing and brand-appropriate.`,
-            variants: 2,
-            aspect_ratio: '3:1',
-            contact_id: contact.id,
-            agent_id: 'email-composer',
-            feature: 'email-banners',
-            format: 'banner'
-          })
-        });
-
-        if (imageResponse.ok) {
-          const imageResult = await imageResponse.json();
-          if (imageResult.success) {
-            generatedImages = imageResult.images;
-          }
-        }
+        generatedImages = await generateImages(
+          openaiApiKey,
+          `Create a professional email banner for ${contact.company} ${purpose} campaign. ${tone} style, suitable for email headers. Company: ${contact.company}, Industry: ${contact.industry || 'general'}. Make it visually appealing and brand-appropriate.`,
+          "1536x1024",
+          1,
+        );
       } catch (imageError) {
         console.warn('Email banner generation failed:', imageError);
         // Continue without images - don't fail the whole request
