@@ -8,6 +8,7 @@ import { ContactDetailView } from './ContactDetailView';
 import { ImportContactsModal } from './ImportContactsModal';
 import { NewContactModal } from './NewContactModal';
 import { SettingsModal } from './SettingsModal';
+import { AiKeyBanner } from '../settings/AiKeyBanner';
 import { ProductIntelligenceModal } from '../product-intelligence/ProductIntelligenceModal';
 import { EmailAgentsModal } from './EmailAgentsModal';
 import { SDRModal } from './SDRModal';
@@ -428,7 +429,15 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     setIsNewContactModalOpen(false);
   };
 
+  const [settingsTab, setSettingsTab] = useState<'general' | 'ai'>('general');
+
   const handleSettingsClick = () => {
+    setSettingsTab('general');
+    setIsSettingsModalOpen(true);
+  };
+
+  const handleOpenAiKeySettings = () => {
+    setSettingsTab('ai');
     setIsSettingsModalOpen(true);
   };
 
@@ -1015,6 +1024,7 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
               </div>
             ) : (
               <>
+                <AiKeyBanner active={isOpen} onOpenSettings={handleOpenAiKeySettings} />
                 {isDemo && (
                   <div className="mb-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm dark:bg-amber-900/20 dark:border-amber-700 dark:text-amber-200">
                     You are viewing demo contacts. AI features run for real on them, but edits are not saved. Add or import a contact to start your own list.
@@ -1083,6 +1093,7 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
       <SettingsModal
         isOpen={isSettingsModalOpen}
         onClose={handleSettingsModalClose}
+        initialTab={settingsTab}
       />
 
       {/* AI Product Intelligence Modal */}

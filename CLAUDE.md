@@ -108,7 +108,7 @@ Each SDR agent follows this pattern:
 - CORS headers on every response
 - Input validation with early returns
 - Supabase queries use `.maybeSingle()` not `.single()`
-- OpenAI calls via fetch to `https://api.openai.com/v1/chat/completions`
+- OpenAI calls use the signed-in user's own key: wrap the handler in `withAiAuth` and read it with `currentAi()` (never `process.env.OPENAI_API_KEY`)
 - JSON response parsing with regex fallback
 
 **Supabase Edge Functions** (`supabase/functions/`):
@@ -159,7 +159,7 @@ Located in `src/components/sdr/` with corresponding Netlify functions:
 ## Environment Variables
 
 Required in `.env`:
-- `OPENAI_API_KEY` -- GPT-5.2 API access
+- `KEY_ENCRYPTION_SECRET` -- 32 random bytes (base64) used to encrypt each user's own OpenAI key. The app is BYOK: there is no platform `OPENAI_API_KEY`; users add theirs in Settings -> AI (stored in `user_ai_keys`, read only by server functions via `currentAi()` / `getUserAi()`)
 - `VITE_SUPABASE_URL` / `SUPABASE_URL` -- Supabase project URL
 - `VITE_SUPABASE_ANON_KEY` / `SUPABASE_ANON_KEY` -- Supabase anonymous key
 - `SUPABASE_SERVICE_ROLE_KEY` -- Server-side Supabase access (Netlify env only)

@@ -67,13 +67,26 @@ Also fixed along the way: `lib/core/logger.ts` and `mcpExecutor.ts` read `proces
 
 This proves wiring, authentication, payload shape, persistence calls and error display. It does **not** prove the quality of live model output.
 
+## BYOK (bring your own OpenAI key)
+
+The platform holds no OpenAI key. Each user adds theirs under Settings -> AI Settings.
+
+- **Storage:** `user_ai_keys` (AES-256-GCM ciphertext, user id bound as AAD, RLS on with no client policies) and `user_ai_settings` (last four characters, preferred model; owner policies). Migration: `20261214000000_byok_user_ai_keys.sql`.
+- **Flow:** the browser sends the key once to `ai-key`, which checks it with OpenAI, encrypts it with `KEY_ENCRYPTION_SECRET` and stores it. Only `{hasKey, last4, model}` ever comes back.
+- **Use:** every AI Netlify function runs under `withAiAuth`, which loads and decrypts the caller's key and exposes it through `currentAi()`; edge functions use `requireUserAi`. No key means HTTP 428 `{code:'ai_key_required'}`; a key OpenAI rejects (401) is turned into the same 428. The browser shows a banner and the error text; no fallback or fake output.
+- **Model:** users pick among the GPT-5.2 family; anything else is ignored.
+- **Guards:** `src/tests/byok-guard.test.ts` fails if any server or app code reads `OPENAI_API_KEY`, builds a module-level OpenAI client, or calls OpenAI without a per-request key.
+- **Not BYOK:** email sending (`RESEND_API_KEY` / `SENDGRID_API_KEY`) stays server-configured.
+- **Autopilot / inbound webhook:** the inbound-email auto-reply uses the contact owner's key and is skipped if they have none.
+- **Trade-off:** anyone with both `KEY_ENCRYPTION_SECRET` and the service-role key can decrypt stored keys. Losing or rotating the secret makes saved keys unreadable (users re-enter them).
+
 ## Before this works live
 
-1. **Apply the migrations** to the project that serves this app, in order: `20261210000000_create_contact_ai_result_tables.sql`, `20261211000000_product_intelligence_tables.sql`, `20261212000000_reconcile_contacts_columns.sql` (**before deploying this build**; contact writes are now snake_case), `20261213000000_contact_automations_and_storage.sql`. The last was run twice on a throwaway Postgres (dedupe, unique index, RLS, storage policies); the others were not all run. None has been applied to any project from here.
-2. **Netlify env:** `OPENAI_API_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SMARTCRM_MODEL` / `SMARTCRM_THINKING_MODEL` / `SMARTCRM_FAST_MODEL`, and `RESEND_API_KEY` or `SENDGRID_API_KEY` (+ `FROM_EMAIL`) for sending email.
+1. **Apply the migrations** to the project that serves this app, in order: `20261210000000_create_contact_ai_result_tables.sql`, `20261211000000_product_intelligence_tables.sql`, `20261214000000_byok_user_ai_keys.sql` (BYOK key storage; apply before deploying), `20261212000000_reconcile_contacts_columns.sql` (**before deploying this build**; contact writes are now snake_case), `20261213000000_contact_automations_and_storage.sql`. The last was run twice on a throwaway Postgres (dedupe, unique index, RLS, storage policies); the others were not all run. None has been applied to any project from here.
+2. **Netlify env:** `KEY_ENCRYPTION_SECRET` (32 random bytes, base64; BYOK, no platform OpenAI key), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SMARTCRM_MODEL` / `SMARTCRM_THINKING_MODEL` / `SMARTCRM_FAST_MODEL`, and `RESEND_API_KEY` or `SENDGRID_API_KEY` (+ `FROM_EMAIL`) for sending email.
 3. **Build env:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
-4. **Supabase edge function secrets:** `OPENAI_API_KEY`, `SMARTCRM_MODEL`, `SMARTCRM_FAST_MODEL`; deploy the edge functions.
-5. **Smoke test once with a real user:** open a contact, then Score, Enrich, AI Web Research, AI Insights, Communication Strategy, Discovery Questions, and Send email; check the Netlify and Supabase logs for 200s.
+4. **Supabase edge function secrets:** the same `KEY_ENCRYPTION_SECRET` (must match Netlify), `SMARTCRM_MODEL`, `SMARTCRM_FAST_MODEL`; deploy the edge functions.
+5. **Smoke test once with a real user:** first add an OpenAI key under Settings -> AI (AI stays off until then), then open a contact and run Score, Enrich, AI Web Research, AI Insights, Communication Strategy, Discovery Questions, and Send email; check the Netlify and Supabase logs for 200s.
 
 ## Known limits
 

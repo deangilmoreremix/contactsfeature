@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ModernButton } from '../ui/ModernButton';
 import { DarkModeToggle } from '../ui/DarkModeToggle';
 import UserManagement from '../../pages/UserManagement';
+import { AiKeySettings } from '../settings/AiKeySettings';
 import {
   X,
   Settings,
@@ -20,10 +21,16 @@ import {
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Tab to show when the modal opens (e.g. 'ai' to add an OpenAI key). */
+  initialTab?: 'general' | 'ai' | 'notifications' | 'privacy' | 'users';
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
-  const [activeTab, setActiveTab] = useState<'general' | 'ai' | 'notifications' | 'privacy' | 'users'>('general');
+export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialTab = 'general' }) => {
+  const [activeTab, setActiveTab] = useState<'general' | 'ai' | 'notifications' | 'privacy' | 'users'>(initialTab);
+
+  useEffect(() => {
+    if (isOpen) setActiveTab(initialTab);
+  }, [isOpen, initialTab]);
   const [settings, setSettings] = useState({
     // General Settings
     theme: 'system',
@@ -200,6 +207,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <div>
                   <h3 className="text-lg font-semibold text-gray-900 mb-4">AI Configuration</h3>
 
+                  <div className="mb-6">
+                    <AiKeySettings />
+                  </div>
+
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <div>
@@ -241,7 +252,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                       >
                         <option value="auto">Auto (Recommended)</option>
-                        <option value="openai">OpenAI GPT-4</option>
+                        <option value="openai">OpenAI (your key)</option>
                         <option value="gemini">Google Gemini</option>
                       </select>
                     </div>

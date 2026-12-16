@@ -89,11 +89,22 @@ export const ENRICH_JSON = JSON.stringify({
 export interface MockOptions {
   /** Make every AI endpoint fail with HTTP 500 */
   failAi?: boolean;
+  /** BYOK: does the signed-in user already have an OpenAI key saved? (default true) */
+  hasKey?: boolean;
 }
+
+/** Functions that never need the user's OpenAI key. */
+const NON_AI_FUNCTIONS = new Set(['ai-key', 'send-contact-email', 'crm-integration', 'update-autopilot-settings']);
 
 export async function installMocks(page: Page, options: MockOptions = {}) {
   const calls: RecordedCall[] = [];
   const pageErrors: string[] = [];
+  const key = { has: options.hasKey ?? true, last4: options.hasKey === false ? null : 'wxyz', model: 'gpt-5.2' };
+  const keyStatus = () => ({
+    hasKey: key.has, last4: key.has ? key.last4 : null, validatedAt: key.has ? '2026-01-01T00:00:00Z' : null,
+    model: key.model, models: ['gpt-5.2', 'gpt-5.2-thinking', 'gpt-5.2-instant', 'gpt-5.2-pro'],
+  });
+  const noKey = (route: Route) => json(route, { error: 'Add your OpenAI API key in Settings to use AI features', code: 'ai_key_required' }, 428);
   page.on('pageerror', e => pageErrors.push(e.message));
 
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
@@ -191,8 +202,22 @@ export async function installMocks(page: Page, options: MockOptions = {}) {
     const request = route.request();
     await record(request);
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
+    const name = new URL(request.url()).pathname.split('/').pop() ?? '';
+    if (name === 'ai-key') {
+      const body = (request.postDataJSON() ?? {}) as { action?: string; apiKey?: string; model?: string };
+      if (body.action === 'save') {
+        if (!/^sk-[A-Za-z0-9_-]{20,}$/.test(body.apiKey ?? '')) return json(route, { error: 'That does not look like an OpenAI API key' }, 400);
+        key.has = true; key.last4 = (body.apiKey ?? '').slice(-4);
+        if (body.model) key.model = body.model;
+      } else if (body.action === 'remove') {
+        key.has = false; key.last4 = null;
+      } else if (body.action === 'set_model' && body.model) {
+        key.model = body.model;
+      }
+      return json(route, keyStatus());
+    }
+    if (!key.has && !NON_AI_FUNCTIONS.has(name)) return noKey(route);
     if (options.failAi) return json(route, { error: 'upstream failure' }, 500);
-    const name = new URL(request.url()).pathname.split('/').pop();
     if (name === 'ai-proxy') {
       const body = (request.postDataJSON() ?? {}) as { api?: string };
       if (body.api === 'chat') {
@@ -208,6 +233,7 @@ export async function installMocks(page: Page, options: MockOptions = {}) {
     const request = route.request();
     await record(request);
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
+    if (!key.has) return noKey(route);
     if (options.failAi) return json(route, { error: 'upstream failure' }, 500);
     return json(route, { success: true, data: {} });
   });

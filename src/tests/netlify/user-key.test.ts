@@ -13,10 +13,16 @@ const USER_B = 'bbbbbbbb-0000-4000-8000-000000000002';
 const SECRET = randomBytes(32).toString('base64');
 const API_KEY = 'sk-test-abcdefghijklmnopqrstuvwxyz0123456789';
 
-let uk: typeof import('../../../netlify/functions/_userKey.js');
+type UserKeyModule = {
+  encryptKey: (key: string, userId: string) => string;
+  decryptKey: (ciphertext: string, userId: string) => string;
+  getUserAi: (userId: string, client: unknown) => Promise<{ apiKey: string; model: string }>;
+  AiKeyRequiredError: new (...args: never[]) => Error;
+};
+let uk: UserKeyModule;
 
 beforeAll(() => {
-  process.env.KEY_ENCRYPTION_SECRET = SECRET;
+  process.env['KEY_ENCRYPTION_SECRET'] = SECRET;
   uk = require(fn('_userKey.js'));
 });
 
@@ -53,16 +59,16 @@ describe('user key encryption', () => {
   });
 
   it('rejects a wrong-size secret', () => {
-    const old = process.env.KEY_ENCRYPTION_SECRET;
-    process.env.KEY_ENCRYPTION_SECRET = Buffer.from('short').toString('base64');
+    const old = process.env['KEY_ENCRYPTION_SECRET'];
+    process.env['KEY_ENCRYPTION_SECRET'] = Buffer.from('short').toString('base64');
     expect(() => uk.encryptKey(API_KEY, USER_A)).toThrow(/32 bytes/);
-    process.env.KEY_ENCRYPTION_SECRET = old;
+    process.env['KEY_ENCRYPTION_SECRET'] = old;
   });
 
   it('is readable by the Web Crypto scheme the edge functions use', async () => {
     // Mirrors supabase/functions/_shared/userKey.ts decryptKey (tag appended to ciphertext).
     const ct = uk.encryptKey(API_KEY, USER_A);
-    const [, iv, tag, body] = ct.split('.').map((p, i) => (i === 0 ? p : Buffer.from(p, 'base64url')));
+    const [, iv, tag, body] = ct.split('.').map((p: string, i: number) => (i === 0 ? p : Buffer.from(p, 'base64url')));
     const joined = Buffer.concat([body as Buffer, tag as Buffer]);
     const key = await webcrypto.subtle.importKey('raw', Buffer.from(SECRET, 'base64'), 'AES-GCM', false, ['decrypt']);
     const plain = await webcrypto.subtle.decrypt(
@@ -104,7 +110,7 @@ describe('getUserAi', () => {
       USER_A,
       fakeDb({ user_ai_keys: { ciphertext }, user_ai_settings: { preferred_model: 'gpt-4o' } }),
     );
-    expect(out.model).toBe(process.env.SMARTCRM_MODEL || 'gpt-5.2');
+    expect(out.model).toBe(process.env['SMARTCRM_MODEL'] || 'gpt-5.2');
   });
 
   it("treats another user's ciphertext as a missing key", async () => {

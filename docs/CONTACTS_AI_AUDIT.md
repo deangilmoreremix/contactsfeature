@@ -124,7 +124,7 @@ Still not AI: most of the other heuristic edge functions return rule-based resul
 
 ## Verify with live credentials
 
-1. `ai-proxy`: with a real session token and `OPENAI_API_KEY`, call each of `responses`, `chat` and a `web_search` request.
+1. `ai-proxy`: with a real session token and a saved user key (Settings -> AI), call each of `responses`, `chat` and a `web_search` request.
 2. `ai-insights`, `email-composer` and the SDR functions end to end, including the database writes once the migration is applied.
 3. Contact detail tabs, sidebar Enrich/Auto-Enrich, and bulk scoring in the browser.
 

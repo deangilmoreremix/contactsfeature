@@ -152,3 +152,74 @@ test.describe('contact detail view (mocked network)', () => {
     await expect(page.getByText(/retry|failed|error|could not|unable/i).first()).toBeVisible({ timeout: 15_000 });
   });
 });
+
+const FAKE_KEY = 'sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789wxyz';
+
+test.describe('BYOK: the user brings their own OpenAI key (mocked network)', () => {
+  test('without a key the banner asks for one and Score is blocked, with no fake result', async ({ page }) => {
+    const { calls } = await installMocks(page, { hasKey: false });
+    await openApp(page);
+    await expect(page.getByText('Ada Lovelace').first()).toBeVisible({ timeout: 20_000 });
+
+    await expect(page.getByTestId('ai-key-banner')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('ai-key-banner')).toContainText(/add your openai api key/i);
+
+    await page.getByTitle('Score this contact with AI').first().click();
+    await expect.poll(() => calls.some(c => c.path.endsWith('/ai-proxy')), { timeout: 15_000 }).toBe(true);
+    // The blocked call must not have produced a score or any PATCH to Supabase.
+    await page.waitForTimeout(800);
+    expect(calls.some(c => c.method === 'PATCH' && c.path.includes('/rest/v1/contacts'))).toBe(false);
+    await expect(page.getByTestId('ai-key-banner')).toBeVisible();
+  });
+
+  test('adding a key in Settings -> AI turns AI on, and the key is never shown or resent', async ({ page }) => {
+    const { calls, pageErrors } = await installMocks(page, { hasKey: false });
+    await openApp(page);
+    await expect(page.getByTestId('ai-key-banner')).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole('button', { name: /add key in settings/i }).click();
+    await expect(page.getByTestId('ai-key-settings')).toBeVisible();
+
+    // A value that is not shaped like a key is rejected by the server.
+    await page.getByLabel(/openai api key/i).fill('not-a-key');
+    await page.getByRole('button', { name: /save key/i }).click();
+    await expect(page.getByRole('alert').filter({ hasText: /does not look like/i })).toBeVisible();
+
+    await page.getByLabel(/openai api key/i).fill(FAKE_KEY);
+    await page.getByRole('button', { name: /save key/i }).click();
+    await expect(page.getByTestId('ai-key-saved')).toContainText('wxyz');
+
+    // Pick a model; it persists through the server call.
+    await page.getByLabel('Model').selectOption('gpt-5.2-pro');
+    await expect.poll(() => calls.some(c => c.path.endsWith('/ai-key') && (c.body as { action?: string })?.action === 'set_model')).toBe(true);
+
+    // The key text must not be on the page or in storage after saving.
+    const visible = await page.evaluate(() => document.body.innerText + JSON.stringify({ ...localStorage }));
+    expect(visible).not.toContain(FAKE_KEY);
+    // The key was sent exactly once, to ai-key, and to nothing else.
+    const withKey = calls.filter(c => JSON.stringify(c.body ?? '').includes(FAKE_KEY));
+    expect(withKey.map(c => c.path.split('/').pop())).toEqual(['ai-key']);
+
+    // The banner goes away and AI works now.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('ai-key-banner')).toHaveCount(0);
+    await page.getByTitle('Score this contact with AI').first().click();
+    await expect.poll(() => calls.some(c => c.method === 'PATCH' && c.path.includes('/rest/v1/contacts')), { timeout: 15_000 }).toBe(true);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('removing the key turns AI off again', async ({ page }) => {
+    await installMocks(page);
+    await openApp(page);
+    await expect(page.getByText('Ada Lovelace').first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('ai-key-banner')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+    await page.getByRole('button', { name: 'AI Settings', exact: true }).click();
+    await expect(page.getByTestId('ai-key-saved')).toContainText('wxyz');
+    await page.getByRole('button', { name: /^remove$/i }).click();
+    await expect(page.getByText(/no key saved yet/i)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('ai-key-banner')).toBeVisible({ timeout: 10_000 });
+  });
+});

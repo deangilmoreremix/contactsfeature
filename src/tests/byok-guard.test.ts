@@ -1,0 +1,88 @@
+// @vitest-environment node
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+const ROOT = process.cwd();
+
+const walk = (dir: string, out: string[] = []): string[] => {
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name === 'tests' || name.startsWith('.')) continue;
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) walk(full, out);
+    else if (/\.(ts|tsx|js|cjs|mjs)$/.test(name)) out.push(full);
+  }
+  return out;
+};
+
+describe('BYOK guard: no platform OpenAI key', () => {
+  it('no server or app code reads OPENAI_API_KEY / SMARTCRM-wide keys from the environment', () => {
+    const offenders: string[] = [];
+    for (const dir of ['netlify/functions', 'supabase/functions', 'lib', 'src']) {
+      for (const file of walk(path.join(ROOT, dir))) {
+        const text = readFileSync(file, 'utf8');
+        if (/process\.env\.OPENAI_API_KEY|process\.env\[['"]OPENAI_API_KEY|Deno\.env\.get\(\s*['"]OPENAI_API_KEY/.test(text)) {
+          offenders.push(path.relative(ROOT, file));
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('every function that calls api.openai.com does so with a per-request key', () => {
+    const offenders: string[] = [];
+    const allowedFiles = new Set(['ai-key.js']); // verifies a key the user is submitting
+    for (const dir of ['netlify/functions', 'supabase/functions']) {
+      for (const file of walk(path.join(ROOT, dir))) {
+        const text = readFileSync(file, 'utf8');
+        if (!text.includes('api.openai.com')) continue;
+        if (allowedFiles.has(path.basename(file))) continue;
+        const usesUserKey = /currentAi\(|requireUserAi|getUserAi|userAi\b|aiContext|apiKey\b/.test(text);
+        if (!usesUserKey) offenders.push(path.relative(ROOT, file));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('server files never build a module-level OpenAI client', () => {
+    const offenders: string[] = [];
+    for (const file of walk(path.join(ROOT, 'netlify/functions'))) {
+      const text = readFileSync(file, 'utf8');
+      if (/^const \w+ = new OpenAI\(/m.test(text)) offenders.push(path.relative(ROOT, file));
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('authedFetch BYOK handling', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  const load = async (response: Response) => {
+    vi.doMock('../lib/supabase', () => ({
+      supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 't' } } }) } },
+    }));
+    vi.stubGlobal('fetch', vi.fn(async () => response));
+    const { authedFetch } = await import('../utils/authedFetch');
+    const { AI_KEY_REQUIRED_EVENT, AiKeyRequiredError } = await import('../utils/aiKeyRequired');
+    return { authedFetch, AI_KEY_REQUIRED_EVENT, AiKeyRequiredError };
+  };
+
+  it('throws AiKeyRequiredError and notifies the UI on 428 ai_key_required', async () => {
+    const dispatch = vi.fn();
+    vi.stubGlobal('window', { dispatchEvent: dispatch });
+    const res = new Response(JSON.stringify({ error: 'Add your OpenAI API key in Settings', code: 'ai_key_required' }), { status: 428 });
+    const { authedFetch, AiKeyRequiredError } = await load(res);
+    await expect(authedFetch('/.netlify/functions/x', { method: 'POST', body: '{}' })).rejects.toBeInstanceOf(AiKeyRequiredError);
+    expect(dispatch).toHaveBeenCalled();
+  });
+
+  it('passes other responses through untouched', async () => {
+    const res = new Response(JSON.stringify({ ok: true }), { status: 200 });
+    const { authedFetch } = await load(res);
+    const out = await authedFetch('/.netlify/functions/x');
+    expect(out.status).toBe(200);
+  });
+});

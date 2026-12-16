@@ -117,7 +117,7 @@ describe('ai-key', () => {
     const keyWrite = writes.find((w) => w.table === 'user_ai_keys');
     expect(String(keyWrite?.row?.['ciphertext'])).toMatch(/^v1\./);
     expect(JSON.stringify(writes)).not.toContain(GOOD_KEY);
-    expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/models');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.openai.com/v1/models');
   });
 
   it('rejects an unsupported model', async () => {
@@ -167,10 +167,10 @@ describe('AI functions with a user key (withAiAuth)', () => {
     const { handler } = require(fnPath('ai-proxy.js'));
     const res = await handler(authed({ api: 'responses', payload: { input: 'hi' } }));
     expect(res.statusCode).toBe(200);
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe('https://api.openai.com/v1/responses');
-    expect(init.headers.Authorization).toBe(`Bearer ${GOOD_KEY}`);
-    expect(JSON.parse(init.body).model).toBe('gpt-5.2-pro');
+    expect(init?.headers.Authorization).toBe(`Bearer ${GOOD_KEY}`);
+    expect(JSON.parse(init?.body).model).toBe('gpt-5.2-pro');
   });
 
   it('turns an OpenAI 401 into a 428 so the user is asked to fix their key', async () => {
@@ -190,6 +190,6 @@ describe('AI functions with a user key (withAiAuth)', () => {
     const { handler } = require(fnPath('ai-proxy.js'));
     await handler(authed({ api: 'chat', payload: { messages: [] } }));
     delete process.env['OPENAI_API_KEY'];
-    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${GOOD_KEY}`);
+    expect(fetchMock.mock.calls[0]?.[1].headers.Authorization).toBe(`Bearer ${GOOD_KEY}`);
   });
 });
