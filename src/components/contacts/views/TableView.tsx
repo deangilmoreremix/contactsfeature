@@ -14,11 +14,13 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { useContactStore } from '../../../hooks/useContactStore';
-import { useUpdateOneRecord } from '../../../hooks/useRecords';
 
 interface TableViewProps {
   contacts: Contact[];
   onContactClick: (contact: Contact) => void;
+  /** Optional controlled selection shared with the parent modal */
+  selectedIds?: string[];
+  onSelectionChange?: (ids: string[]) => void;
 }
 
 interface ColumnDefinition {
@@ -191,7 +193,7 @@ const allColumns: ColumnDefinition[] = [
 
 type SortDirection = 'asc' | 'desc';
 
-export function TableView({ contacts, onContactClick }: TableViewProps) {
+export function TableView({ contacts, onContactClick, selectedIds, onSelectionChange }: TableViewProps) {
   const [visibleColumns, setVisibleColumns] = useState<string[]>([
     'name', 'email', 'company', 'title', 'status', 'interestLevel', 'aiScore'
   ]);
@@ -201,17 +203,26 @@ export function TableView({ contacts, onContactClick }: TableViewProps) {
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [sortField, setSortField] = useState<string>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
-  const [selectedContacts, setSelectedContacts] = useState<Set<string>>(new Set());
+  const [localSelected, setLocalSelected] = useState<Set<string>>(new Set());
+  const selectedContacts = selectedIds ? new Set(selectedIds) : localSelected;
+  const setSelectedContacts = (next: Set<string>) => {
+    if (onSelectionChange) onSelectionChange(Array.from(next));
+    else setLocalSelected(next);
+  };
   const [showColumnConfig, setShowColumnConfig] = useState(false);
   const updateContact = useContactStore((s) => s.updateContact);
-  const { updateRecord } = useUpdateOneRecord<Contact>({ tableName: 'contacts' });
+  const deleteContacts = useContactStore((s) => s.deleteContacts);
 
   const bulkStatusOptions = ['lead', 'prospect', 'customer', 'churned', 'active', 'pending', 'inactive'];
   const bulkInterestOptions = ['hot', 'medium', 'low', 'cold'];
 
   const handleSort = (columnId: string) => {
-    setSortField(columnId);
-    setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
+    if (columnId === sortField) {
+      setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortField(columnId);
+      setSortDirection('asc');
+    }
   };
 
   const sortedContacts = [...contacts].sort((a, b) => {
@@ -219,8 +230,16 @@ export function TableView({ contacts, onContactClick }: TableViewProps) {
     if (!column) return 0;
     const aValue = column.accessor(a);
     const bValue = column.accessor(b);
-    if (aValue === bValue) return 0;
-    const comparison = aValue < bValue ? -1 : 1;
+    // Empty values always sort last
+    const aEmpty = aValue === undefined || aValue === null || aValue === '';
+    const bEmpty = bValue === undefined || bValue === null || bValue === '';
+    if (aEmpty || bEmpty) return aEmpty === bEmpty ? 0 : aEmpty ? 1 : -1;
+    let comparison: number;
+    if (typeof aValue === 'number' && typeof bValue === 'number') {
+      comparison = aValue - bValue;
+    } else {
+      comparison = String(aValue).localeCompare(String(bValue), undefined, { numeric: true, sensitivity: 'base' });
+    }
     return sortDirection === 'asc' ? comparison : -comparison;
   });
 
@@ -267,38 +286,50 @@ export function TableView({ contacts, onContactClick }: TableViewProps) {
   };
 
   const toggleSelectContact = (contactId: string) => {
-    setSelectedContacts(prev => {
-      const next = new Set(prev);
-      if (next.has(contactId)) next.delete(contactId);
-      else next.add(contactId);
-      return next;
-    });
+    const next = new Set(selectedContacts);
+    if (next.has(contactId)) next.delete(contactId);
+    else next.add(contactId);
+    setSelectedContacts(next);
   };
 
   const bulkUpdateField = async (field: string, value: any) => {
     const ids = Array.from(selectedContacts);
-    const firstId = ids[0];
-    if (!firstId) return;
-    updateContact(field, value as any);
-    await updateRecord(firstId, { [field]: value, updatedAt: new Date().toISOString() });
+    if (ids.length === 0) return;
+    // Update every selected contact through the store (persists via the API mapper)
+    const results = await Promise.allSettled(ids.map(id => updateContact(id, { [field]: value } as Partial<Contact>)));
+    const failed = results.filter(r => r.status === 'rejected').length;
+    if (failed > 0) {
+      alert(`${failed} of ${ids.length} contacts could not be updated.`);
+    }
     setSelectedContacts(new Set());
     setShowColumnConfig(false);
   };
 
   const bulkDeleteContacts = async () => {
     const ids = Array.from(selectedContacts);
-    if (!ids.length || !confirm(`Delete ${ids.length} contacts?`)) return;
-    for (const id of ids) updateContact(id, { status: 'churned' as Contact['status'] });
+    if (!ids.length || !confirm(`Permanently delete ${ids.length} contact${ids.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
+    try {
+      await deleteContacts(ids);
+    } catch (error) {
+      alert(error instanceof Error ? `Delete failed: ${error.message}` : 'Delete failed.');
+      return;
+    }
     setSelectedContacts(new Set());
     setShowColumnConfig(false);
   };
 
   const bulkExportSelected = () => {
     const selected = contacts.filter(c => selectedContacts.has(c.id));
-    const first = selected[0];
-    if (!first) return;
-    const header = Object.keys(first).join(',');
-    const rows = selected.map(c => Object.values(c).map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+    if (selected.length === 0) return;
+    const fields: Array<[string, (c: Contact) => unknown]> = [
+      ['Name', c => c.name], ['Email', c => c.email], ['Phone', c => c.phone],
+      ['Title', c => c.title], ['Company', c => c.company], ['Status', c => c.status],
+      ['Interest', c => c.interestLevel], ['AI Score', c => c.aiScore],
+      ['Tags', c => (c.tags ?? []).join('; ')]
+    ];
+    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = fields.map(([label]) => cell(label)).join(',');
+    const rows = selected.map(c => fields.map(([, get]) => cell(get(c))).join(','));
     const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -417,25 +448,6 @@ export function TableView({ contacts, onContactClick }: TableViewProps) {
               {sortedContacts.map(contact => (
                 <tr
                   key={contact.id}
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('text/plain', contact.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.stopPropagation();
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.dataTransfer.dropEffect = 'move';
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const draggedId = e.dataTransfer.getData('text/plain');
-                    if (draggedId && draggedId !== contact.id) {
-                      window.dispatchEvent(new CustomEvent('reorder-contacts', { detail: { draggedId, targetId: contact.id } }));
-                    }
-                  }}
                   className="hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer transition-colors"
                   onClick={() => onContactClick(contact)}
                 >

@@ -67,6 +67,38 @@ const parseCSV = (text: string): string[][] => {
   });
 };
 
+// Map a spreadsheet header ("First Name", "first_name", "firstname", "firstName") to the contact field name
+const HEADER_ALIASES: Record<string, string> = {
+  firstname: 'firstName',
+  first: 'firstName',
+  lastname: 'lastName',
+  last: 'lastName',
+  surname: 'lastName',
+  name: 'name',
+  fullname: 'name',
+  email: 'email',
+  emailaddress: 'email',
+  phone: 'phone',
+  phonenumber: 'phone',
+  title: 'title',
+  jobtitle: 'title',
+  company: 'company',
+  organization: 'company',
+  industry: 'industry',
+  status: 'status',
+  interestlevel: 'interestLevel',
+  interest: 'interestLevel',
+  notes: 'notes',
+  tags: 'tags',
+  sources: 'sources',
+  source: 'sources'
+};
+
+const canonicalHeader = (header: string): string => {
+  const key = header.toLowerCase().replace(/[\s_\-]+/g, '');
+  return HEADER_ALIASES[key] ?? header.trim();
+};
+
 const validateContact = (data: Record<string, string>): string[] => {
   const errors = [];
 
@@ -201,7 +233,7 @@ export const ImportContactsModal: React.FC<ImportContactsModalProps> = ({ isOpen
       return;
     }
 
-    const headers = data[0].map(h => h.toLowerCase().trim());
+    const headers = data[0].map(h => canonicalHeader(String(h ?? '')));
     const rows = data.slice(1);
     const newErrors: string[] = [];
     const contacts: any[] = [];
@@ -210,25 +242,29 @@ export const ImportContactsModal: React.FC<ImportContactsModalProps> = ({ isOpen
       const contact: any = {};
       
       headers.forEach((header, colIndex) => {
-        if (row[colIndex]) {
-          contact[header] = row[colIndex].trim();
+        const cell = row[colIndex];
+        if (cell !== undefined && cell !== null && String(cell).trim() !== '') {
+          contact[header] = String(cell).trim();
         }
       });
       
       // Generate full name if not provided
-      if (!contact.name && contact.firstname && contact.lastname) {
-        contact.name = `${contact.firstname} ${contact.lastname}`;
-      } else if (!contact.name && contact.firstName && contact.lastName) {
+      if (!contact.name && contact.firstName && contact.lastName) {
         contact.name = `${contact.firstName} ${contact.lastName}`;
+      }
+      // A single "name" column is split so first/last name validation can pass
+      if (contact.name && !contact.firstName && !contact.lastName) {
+        const [first, ...rest] = String(contact.name).split(/\s+/);
+        contact.firstName = first;
+        contact.lastName = rest.join(' ');
       }
       
       // Default values
       contact.sources = contact.sources ? contact.sources.split(',').map((s: string) => s.trim()) : ['Manual Import'];
-      contact.interestLevel = contact.interestlevel || 'medium';
+      contact.interestLevel = contact.interestLevel || 'medium';
       contact.status = contact.status || 'lead';
-      contact.company = contact.company || 'Unknown Company';
-      contact.title = contact.title || 'Professional';
-      contact.avatarSrc = `https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150&h=150&dpr=2`;
+      contact.company = contact.company || '';
+      contact.title = contact.title || '';
       contact.tags = contact.tags ? contact.tags.split(',').map((t: string) => t.trim()) : [];
       
       const validationErrors = validateContact(contact);
@@ -248,11 +284,15 @@ export const ImportContactsModal: React.FC<ImportContactsModalProps> = ({ isOpen
     
     setIsProcessing(true);
     try {
-      await importContacts(parsedContacts);
-      setImportResults({ success: parsedContacts.length, failed: errors.length });
+      const result = await importContacts(parsedContacts);
+      // Report what actually happened: rows that failed validation plus rows the server rejected
+      setImportResults({ success: result.imported, failed: errors.length + result.failed });
+      if (result.errors.length > 0) {
+        setErrors(prev => [...prev, ...result.errors]);
+      }
       setActiveTab('preview');
     } catch (error) {
-      setErrors(['Failed to import contacts']);
+      setErrors([error instanceof Error ? `Import failed: ${error.message}` : 'Failed to import contacts']);
     } finally {
       setIsProcessing(false);
     }

@@ -3,8 +3,6 @@ import { Contact } from '../../types/contact';
 import { useHoverPreview } from '../../hooks/useHoverPreview';
 import { useContactMetrics } from '../../hooks/useContactMetrics';
 import { AvatarWithStatus } from '../ui/AvatarWithStatus';
-import { AgentStatusIndicator } from './AgentStatusIndicator';
-import { ModernButton } from '../ui/ModernButton';
 import {
   Mail,
   Phone,
@@ -72,15 +70,24 @@ const SmartContactCardComponent: React.FC<SmartContactCardProps> = ({
 
   const handleQuickEmail = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    // Quick email action - could open email composer
-    console.log('Quick email to:', contact.email);
+    if (contact.email) {
+      window.location.href = `mailto:${contact.email}`;
+    }
   }, [contact.email]);
 
   const handleQuickCall = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    // Quick call action - could initiate call
-    console.log('Quick call to:', contact.phone);
+    if (contact.phone) {
+      window.location.href = `tel:${contact.phone}`;
+    }
   }, [contact.phone]);
+
+  const handleAnalyze = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (onAnalyze && !isAnalyzing) {
+      void onAnalyze(contact);
+    }
+  }, [contact, onAnalyze, isAnalyzing]);
 
   const handleOpenSDRModal = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -197,11 +204,6 @@ const SmartContactCardComponent: React.FC<SmartContactCardProps> = ({
               <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
                 AI Score
               </span>
-              {/* Agent Status */}
-              <AgentStatusIndicator
-                isActive={true} /* Mock - would check contact agent settings */
-                className="mt-2"
-              />
             </div>
           )}
         </div>
@@ -243,9 +245,10 @@ const SmartContactCardComponent: React.FC<SmartContactCardProps> = ({
 
         {/* Quick Actions */}
         {enableQuickActions && (
-          <div className="grid grid-cols-5 gap-1.5 mb-4">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 mb-4">
             <button
               onClick={handleQuickEmail}
+              disabled={!contact.email}
               className="flex items-center justify-center py-1.5 px-2 bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 rounded-full hover:from-blue-100 hover:to-blue-200 text-xs font-medium transition-all duration-200 border border-blue-200/50 shadow-sm"
               title="Quick Email"
             >
@@ -253,6 +256,7 @@ const SmartContactCardComponent: React.FC<SmartContactCardProps> = ({
             </button>
             <button
               onClick={handleQuickCall}
+              disabled={!contact.phone}
               className="flex items-center justify-center py-1.5 px-2 bg-gradient-to-r from-green-50 to-green-100 text-green-700 rounded-full hover:from-green-100 hover:to-green-200 text-xs font-medium transition-all duration-200 border border-green-200/50 shadow-sm"
               title="Quick Call"
             >
@@ -272,6 +276,16 @@ const SmartContactCardComponent: React.FC<SmartContactCardProps> = ({
             >
               <BookOpen className="w-3 h-3 mr-1" /> Book
             </button>
+            {onAnalyze && (
+              <button
+                onClick={handleAnalyze}
+                disabled={isAnalyzing}
+                className="flex items-center justify-center py-1.5 px-2 bg-gradient-to-r from-indigo-50 to-indigo-100 text-indigo-700 rounded-full hover:from-indigo-100 hover:to-indigo-200 text-xs font-medium transition-all duration-200 border border-indigo-200/50 shadow-sm disabled:opacity-50"
+                title="Score this contact with AI"
+              >
+                <Sparkles className="w-3 h-3 mr-1" /> {isAnalyzing ? '...' : 'Score'}
+              </button>
+            )}
             <button
               onClick={onClick}
               className="flex items-center justify-center py-1.5 px-2 bg-gradient-to-r from-purple-50 to-purple-100 text-purple-700 rounded-full hover:from-purple-100 hover:to-purple-200 text-xs font-medium transition-all duration-200 border border-purple-200/50 shadow-sm"

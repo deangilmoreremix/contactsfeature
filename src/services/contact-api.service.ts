@@ -465,23 +465,72 @@ class ContactAPIService {
   }
   
   async deleteContact(contactId: string): Promise<void> {
-    // Local storage fallback
-    logger.info('Using local storage for contact deletion');
-    const contacts = this.getLocalContacts();
-    const filteredContacts = contacts.filter(c => c.id !== contactId);
-    
-    if (filteredContacts.length === contacts.length) {
-      throw new Error(`Contact with ID ${contactId} not found`);
-    }
-    
-    this.saveLocalContacts(filteredContacts);
-    
-    // Remove from cache
-    cacheService.invalidateContact(contactId);
-    
-    logger.info('Contact deleted successfully', { contactId });
+    await this.deleteContacts([contactId]);
   }
-  
+
+  /**
+   * Delete one or more contacts. Uses Supabase when configured (RLS restricts
+   * deletes to the owner's rows), otherwise the local-storage fallback.
+   * Throws if nothing was deleted so the UI never reports a phantom success.
+   */
+  async deleteContacts(contactIds: string[]): Promise<void> {
+    if (contactIds.length === 0) return;
+
+    if (this.shouldUseFallback()) {
+      const contacts = this.getLocalContacts();
+      const ids = new Set(contactIds);
+      const remaining = contacts.filter(c => !ids.has(c.id));
+      if (remaining.length === contacts.length) {
+        throw new Error('Contact not found');
+      }
+      this.saveLocalContacts(remaining);
+    } else {
+      const { data, error } = await supabase
+        .from('contacts')
+        .delete()
+        .in('id', contactIds)
+        .select('id');
+
+      if (error) {
+        logger.error('Supabase contact delete failed', error);
+        throw error;
+      }
+      if (!data || data.length === 0) {
+        throw new Error('Contact not found or not permitted');
+      }
+    }
+
+    contactIds.forEach(id => cacheService.invalidateContact(id));
+    cacheService.invalidateAllContacts();
+    logger.info('Contacts deleted', { count: contactIds.length });
+  }
+
+  /**
+   * Delete every contact owned by the signed-in user (backs the "Clear Data" button).
+   */
+  async clearAllContacts(): Promise<void> {
+    if (this.shouldUseFallback()) {
+      this.saveLocalContacts([]);
+    } else {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user?.id) {
+        throw new Error('Not authenticated. Please sign in and try again.');
+      }
+      const { error } = await supabase
+        .from('contacts')
+        .delete()
+        .eq('user_id', session.user.id);
+
+      if (error) {
+        logger.error('Supabase clear contacts failed', error);
+        throw error;
+      }
+    }
+
+    cacheService.invalidateAllContacts();
+    logger.info('All contacts cleared');
+  }
+
   /**
    * Retrieve contacts with optional filtering, sorting, and pagination
    *
@@ -647,8 +696,11 @@ class ContactAPIService {
 
   private applySupabaseFilters(query: any, filters: ContactFilters): any {
     if (filters.search) {
-      const search = filters.search.toLowerCase();
-      query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%,company.ilike.%${search}%`);
+      // Strip characters that would break the PostgREST filter grammar
+      const search = filters.search.toLowerCase().replace(/[,()"\\%*]/g, ' ').trim();
+      if (search) {
+        query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%,company.ilike.%${search}%`);
+      }
     }
 
     if (filters.interestLevel && filters.interestLevel !== 'all') {

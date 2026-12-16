@@ -75,8 +75,13 @@ const statusOptions = [
 ];
 
 export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, onNavigate }) => {
-  const { contacts, updateContact, clearContacts } = useContactStore();
+  const { contacts, updateContact, deleteContacts, clearContacts, ensureLoaded, isLoading: contactsLoading, error: contactsError, isDemo, hasMore, loadMore, hasLoaded } = useContactStore();
   const { currentView } = useView();
+
+  // Load the user's contacts from the database the first time the modal opens
+  useEffect(() => {
+    if (isOpen) void ensureLoaded();
+  }, [isOpen, ensureLoaded]);
   const { scoreBulkContacts } = useAI();
   
   // UI State
@@ -89,12 +94,12 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
   const [selectedContacts, setSelectedContacts] = useState<string[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [bulkActionDropdown, setBulkActionDropdown] = useState(false);
+  const [bulkTagInput, setBulkTagInput] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'company' | 'score' | 'updated'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [analysisProgress, setAnalysisProgress] = useState<{current: number, total: number} | null>(null);
   const [aiResults, setAiResults] = useState<{success: number, failed: number} | null>(null);
   const [analyzingContactIds, setAnalyzingContactIds] = useState<string[]>([]);
-  const [isLoadingContacts] = useState(false);
   
   // Modal States
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -166,7 +171,7 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     }
 
     // Apply sorting
-    result.sort((a, b) => {
+    result = [...result].sort((a, b) => {
       let aValue: any, bValue: any;
 
       switch (sortBy) {
@@ -183,8 +188,8 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
           bValue = b.aiScore || 0;
           break;
         case 'updated':
-          aValue = new Date(a.updatedAt);
-          bValue = new Date(b.updatedAt);
+          aValue = new Date(a.updatedAt || 0).getTime();
+          bValue = new Date(b.updatedAt || 0).getTime();
           break;
         default:
           return 0;
@@ -206,9 +211,25 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
 
     switch (currentView) {
       case 'list':
-        return <ListView {...viewProps} />;
+        return (
+          <ListView
+            {...viewProps}
+            selectedIds={selectedContacts}
+            onToggleSelect={handleContactSelect}
+            onAnalyze={handleAnalyzeContact}
+            analyzingContactIds={analyzingContactIds}
+            onOpenSDRModal={handleOpenSDRModal}
+            onOpenPlaybookModal={handleOpenPlaybookModal}
+          />
+        );
       case 'table':
-        return <TableView {...viewProps} />;
+        return (
+          <TableView
+            {...viewProps}
+            selectedIds={selectedContacts}
+            onSelectionChange={setSelectedContacts}
+          />
+        );
       case 'kanban':
         return <KanbanView {...viewProps} />;
       case 'calendar':
@@ -265,6 +286,14 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     }
   };
 
+  // Save each score; one failed save must not lose the rest. Returns how many were saved.
+  const persistScores = async (scored: Array<{ contactId: string; score: number }>): Promise<number> => {
+    const results = await Promise.allSettled(
+      scored.map(entry => updateContact(entry.contactId, { aiScore: entry.score }))
+    );
+    return results.filter(r => r.status === 'fulfilled').length;
+  };
+
   const handleAnalyzeAll = async () => {
     const contactsToAnalyze = filteredContacts.filter(c => !c.aiScore || c.aiScore === 0);
     
@@ -280,8 +309,8 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     try {
       // Use the new bulk analysis service
       const summary = await scoreBulkContacts(contactsToAnalyze);
-      await Promise.all(summary.scored.map(s => updateContact(s.contactId, { aiScore: s.score })));
-      setAiResults({ success: summary.scored.length, failed: summary.failed });
+      const persisted = await persistScores(summary.scored);
+      setAiResults({ success: persisted, failed: summary.failed + (summary.scored.length - persisted) });
     } catch (error) {
       console.error('Bulk analysis failed:', error);
       setAiResults({ success: 0, failed: contactsToAnalyze.length });
@@ -304,8 +333,8 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     try {
       const selectedContactObjects = contacts.filter(c => selectedContacts.includes(c.id));
       const summary = await scoreBulkContacts(selectedContactObjects);
-      await Promise.all(summary.scored.map(s => updateContact(s.contactId, { aiScore: s.score })));
-      setAiResults({ success: summary.scored.length, failed: summary.failed });
+      const persisted = await persistScores(summary.scored);
+      setAiResults({ success: persisted, failed: summary.failed + (summary.scored.length - persisted) });
     } catch (error) {
       console.error('Selected analysis failed:', error);
       setAiResults({ success: 0, failed: selectedContacts.length });
@@ -330,6 +359,31 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
       setSelectedContacts([]);
     } else {
       setSelectedContacts(filteredContacts.map(c => c.id));
+    }
+  };
+
+  const handleBulkAddTags = async () => {
+    const newTags = bulkTagInput.split(',').map(t => t.trim()).filter(Boolean);
+    if (newTags.length === 0 || selectedContacts.length === 0) return;
+    const targets = contacts.filter(c => selectedContacts.includes(c.id));
+    const results = await Promise.allSettled(
+      targets.map(c => updateContact(c.id, { tags: Array.from(new Set([...(c.tags ?? []), ...newTags])) }))
+    );
+    const failed = results.filter(r => r.status === 'rejected').length;
+    if (failed > 0) alert(`${failed} of ${targets.length} contacts could not be tagged.`);
+    setBulkTagInput('');
+    setBulkActionDropdown(false);
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedContacts.length === 0) return;
+    if (!confirm(`Permanently delete ${selectedContacts.length} contact${selectedContacts.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
+    try {
+      await deleteContacts(selectedContacts);
+      setSelectedContacts([]);
+      setBulkActionDropdown(false);
+    } catch (error) {
+      alert(error instanceof Error ? `Delete failed: ${error.message}` : 'Delete failed.');
     }
   };
 
@@ -615,8 +669,28 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
                       >
                         Export Selected
                       </button>
-                      <button className="w-full text-left px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                        Add Tags
+                      <div className="px-3 py-2 flex items-center space-x-1">
+                        <input
+                          type="text"
+                          value={bulkTagInput}
+                          onChange={(e) => setBulkTagInput(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') void handleBulkAddTags(); }}
+                          placeholder="Add tags (comma separated)"
+                          className="flex-1 min-w-0 px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                        />
+                        <button
+                          onClick={() => void handleBulkAddTags()}
+                          disabled={!bulkTagInput.trim()}
+                          className="px-2 py-1 text-sm rounded bg-blue-600 text-white disabled:opacity-50"
+                        >
+                          Add
+                        </button>
+                      </div>
+                      <button
+                        onClick={() => void handleBulkDelete()}
+                        className="w-full text-left px-4 py-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                      >
+                        Delete Selected
                       </button>
                       <button
                         onClick={() => setSelectedContacts([])}
@@ -921,7 +995,7 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
 
           {/* Contacts Content */}
           <div className="flex-1 overflow-hidden bg-gray-50 dark:bg-gray-900">
-            {isLoadingContacts ? (
+            {(contactsLoading && contacts.length === 0) || (!hasLoaded && contacts.length === 0) ? (
               <div className="p-6">
                 <ContactDetailSkeleton variant="content" />
               </div>
@@ -940,7 +1014,27 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
                 </ModernButton>
               </div>
             ) : (
-              renderView()
+              <>
+                {isDemo && (
+                  <div className="mb-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm dark:bg-amber-900/20 dark:border-amber-700 dark:text-amber-200">
+                    You are viewing demo contacts. AI features run for real on them, but edits are not saved. Add or import a contact to start your own list.
+                  </div>
+                )}
+                {contactsError && (
+                  <div className="mb-3 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between dark:bg-red-900/20 dark:border-red-700 dark:text-red-200">
+                    <span>Could not load contacts: {contactsError}</span>
+                    <button className="underline" onClick={() => void useContactStore.getState().fetchContacts()}>Retry</button>
+                  </div>
+                )}
+                {renderView()}
+                {hasMore && !isDemo && (
+                  <div className="flex justify-center py-4">
+                    <ModernButton variant="outline" size="sm" onClick={() => void loadMore()} disabled={contactsLoading}>
+                      {contactsLoading ? 'Loading...' : 'Load more contacts'}
+                    </ModernButton>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

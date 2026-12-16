@@ -14,6 +14,12 @@ import {
 interface ListViewProps {
   contacts: Contact[];
   onContactClick: (contact: Contact) => void;
+  selectedIds?: string[];
+  onToggleSelect?: (contactId: string) => void;
+  onAnalyze?: (contact: Contact) => Promise<boolean>;
+  analyzingContactIds?: string[];
+  onOpenSDRModal?: (contact: Contact) => void;
+  onOpenPlaybookModal?: (contact: Contact) => void;
 }
 
 const DENSITY_CONFIG = {
@@ -22,7 +28,16 @@ const DENSITY_CONFIG = {
   spacious: { cardHeight: 200, gridMinWidth: '360px' }
 } as const;
 
-export function ListView({ contacts, onContactClick }: ListViewProps) {
+export function ListView({
+  contacts,
+  onContactClick,
+  selectedIds = [],
+  onToggleSelect,
+  onAnalyze,
+  analyzingContactIds = [],
+  onOpenSDRModal,
+  onOpenPlaybookModal
+}: ListViewProps) {
   const [density, setDensity] = useState<ViewDensity['type']>('comfortable');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
   const [showDensityMenu, setShowDensityMenu] = useState(false);
@@ -138,9 +153,13 @@ export function ListView({ contacts, onContactClick }: ListViewProps) {
           >
             <SmartContactCard
               contact={contact}
-              isSelected={false}
-              onSelect={() => {}}
+              isSelected={selectedIds.includes(contact.id)}
+              onSelect={() => onToggleSelect?.(contact.id)}
               onClick={() => onContactClick(contact)}
+              {...(onAnalyze ? { onAnalyze } : {})}
+              isAnalyzing={analyzingContactIds.includes(contact.id)}
+              {...(onOpenSDRModal ? { onOpenSDRModal } : {})}
+              {...(onOpenPlaybookModal ? { onOpenPlaybookModal } : {})}
               variant="standard"
               showMetrics={true}
               enableQuickActions={true}
