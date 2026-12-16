@@ -2,6 +2,7 @@ const { supabase } = require('./_supabaseClient');
 const { insertBestEffort } = require('./_dbUtils');
 const { CORS_HEADERS, errorResponse } = require('./_auth');
 const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
+const { getUserAi, runWithAi } = require('./_userKey');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
 const log = createLogger('inbound-email-webhook');
@@ -48,16 +49,27 @@ Rules:
 
 Return JSON with "subject" and "body" fields.`;
 
+  // BYOK: the reply is written with the contact owner's own key. No key saved -> no auto-reply.
+  if (!contact.user_id) return null;
+  let ai;
   try {
-    const content = await callOpenAI(
-      [
-        { role: 'system', content: 'You are a skilled SDR handling inbound replies. Be helpful, concise, and human. Return valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      { temperature: 0.6, maxTokens: 800 }
-    );
+    ai = await getUserAi(contact.user_id);
+  } catch {
+    log.warn('Auto-reply skipped: owner has no usable OpenAI key', { contactId: contact.id });
+    return null;
+  }
 
-    return parseJSONResponse(content, null);
+  try {
+    return await runWithAi(ai, async () => {
+      const content = await callOpenAI(
+        [
+          { role: 'system', content: 'You are a skilled SDR handling inbound replies. Be helpful, concise, and human. Return valid JSON.' },
+          { role: 'user', content: prompt },
+        ],
+        { temperature: 0.6, maxTokens: 800 }
+      );
+      return parseJSONResponse(content, null);
+    });
   } catch {
     return null;
   }

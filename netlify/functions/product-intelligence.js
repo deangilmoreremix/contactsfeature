@@ -7,7 +7,7 @@
  * Analyses are not persisted, so there is no status action.
  */
 const crypto = require('crypto');
-const { withAuth } = require('./_auth');
+const { withAiAuth } = require('./_auth');
 const {
   parseBody, clean, callResponses, generateJson, getCitations, json, errorResponse, AiError, num, strArr,
 } = require('./_aiJson');
@@ -170,4 +170,4 @@ const handler = async (event) => {
   }
 };
 
-exports.handler = withAuth(handler);
+exports.handler = withAiAuth(handler);

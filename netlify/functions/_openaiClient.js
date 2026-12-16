@@ -5,9 +5,10 @@
 
 const OpenAI = require('openai');
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+/** Per-request client built from the caller's own key (BYOK). Never a shared module-level key. */
+function getOpenAI() {
+  return new OpenAI({ apiKey: require('./_userKey').currentAi().apiKey });
+}
 
 // Model configuration - use GPT-5.2 by default
 const MODEL_CONFIG = {
@@ -42,7 +43,7 @@ function extractOutputText(response) {
 // `max_output_tokens` (not `max_tokens`). `temperature` is accepted but ignored so
 // existing callers keep working.
 async function* createStreamingResponse({ instructions, input, model = MODEL_CONFIG.default, maxTokens = 2000 }) {
-  const stream = await openai.responses.create({
+  const stream = await getOpenAI().responses.create({
     model,
     instructions,
     input,
@@ -74,7 +75,7 @@ async function* createStreamingResponse({ instructions, input, model = MODEL_CON
  * Create a non-streaming response using the Responses API
  */
 async function createResponse({ instructions, input, model = MODEL_CONFIG.default, maxTokens = 2000 }) {
-  const response = await openai.responses.create({
+  const response = await getOpenAI().responses.create({
     model,
     instructions,
     input,
@@ -89,7 +90,7 @@ async function createResponse({ instructions, input, model = MODEL_CONFIG.defaul
  * Create a thread for agent conversations
  */
 async function createThread() {
-  const thread = await openai.beta.threads.create();
+  const thread = await getOpenAI().beta.threads.create();
   return thread;
 }
 
@@ -97,7 +98,7 @@ async function createThread() {
  * Add a message to a thread
  */
 async function addMessageToThread({ threadId, content, role = 'user' }) {
-  const message = await openai.beta.threads.messages.create(threadId, {
+  const message = await getOpenAI().beta.threads.messages.create(threadId, {
     role,
     content,
   });
@@ -128,7 +129,7 @@ function getModelForTask(taskType) {
 }
 
 module.exports = {
-  openai,
+  getOpenAI,
   MODEL_CONFIG,
   createStreamingResponse,
   createResponse,

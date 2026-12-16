@@ -1,5 +1,5 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAiAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { createStreamingResponse, parseJsonResponse, MODEL_CONFIG } = require('./_streamingUtils');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
@@ -43,7 +43,7 @@ const TONE_CONFIG = {
   direct: 'Concise, to-the-point, and action-oriented. No fluff, clear ask.',
 };
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAiAuth(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   // Check if streaming is requested

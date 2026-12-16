@@ -1,6 +1,7 @@
 const { supabase } = require('./_supabaseClient');
-const { openai } = require('./_aiClients');
+const { getOpenAI } = require('./_aiClients');
 const { authenticateRequest } = require('./_auth');
+const { getUserAi, enterAi, AiKeyRequiredError } = require('./_userKey');
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -21,7 +22,7 @@ async function getOrCreateThread(leadId) {
     return existingThread.thread_id;
   }
 
-  const thread = await openai.beta.threads.create();
+  const thread = await getOpenAI().beta.threads.create();
 
   const { error: insertError } = await supabase
     .from('agent_threads')
@@ -69,7 +70,7 @@ async function cleanupOldThreads(daysOld, userId) {
 
   for (const thread of oldThreads) {
     try {
-      await openai.beta.threads.del(thread.thread_id);
+      await getOpenAI().beta.threads.del(thread.thread_id);
     } catch (_deleteErr) {
       // threads may auto-expire
     }
@@ -100,6 +101,16 @@ exports.handler = async (event) => {
 
   const { user, error: authError } = await authenticateRequest(event);
   if (authError) return authError;
+
+  // BYOK: thread calls use the caller's own OpenAI key.
+  try {
+    enterAi(await getUserAi(user.id));
+  } catch (err) {
+    if (err instanceof AiKeyRequiredError) {
+      return { statusCode: 428, headers: corsHeaders, body: JSON.stringify({ error: err.publicMessage, code: err.code }) };
+    }
+    return { statusCode: 500, headers: corsHeaders, body: JSON.stringify({ error: 'Could not load AI settings' }) };
+  }
 
   try {
     const body = JSON.parse(event.body || '{}');

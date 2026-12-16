@@ -8,7 +8,7 @@
  * section the request fails; no placeholder content is ever returned.
  */
 const crypto = require('crypto');
-const { withAuth } = require('./_auth');
+const { withAiAuth } = require('./_auth');
 const { parseBody, clean, generateJson, json, errorResponse, AiError, num, strArr } = require('./_aiJson');
 
 const MAX_ANALYSIS_CHARS = 12000;
@@ -262,4 +262,4 @@ const handler = async (event) => {
   }
 };
 
-exports.handler = withAuth(handler);
+exports.handler = withAiAuth(handler);

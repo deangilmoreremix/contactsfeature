@@ -90,13 +90,27 @@ const analysis = {
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeAll(() => {
-  process.env['OPENAI_API_KEY'] = 'test-key';
+  // BYOK: no platform key. Each request resolves the signed-in user's own (encrypted) key.
+  process.env['KEY_ENCRYPTION_SECRET'] = Buffer.alloc(32, 7).toString('base64');
   process.env['SUPABASE_URL'] = 'http://127.0.0.1:1';
   process.env['SUPABASE_ANON_KEY'] = 'anon';
   process.env['SUPABASE_SERVICE_ROLE_KEY'] = 'service';
   const supaPath = fnPath('_supabaseClient.js');
   require(supaPath);
-  require.cache[supaPath]!.exports = { supabase: fakeClient, getUserClient: () => fakeClient };
+  // Service-role stand-in: serves the encrypted BYOK key row, delegates everything else.
+  const ciphertext = require(fnPath('_userKey.js')).encryptKey('sk-test-abcdefghijklmnopqrstuvwxyz', 'user-1');
+  const base = fakeClient as unknown as { from?: (t: string) => unknown };
+  const serviceClient = {
+    ...fakeClient,
+    from: (table: string) => {
+      if (table === 'user_ai_keys' || table === 'user_ai_settings') {
+        const data = table === 'user_ai_keys' ? { ciphertext } : null;
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error: null }) }) }) };
+      }
+      return base.from ? base.from(table) : {};
+    },
+  };
+  require.cache[supaPath]!.exports = { supabase: serviceClient, getUserClient: () => fakeClient };
 });
 
 beforeEach(() => {

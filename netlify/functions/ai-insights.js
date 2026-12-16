@@ -1,5 +1,5 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAiAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { createStreamingResponse, parseJsonResponse, MODEL_CONFIG, getModelForTask } = require('./_streamingUtils');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
@@ -32,7 +32,7 @@ Insight Types You Generate:
 4. Prediction - Future outcomes based on patterns
 5. Pattern - Trends, behaviors, anomalies`;
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAiAuth(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   // Check if streaming is requested

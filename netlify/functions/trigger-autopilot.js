@@ -1,6 +1,6 @@
 const { supabase } = require('./_supabaseClient');
 const { insertBestEffort } = require('./_dbUtils');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAiAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { validateContactId, parseBody } = require('./_validation');
 const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
 const { createLogger, generateCorrelationId } = require('./_logger');
@@ -280,7 +280,7 @@ async function runAutopilotStep(contact, settings) {
   };
 }
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAiAuth(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   const body = parseBody(event);

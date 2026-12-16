@@ -1,5 +1,5 @@
 const { supabase } = require('./_supabaseClient');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAiAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { buildSdrSystemPrompt, parseJsonResponse } = require('./_streamingUtils');
 const { createStreamingResponse } = require('./_openaiClient');
 const { createLogger, generateCorrelationId } = require('./_logger');
@@ -9,7 +9,7 @@ const { extractPreferences, buildPreferencesPromptBlock, resolveModel, resolveTe
 const log = createLogger('win-back-sdr');
 
 // Main handler - supports both streaming and non-streaming
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAiAuth(async (event, user) => {
   log.setCorrelationId(generateCorrelationId());
 
   // Check if streaming is requested

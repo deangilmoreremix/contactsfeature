@@ -4,7 +4,7 @@
  * Response: { contactId?, dealId?, top_scripts[], objections[], followups[], summary }
  * Contact/deal rows are read with the caller's JWT (RLS applies).
  */
-const { withAuth } = require('./_auth');
+const { withAiAuth } = require('./_auth');
 const { getUserClient } = require('./_supabaseClient');
 const { parseBody, clean, contactSummary, generateJson, json, errorResponse, AiError, strArr } = require('./_aiJson');
 
@@ -64,4 +64,4 @@ const handler = async (event) => {
   }
 };
 
-exports.handler = withAuth(handler);
+exports.handler = withAiAuth(handler);

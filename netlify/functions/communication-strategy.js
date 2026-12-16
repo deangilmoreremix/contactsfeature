@@ -3,7 +3,7 @@
  * Body: { contact, recentCommunications?: [{type, direction, subject, date}] }
  * Response: { summary, channels, cadence, messagingAngles, nextSteps, risks }
  */
-const { withAuth } = require('./_auth');
+const { withAiAuth } = require('./_auth');
 const { parseBody, contactSummary, clean, generateJson, json, errorResponse, AiError, strArr } = require('./_aiJson');
 
 const handler = async (event) => {
@@ -61,4 +61,4 @@ const handler = async (event) => {
   }
 };
 
-exports.handler = withAuth(handler);
+exports.handler = withAiAuth(handler);

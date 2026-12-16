@@ -70,10 +70,9 @@ function sleep(ms) {
 }
 
 async function callOpenAI(messages, config = {}) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('OPENAI_API_KEY not configured');
+  const { apiKey, model: userModel } = require('./_userKey').currentAi();
 
-  const model = config.model || process.env.SMARTCRM_MODEL || 'gpt-5.2';
+  const model = config.model || userModel || process.env.SMARTCRM_MODEL || 'gpt-5.2';
   const temperature = config.temperature ?? 0.7;
   const maxTokens = config.maxTokens ?? 1000;
 
@@ -95,6 +94,10 @@ async function callOpenAI(messages, config = {}) {
     { maxRetries: 2, timeoutMs: 45000, baseDelayMs: 2000 }
   );
 
+  if (response.status === 401) {
+    const { AiKeyRequiredError } = require('./_userKey');
+    throw new AiKeyRequiredError('Your OpenAI API key was rejected. Check it in Settings.');
+  }
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
     throw new Error(`OpenAI API error ${response.status}: ${errText.substring(0, 200)}`);

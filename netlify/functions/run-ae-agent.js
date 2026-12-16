@@ -1,5 +1,6 @@
 const { supabase } = require('./_supabaseClient');
 const { authenticateRequest } = require('./_auth');
+const { getUserAi, enterAi, AiKeyRequiredError } = require('./_userKey');
 
 exports.handler = async (event, context) => {
   // Enable CORS
@@ -29,6 +30,16 @@ exports.handler = async (event, context) => {
 
   const { user, error: authError } = await authenticateRequest(event);
   if (authError) return authError;
+
+  // BYOK: use the caller's own OpenAI key; a missing key returns a clear 428.
+  try {
+    enterAi(await getUserAi(user.id));
+  } catch (err) {
+    if (err instanceof AiKeyRequiredError) {
+      return { statusCode: 428, headers, body: JSON.stringify({ error: err.publicMessage, code: err.code }) };
+    }
+    return { statusCode: 500, headers, body: JSON.stringify({ error: 'Could not load AI settings' }) };
+  }
 
   try {
     const { contactId } = JSON.parse(event.body || '{}');
@@ -127,7 +138,7 @@ exports.handler = async (event, context) => {
       }
     ];
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = require('./_userKey').currentAi().apiKey;
     if (!apiKey) {
       return {
         statusCode: 500,

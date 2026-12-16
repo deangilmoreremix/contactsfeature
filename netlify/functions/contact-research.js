@@ -5,7 +5,7 @@
  * Response: ContactEnrichmentData fields + { confidence, sources, provider }
  * Fields are only returned when found in web sources; nothing is guessed.
  */
-const { withAuth } = require('./_auth');
+const { withAiAuth } = require('./_auth');
 const {
   parseBody, clean, callResponses, getCitations, json, errorResponse, AiError, num,
 } = require('./_aiJson');
@@ -74,4 +74,4 @@ const handler = async (event) => {
   }
 };
 
-exports.handler = withAuth(handler);
+exports.handler = withAiAuth(handler);

@@ -1,14 +1,14 @@
 const { supabase } = require('./_supabaseClient');
 const { buildSdrAgent } = require('./_aiClients');
 const { extractPreferences, buildPreferencesPromptBlock, resolveModel, resolveTemperature } = require('./_sdrPreferences');
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAiAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { validateContactId, parseBody } = require('./_validation');
 const { callOpenAI, parseJSONResponse } = require('./_fetchWithRetry');
 const { createLogger, generateCorrelationId } = require('./_logger');
 
 const log = createLogger('run-agent');
 
-exports.handler = withAuth(async (event, user) => {
+exports.handler = withAiAuth(async (event, user) => {
   const correlationId = generateCorrelationId();
   log.setCorrelationId(correlationId);
 

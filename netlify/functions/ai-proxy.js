@@ -2,13 +2,15 @@
  * ai-proxy: authenticated server-side gateway to the OpenAI API for browser code.
  *
  * Browser code must never hold an OpenAI key (CLAUDE.md). Services call this
- * function with the Supabase session token; the key stays in OPENAI_API_KEY.
+ * function with the Supabase session token; the call is made with the signed-in user's own
+ * (BYOK) key, resolved server-side by withAiAuth. The key never reaches the browser.
  *
  * Body: { api: 'responses' | 'chat', payload: <OpenAI request body> }
  * The upstream status and JSON are returned unchanged so callers can keep
  * treating the result like a normal OpenAI response.
  */
-const { withAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { withAiAuth, CORS_HEADERS, errorResponse } = require('./_auth');
+const { currentAi } = require('./_userKey');
 const { MODEL_CONFIG } = require('./_openaiClient');
 const { createLogger } = require('./_logger');
 
@@ -52,11 +54,11 @@ function allowedModels() {
 }
 
 /** Build the upstream request body from the untrusted client payload. */
-function sanitizePayload(api, payload) {
+function sanitizePayload(api, payload, userModel) {
   const out = { ...payload };
 
   // Only GPT-5.2 models; anything else (legacy gpt-4o, gpt-4, ...) falls back to the default.
-  if (!out.model || !allowedModels().has(out.model)) out.model = MODEL_CONFIG.default;
+  if (!out.model || !allowedModels().has(out.model)) out.model = userModel || MODEL_CONFIG.default;
 
   // GPT-5.x reasoning models reject sampling parameters.
   delete out.temperature;
@@ -89,8 +91,7 @@ function sanitizePayload(api, payload) {
 }
 
 const handler = async (event, user) => {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return errorResponse(500, 'AI service is not configured');
+  const { apiKey, model: userModel } = currentAi();
 
   let body;
   try {
@@ -105,7 +106,7 @@ const handler = async (event, user) => {
     return errorResponse(400, 'payload object is required');
   }
 
-  const upstreamBody = sanitizePayload(api, payload);
+  const upstreamBody = sanitizePayload(api, payload, userModel);
 
   try {
     const upstream = await fetch(ENDPOINTS[api], {
@@ -116,6 +117,16 @@ const handler = async (event, user) => {
       },
       body: JSON.stringify(upstreamBody),
     });
+    if (upstream.status === 401) {
+      return {
+        statusCode: 428,
+        headers: CORS_HEADERS,
+        body: JSON.stringify({
+          error: 'Your OpenAI API key was rejected. Check it in Settings.',
+          code: 'ai_key_required',
+        }),
+      };
+    }
     const text = await upstream.text();
     if (!upstream.ok) {
       log.error('OpenAI request failed', { userId: user.id, api, status: upstream.status });
@@ -127,5 +138,5 @@ const handler = async (event, user) => {
   }
 };
 
-exports.handler = withAuth(handler);
+exports.handler = withAiAuth(handler);
 exports.sanitizePayload = sanitizePayload;

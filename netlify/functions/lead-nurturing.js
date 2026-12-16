@@ -1,6 +1,6 @@
 const { getUserClient } = require('./_supabaseClient');
 
-const { withAuth: _withAuth } = require('./_auth');
+const { withAiAuth: _withAiAuth } = require('./_auth');
 
 const _handler = async (event) => {
   // Per-request client carrying the caller's JWT so RLS applies to every query
@@ -84,7 +84,7 @@ const _handler = async (event) => {
 
 async function generateWithOpenAI(contact, nurtureStrategy, timeframe, businessGoals) {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = require('./_userKey').currentAi().apiKey;
     if (!apiKey) {
       throw new Error('OpenAI API key not configured');
     }
@@ -252,4 +252,4 @@ Return JSON with nurtureSequence, contentCalendar, engagementTriggers, successMe
 }
 
 // Require a valid Supabase session; these functions previously accepted anonymous calls.
-exports.handler = _withAuth((event) => _handler(event));
+exports.handler = _withAiAuth((event) => _handler(event));

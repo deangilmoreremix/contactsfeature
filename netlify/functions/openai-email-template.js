@@ -3,7 +3,7 @@
  * Body: { contact, purpose, templateType?: 'professional' | 'creative' | ... }
  * Response: { subject, body, provider }
  */
-const { withAuth } = require('./_auth');
+const { withAiAuth } = require('./_auth');
 const { parseBody, contactSummary, clean, generateJson, json, errorResponse, AiError } = require('./_aiJson');
 
 const handler = async (event) => {
@@ -34,4 +34,4 @@ const handler = async (event) => {
   }
 };
 
-exports.handler = withAuth(handler);
+exports.handler = withAiAuth(handler);

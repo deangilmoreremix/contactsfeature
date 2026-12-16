@@ -6,15 +6,14 @@
  * The realtime/voice model is separate from the GPT-5.2 text models; override it
  * with SMARTCRM_REALTIME_MODEL.
  */
-const { withAuth } = require('./_auth');
+const { withAiAuth } = require('./_auth');
 const { json, errorResponse, AiError } = require('./_aiJson');
 
 const REALTIME_MODEL = () => process.env.SMARTCRM_REALTIME_MODEL || 'gpt-4o-realtime-preview';
 
 const handler = async () => {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) throw new AiError(503, 'AI service is not configured');
+    const { apiKey } = require('./_userKey').currentAi();
 
     const model = REALTIME_MODEL();
     let res;
@@ -41,4 +40,4 @@ const handler = async () => {
   }
 };
 
-exports.handler = withAuth(handler);
+exports.handler = withAiAuth(handler);

@@ -43,7 +43,8 @@ const openAiReply = (payload: unknown, annotations: unknown[] = []) => ({
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeAll(() => {
-  process.env['OPENAI_API_KEY'] = 'test-key';
+  // BYOK: no platform key. Each request resolves the signed-in user's own (encrypted) key.
+  process.env['KEY_ENCRYPTION_SECRET'] = Buffer.alloc(32, 7).toString('base64');
   process.env['SUPABASE_URL'] = 'http://127.0.0.1:1';
   process.env['SUPABASE_ANON_KEY'] = 'anon';
   process.env['SUPABASE_SERVICE_ROLE_KEY'] = 'service';
@@ -55,6 +56,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
+  tables['user_ai_keys'] = { ciphertext: require(fnPath('_userKey.js')).encryptKey('sk-test-abcdefghijklmnopqrstuvwxyz', 'user-1') };
   inserted.length = 0;
   delete process.env['RESEND_API_KEY'];
   delete process.env['SENDGRID_API_KEY'];

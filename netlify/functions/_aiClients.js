@@ -1,8 +1,9 @@
 const OpenAI = require("openai");
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+/** Per-request client built from the caller's own key (BYOK). */
+function getOpenAI() {
+  return new OpenAI({ apiKey: require('./_userKey').currentAi().apiKey });
+}
 
 function buildSdrAgent({ agentId, personaId, sequenceLength, step, contact }) {
   const instructions = `You are an AI SDR for SmartCRM called "${agentId}".
@@ -56,7 +57,7 @@ Rules:
 }
 
 module.exports = {
-  openai,
+  getOpenAI,
   buildSdrAgent,
   buildAeAgent,
 };

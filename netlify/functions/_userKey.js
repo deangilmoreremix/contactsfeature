@@ -10,6 +10,9 @@
  * The plaintext key must never be logged or returned to a client.
  */
 const crypto = require('crypto');
+const { AsyncLocalStorage } = require('async_hooks');
+
+const aiContext = new AsyncLocalStorage();
 
 const ALLOWED_MODELS = [
   'gpt-5.2',
@@ -96,7 +99,27 @@ async function getUserAi(userId, client) {
   return { apiKey, model: pickModel(settings && settings.preferred_model) };
 }
 
+/** Run fn with the caller's resolved { apiKey, model } available to currentAi(). */
+function runWithAi(ai, fn) {
+  return aiContext.run(ai, fn);
+}
+
+/** Set the AI context for the rest of the current async flow (for handlers that do their own auth). */
+function enterAi(ai) {
+  aiContext.enterWith(ai);
+}
+
+/** The caller's { apiKey, model } for this request. Only valid inside runWithAi / withAiAuth. */
+function currentAi() {
+  const ai = aiContext.getStore();
+  if (!ai) throw new Error('AI context missing: wrap the handler in withAiAuth');
+  return ai;
+}
+
 module.exports = {
+  runWithAi,
+  enterAi,
+  currentAi,
   ALLOWED_MODELS,
   AiKeyRequiredError,
   encryptKey,

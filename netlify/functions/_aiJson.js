@@ -7,6 +7,7 @@
  */
 const { DEFAULT_MODEL, THINKING_MODEL, getResponsesText, getResponsesJson } = require('./_responsesText');
 const { CORS_HEADERS } = require('./_auth');
+const { currentAi, AiKeyRequiredError } = require('./_userKey');
 
 const RESPONSES_URL = 'https://api.openai.com/v1/responses';
 const MAX_BODY_BYTES = 200 * 1024;
@@ -64,11 +65,10 @@ function contactSummary(contact) {
  * opts: { instructions, input, model, maxOutputTokens, json (default true), tools }
  */
 async function callResponses(opts) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new AiError(503, 'AI service is not configured');
+  const { apiKey, model: userModel } = currentAi();
 
   const payload = {
-    model: opts.model || DEFAULT_MODEL,
+    model: opts.model || userModel || DEFAULT_MODEL,
     instructions: opts.instructions,
     input: opts.input,
     max_output_tokens: Math.min(Number(opts.maxOutputTokens) || 2000, 4000),
@@ -89,6 +89,9 @@ async function callResponses(opts) {
     throw new AiError(502, 'AI provider unreachable', err);
   }
 
+  if (res.status === 401) {
+    throw new AiKeyRequiredError('Your OpenAI API key was rejected. Check it in Settings.');
+  }
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
     console.error('OpenAI error', res.status, detail.slice(0, 500));
@@ -137,6 +140,7 @@ const json = (statusCode, body) => ({ statusCode, headers: CORS_HEADERS, body: J
 
 /** Map any thrown error to a safe response (never leaks error.message of unknown errors). */
 function errorResponse(err) {
+  if (err instanceof AiKeyRequiredError) return json(428, { error: err.publicMessage, code: err.code });
   if (err instanceof AiError) return json(err.status, { error: err.publicMessage });
   console.error('Unhandled function error', err);
   return json(500, { error: 'Internal error' });
