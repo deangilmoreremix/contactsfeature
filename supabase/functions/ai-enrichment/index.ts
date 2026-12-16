@@ -1,24 +1,27 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireUser } from '../_shared/auth.ts'
-import { getModel } from '../_shared/model.ts'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { requireUserAi } from '../_shared/userKey.ts'
 import { safeError } from '../_shared/errors.ts'
 
 // AI API helper functions
-const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
+// BYOK: the caller's own key and model, resolved per request (never a platform key).
+const aiContext = new AsyncLocalStorage<{ apiKey: string; model: string }>();
 
-async function callOpenAI(prompt: string, model: string = getModel()): Promise<string | null> {
-  if (!OPENAI_API_KEY) return null;
+async function callOpenAI(prompt: string, model?: string): Promise<string | null> {
+  const ai = aiContext.getStore();
+  if (!ai) return null;
 
   try {
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${OPENAI_API_KEY}`,
+        'Authorization': `Bearer ${ai.apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: model,
+        model: model ?? ai.model,
         input: prompt,
         max_output_tokens: 2000, // reasoning tokens count against this cap
       }),
@@ -44,13 +47,14 @@ async function callOpenAI(prompt: string, model: string = getModel()): Promise<s
 }
 
 async function generateImageWithDalle(prompt: string): Promise<string | null> {
-  if (!OPENAI_API_KEY) return null;
+  const ai = aiContext.getStore();
+  if (!ai) return null;
 
   try {
     const response = await fetch('https://api.openai.com/v1/images/generations', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${OPENAI_API_KEY}`,
+        'Authorization': `Bearer ${ai.apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -96,6 +100,13 @@ serve(async (req) => {
   const auth = await requireUser(req, corsHeaders);
   if (auth instanceof Response) return auth;
 
+  const userAi = await requireUserAi(auth.user.id, corsHeaders);
+  if (userAi instanceof Response) return userAi;
+
+  return aiContext.run(userAi, () => handleEnrichment(req));
+});
+
+async function handleEnrichment(req: Request): Promise<Response> {
   try {
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -164,19 +175,15 @@ serve(async (req) => {
   } catch (error) {
     console.error('AI Enrichment Error:', error)
 
-    const hasOpenAI = !!OPENAI_API_KEY
-    if (!hasOpenAI) console.warn('OPENAI_API_KEY is not configured')
-
     return new Response(JSON.stringify({
       error: safeError(error),
       success: false,
-      fallback: !hasOpenAI ? 'No AI API keys configured' : null
     }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   }
-})
+}
 
 // Helper functions for enrichment
 async function findContactImage(data: any) {

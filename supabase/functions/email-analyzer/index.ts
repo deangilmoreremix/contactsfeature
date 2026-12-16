@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireUser } from "../_shared/auth.ts";
-import { getModel } from "../_shared/model.ts";
+import { requireUserAi, keyRejectedResponse } from "../_shared/userKey.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,10 +32,9 @@ Deno.serve(async (req: Request) => {
   if (auth instanceof Response) return auth;
 
   try {
-    const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
-    if (!openaiApiKey) {
-      throw new Error("OpenAI API key not configured");
-    }
+    const userAi = await requireUserAi(auth.user.id, corsHeaders);
+    if (userAi instanceof Response) return userAi;
+    const openaiApiKey = userAi.apiKey;
 
     const {
       emailSubject,
@@ -141,7 +140,7 @@ Return ONLY valid JSON, no other text.`;
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: getModel(),
+          model: userAi.model,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
@@ -152,6 +151,7 @@ Return ONLY valid JSON, no other text.`;
       }
     );
 
+    if (openaiResponse.status === 401) return keyRejectedResponse(corsHeaders);
     if (!openaiResponse.ok) {
       const errorData = await openaiResponse.text();
       throw new Error(`OpenAI API error: ${errorData}`);
@@ -171,7 +171,7 @@ Return ONLY valid JSON, no other text.`;
       improvements: analysis.improvements,
       assessment: analysis.assessment,
       confidence: analysis.confidence,
-      model: getModel(),
+      model: userAi.model,
     };
 
     return new Response(JSON.stringify(result), {

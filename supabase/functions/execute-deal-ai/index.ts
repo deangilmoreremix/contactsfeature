@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireUser } from "../_shared/auth.ts";
 import { PublicError, safeError } from "../_shared/errors.ts";
 import { getFastModel } from "../_shared/model.ts";
+import { requireUserAi, keyRejectedResponse } from "../_shared/userKey.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -43,8 +44,9 @@ Deno.serve(async (req: Request) => {
     }
     if (!deal && !hasContact) return json(404, { error: "Deal not found" });
 
-    const apiKey = Deno.env.get("OPENAI_API_KEY");
-    if (!apiKey) return json(503, { error: "AI service is not configured" });
+    const userAi = await requireUserAi(auth.user.id, corsHeaders);
+    if (userAi instanceof Response) return userAi;
+    const apiKey = userAi.apiKey;
 
     const prompt = `Perform this sales task for the deal below. Use only the data provided.\n` +
       `Task: ${task.slice(0, 500)}\nDeal: ${JSON.stringify(deal).slice(0, 4000)}\n` +
@@ -56,6 +58,7 @@ Deno.serve(async (req: Request) => {
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: getFastModel(), input: prompt, max_output_tokens: 2000 }),
     });
+    if (response.status === 401) return keyRejectedResponse(corsHeaders);
     if (!response.ok) {
       console.error("OpenAI error", response.status);
       return json(502, { error: "AI provider request failed" });

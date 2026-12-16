@@ -80,3 +80,28 @@ export function aiKeyRequiredResponse(err: AiKeyRequiredError, corsHeaders: Reco
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 }
+
+/** Resolve the caller's own key + model, or a ready-to-return 428 Response when they have none. */
+export async function requireUserAi(
+  userId: string,
+  corsHeaders: Record<string, string>,
+): Promise<{ apiKey: string; model: string } | Response> {
+  try {
+    return await getUserAi(userId);
+  } catch (err) {
+    if (err instanceof AiKeyRequiredError) return aiKeyRequiredResponse(err, corsHeaders);
+    console.error("AI settings lookup failed");
+    return new Response(JSON.stringify({ error: "Could not load AI settings" }), {
+      status: 500,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+}
+
+/** Response for when OpenAI rejects the user's key (HTTP 401 upstream). */
+export function keyRejectedResponse(corsHeaders: Record<string, string>): Response {
+  return aiKeyRequiredResponse(
+    new AiKeyRequiredError("Your OpenAI API key was rejected. Check it in Settings."),
+    corsHeaders,
+  );
+}

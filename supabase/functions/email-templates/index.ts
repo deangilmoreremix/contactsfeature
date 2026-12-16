@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { getModel } from "../_shared/model.ts";
+import { requireUserAi, keyRejectedResponse } from "../_shared/userKey.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -58,7 +58,6 @@ Deno.serve(async (req: Request) => {
     }
 
     if (req.method === "POST") {
-      const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
       const {
         action,
         templateData,
@@ -67,7 +66,17 @@ Deno.serve(async (req: Request) => {
         purpose,
       } = await req.json();
 
-      if (action === "generate" && aiGenerate && openaiApiKey) {
+      if (action === "generate" && aiGenerate) {
+        const { data: caller } = await supabaseClient.auth.getUser();
+        if (!caller?.user) {
+          return new Response(JSON.stringify({ error: "Authentication required" }), {
+            status: 401,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        const userAi = await requireUserAi(caller.user.id, corsHeaders);
+        if (userAi instanceof Response) return userAi;
+        const openaiApiKey = userAi.apiKey;
         const systemPrompt = `You are an expert email template designer for B2B sales. Create professional, reusable email templates with:
 - Clear, engaging subject lines
 - Proper variable placeholders (use {{variable_name}} format)
@@ -107,7 +116,7 @@ Return ONLY valid JSON, no other text.`;
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: getModel(),
+              model: userAi.model,
               messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: userPrompt },
@@ -118,6 +127,7 @@ Return ONLY valid JSON, no other text.`;
           }
         );
 
+        if (openaiResponse.status === 401) return keyRejectedResponse(corsHeaders);
         if (!openaiResponse.ok) {
           const errorData = await openaiResponse.text();
           throw new Error(`OpenAI API error: ${errorData}`);
@@ -142,7 +152,7 @@ Return ONLY valid JSON, no other text.`;
             variables: generatedTemplate.variables,
             is_default: false,
             is_ai_generated: true,
-            model: getModel(),
+            model: userAi.model,
           })
           .select()
           .single();

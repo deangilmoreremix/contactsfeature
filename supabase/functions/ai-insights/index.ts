@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { requireUserAi, keyRejectedResponse } from '../_shared/userKey.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 /**
@@ -45,13 +46,14 @@ serve(async (req) => {
     const { data: userData, error: userError } = await supabaseClient.auth.getUser()
     if (userError || !userData?.user) return json({ error: 'Authentication required' }, 401)
 
-    const openaiApiKey = Deno.env.get('OPENAI_API_KEY')
-    if (!openaiApiKey) return json({ error: 'AI is not configured on the server' }, 500)
+    const userAi = await requireUserAi(userData.user.id, corsHeaders)
+    if (userAi instanceof Response) return userAi
+    const openaiApiKey = userAi.apiKey
 
     const { data, insightType } = await req.json()
     if (!data || typeof data !== 'object') return json({ error: 'data is required' }, 400)
 
-    const model = Deno.env.get('SMARTCRM_MODEL') || 'gpt-5.2'
+    const model = userAi.model
     const instructions = INSTRUCTIONS[insightType] ?? INSTRUCTIONS.general
 
     const response = await fetch('https://api.openai.com/v1/responses', {
@@ -66,6 +68,7 @@ serve(async (req) => {
       }),
     })
 
+    if (response.status === 401) return keyRejectedResponse(corsHeaders)
     if (!response.ok) {
       console.error('OpenAI error', response.status)
       return json({ error: 'AI request failed' }, 502)

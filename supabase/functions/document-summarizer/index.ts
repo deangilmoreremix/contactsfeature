@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireUser } from "../_shared/auth.ts";
-import { getModel } from "../_shared/model.ts";
+import { requireUserAi, keyRejectedResponse } from "../_shared/userKey.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -38,28 +38,13 @@ Deno.serve(async (req: Request) => {
   if (auth instanceof Response) return auth;
 
   try {
-    const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
-
-    if (!openaiApiKey) {
-      return new Response(
-        JSON.stringify({
-          error: "OpenAI API key not configured",
-          summary: "Unable to summarize document - API key not available",
-          keyPoints: [],
-          sentiment: "neutral",
-          confidence: 0,
-          model: "none"
-        }),
-        {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
-    }
+    const userAi = await requireUserAi(auth.user.id, corsHeaders);
+    if (userAi instanceof Response) return userAi;
+    const openaiApiKey = userAi.apiKey;
 
     const { fileName, text, context }: SummarizationRequest = await req.json();
     // The model is chosen by the server; a client-supplied `model` is ignored.
-    const model = getModel();
+    const model = userAi.model;
 
     if (!text || text.trim().length === 0) {
       return new Response(
@@ -117,6 +102,7 @@ Guidelines:
       }),
     });
 
+    if (response.status === 401) return keyRejectedResponse(corsHeaders);
     if (!response.ok) {
       const errorText = await response.text();
       console.error("OpenAI API error:", errorText);

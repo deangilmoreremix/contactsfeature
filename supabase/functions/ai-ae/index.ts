@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireUser } from "../_shared/auth.ts";
-import { getModel } from "../_shared/model.ts";
+import { requireUserAi, keyRejectedResponse } from "../_shared/userKey.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,10 +28,9 @@ Deno.serve(async (req: Request) => {
   if (auth instanceof Response) return auth;
 
   try {
-    const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
-    if (!openaiApiKey) {
-      throw new Error("OpenAI API key not configured");
-    }
+    const userAi = await requireUserAi(auth.user.id, corsHeaders);
+    if (userAi instanceof Response) return userAi;
+    const openaiApiKey = userAi.apiKey;
 
     const {
       deal_id,
@@ -110,7 +109,7 @@ Be specific and actionable in your response.`;
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: getModel(),
+          model: userAi.model,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
@@ -121,6 +120,7 @@ Be specific and actionable in your response.`;
       }
     );
 
+    if (openaiResponse.status === 401) return keyRejectedResponse(corsHeaders);
     if (!openaiResponse.ok) {
       const errorData = await openaiResponse.text();
       throw new Error(`OpenAI API error: ${errorData}`);
@@ -169,7 +169,7 @@ Be specific and actionable in your response.`;
       images: generatedImages,
       demo_visual_url: generatedImages.length > 0 ? generatedImages[0].url : null,
       action_performed: action,
-      model: getModel(),
+      model: userAi.model,
       timestamp: new Date().toISOString(),
     };
 
