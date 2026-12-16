@@ -3,6 +3,7 @@ import { ModernButton } from '../ui/ModernButton';
 import { DarkModeToggle } from '../ui/DarkModeToggle';
 import UserManagement from '../../pages/UserManagement';
 import { AiKeySettings } from '../settings/AiKeySettings';
+import { EmailConnectionSettings } from '../settings/EmailConnectionSettings';
 import {
   X,
   Settings,
@@ -15,18 +16,19 @@ import {
   Zap,
   Save,
   RefreshCw,
-  Users
+  Users,
+  Mail
 } from 'lucide-react';
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   /** Tab to show when the modal opens (e.g. 'ai' to add an OpenAI key). */
-  initialTab?: 'general' | 'ai' | 'notifications' | 'privacy' | 'users';
+  initialTab?: 'general' | 'ai' | 'email' | 'notifications' | 'privacy' | 'users';
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialTab = 'general' }) => {
-  const [activeTab, setActiveTab] = useState<'general' | 'ai' | 'notifications' | 'privacy' | 'users'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'general' | 'ai' | 'email' | 'notifications' | 'privacy' | 'users'>(initialTab);
 
   useEffect(() => {
     if (isOpen) setActiveTab(initialTab);
@@ -96,6 +98,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, i
   const tabs = [
     { id: 'general', label: 'General', icon: Settings },
     { id: 'ai', label: 'AI Settings', icon: Brain },
+    { id: 'email', label: 'Email', icon: Mail },
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'privacy', label: 'Privacy', icon: Shield },
     { id: 'users', label: 'User Management', icon: Users }
@@ -198,6 +201,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, i
                     </div>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* Email (BYOK) */}
+            {activeTab === 'email' && (
+              <div className="space-y-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">Email</h3>
+                <EmailConnectionSettings />
               </div>
             )}
 

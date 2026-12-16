@@ -58,8 +58,6 @@ beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
   tables['user_ai_keys'] = { ciphertext: require(fnPath('_userKey.js')).encryptKey('sk-test-abcdefghijklmnopqrstuvwxyz', 'user-1') };
   inserted.length = 0;
-  delete process.env['RESEND_API_KEY'];
-  delete process.env['SENDGRID_API_KEY'];
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -67,6 +65,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** BYOK email: the signed-in user has connected their own provider account. */
+const connectEmail = (provider: 'resend' | 'sendgrid' = 'resend') => {
+  const { encryptEmailKey } = require(fnPath('_emailProvider.js'));
+  tables['user_email_keys'] = { ciphertext: encryptEmailKey('re_testkey_abcdefghijklmnop', 'user-1') };
+  tables['user_email_settings'] = { provider, from_email: 'me@mydomain.example', from_name: 'Me' };
+};
 
 const newFunctions = [
   'openai-contact-analysis.js',
@@ -186,22 +191,39 @@ describe('contact-research', () => {
 });
 
 describe('send-contact-email', () => {
-  it('returns 501 and does not touch the database when no provider is configured', async () => {
+  it('returns 428 email_key_required and sends nothing when the user has not connected email', async () => {
+    tables['contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
+    tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
     const { handler } = require(fnPath('send-contact-email.js'));
     const res = await handler(authed({ contact: { id: 'c1' }, templateId: 't1' }));
-    expect(res.statusCode).toBe(501);
+    expect(res.statusCode).toBe(428);
+    expect(JSON.parse(res.body).code).toBe('email_key_required');
     expect(fetchMock).not.toHaveBeenCalled();
     expect(inserted).toEqual([]);
   });
 
+  it('does not read a platform-wide provider key', async () => {
+    process.env['RESEND_API_KEY'] = 'platform-key';
+    try {
+      tables['contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
+      tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
+      const { handler } = require(fnPath('send-contact-email.js'));
+      const res = await handler(authed({ contact: { id: 'c1' }, templateId: 't1' }));
+      expect(res.statusCode).toBe(428);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      delete process.env['RESEND_API_KEY'];
+    }
+  });
+
   it('needs contact.id and templateId', async () => {
-    process.env['RESEND_API_KEY'] = 'rk';
+    connectEmail();
     const { handler } = require(fnPath('send-contact-email.js'));
     expect((await handler(authed({ contact: {} }))).statusCode).toBe(400);
   });
 
   it('mails the address stored in the database, not one supplied by the client', async () => {
-    process.env['RESEND_API_KEY'] = 'rk';
+    connectEmail();
     tables['contacts'] = { id: 'c1', name: 'Ada Lovelace', email: 'ada@real.example', company: 'Analytical' };
     tables['email_templates'] = { id: 't1', subject: 'Hi {{first_name}}', body: 'Hello {{name}} at {{company}}' };
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'msg-1' }), text: async () => '' });
@@ -211,15 +233,57 @@ describe('send-contact-email', () => {
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toMatchObject({ success: true, provider: 'resend', messageId: 'msg-1' });
 
+    expect(fetchMock.mock.calls[0]![1].headers.Authorization).toBe('Bearer re_testkey_abcdefghijklmnop');
     const sent = JSON.parse(fetchMock.mock.calls[0]![1].body);
+    expect(sent.from).toBe('Me <me@mydomain.example>');
     expect(sent.to).toEqual(['ada@real.example']);
     expect(sent.subject).toBe('Hi Ada');
     expect(sent.text).toBe('Hello Ada Lovelace at Analytical');
     expect(inserted[0]).toMatchObject({ table: 'emails' });
+    expect((inserted[0] as { row?: Record<string, unknown> }).row ?? inserted[0]).toMatchObject({ user_id: 'user-1' });
+  });
+
+  it('sends through SendGrid when the user connected SendGrid', async () => {
+    connectEmail('sendgrid');
+    tables['contacts'] = { id: 'c1', name: 'Ada Lovelace', email: 'ada@real.example' };
+    tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
+    fetchMock.mockResolvedValue({ ok: true, status: 202, headers: new Headers({ 'x-message-id': 'sg-1' }), json: async () => ({}), text: async () => '' });
+    const { handler } = require(fnPath('send-contact-email.js'));
+    const res = await handler(authed({ contact: { id: 'c1' }, templateId: 't1' }));
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ provider: 'sendgrid', messageId: 'sg-1' });
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.sendgrid.com/v3/mail/send');
+  });
+
+  it('reports a provider rejection without leaking the key', async () => {
+    connectEmail();
+    tables['contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
+    tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({ message: 'The mydomain.example domain is not verified' }),
+      text: async () => '',
+    });
+    const { handler } = require(fnPath('send-contact-email.js'));
+    const res = await handler(authed({ contact: { id: 'c1' }, templateId: 't1' }));
+    expect(res.statusCode).toBe(502);
+    expect(JSON.parse(res.body).error).toContain('not verified');
+    expect(res.body).not.toContain('re_testkey');
+  });
+
+  it('flags a rejected API key so the UI asks the user to reconnect', async () => {
+    connectEmail();
+    tables['contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
+    tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
+    fetchMock.mockResolvedValue({ ok: false, status: 401, json: async () => ({ message: 'API key is invalid' }), text: async () => '' });
+    const { handler } = require(fnPath('send-contact-email.js'));
+    const res = await handler(authed({ contact: { id: 'c1' }, templateId: 't1' }));
+    expect(JSON.parse(res.body).code).toBe('email_key_rejected');
   });
 
   it('404s for a contact the caller cannot see', async () => {
-    process.env['RESEND_API_KEY'] = 'rk';
+    connectEmail();
     const { handler } = require(fnPath('send-contact-email.js'));
     const res = await handler(authed({ contact: { id: 'missing' }, templateId: 't1' }));
     expect(res.statusCode).toBe(404);
@@ -255,6 +319,27 @@ describe('email provider', () => {
   it('throws NoProviderError instead of pretending to send', async () => {
     const { sendEmailViaProvider, NoProviderError } = require(fnPath('_emailProvider.js'));
     await expect(sendEmailViaProvider({ to_email: 'a@b.co', subject: 's', body_text: 't' })).rejects.toBeInstanceOf(NoProviderError);
+  });
+
+  it('getUserEmail returns the decrypted per-user config and rejects when nothing is saved', async () => {
+    const { getUserEmail, NoProviderError } = require(fnPath('_emailProvider.js'));
+    await expect(getUserEmail('user-1')).rejects.toBeInstanceOf(NoProviderError);
+    connectEmail('sendgrid');
+    await expect(getUserEmail('user-1')).resolves.toEqual({
+      provider: 'sendgrid',
+      apiKey: 're_testkey_abcdefghijklmnop',
+      fromEmail: 'me@mydomain.example',
+      fromName: 'Me',
+    });
+  });
+
+  it('an email ciphertext cannot be read as another user\'s or as an OpenAI key', () => {
+    const { encryptEmailKey, decryptEmailKey } = require(fnPath('_emailProvider.js'));
+    const { decryptKey } = require(fnPath('_userKey.js'));
+    const ct = encryptEmailKey('re_secret_key_value_123456', 'user-1');
+    expect(decryptEmailKey(ct, 'user-1')).toBe('re_secret_key_value_123456');
+    expect(() => decryptEmailKey(ct, 'user-2')).toThrow();
+    expect(() => decryptKey(ct, 'user-1')).toThrow();
   });
 });
 

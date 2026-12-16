@@ -11,7 +11,8 @@ import { AIEmailGenerator } from '../email/AIEmailGenerator';
 import { EmailAnalyzer } from '../email/EmailAnalyzer';
 import { EmailTemplateSelector } from '../email/EmailTemplateSelector';
 import { SocialMessageGenerator } from '../email/SocialMessageGenerator';
-import { sendContactEmail, buildMailtoLink, EmailNotConfiguredError } from '../../services/contactEmailSendService';
+import { sendContactEmail, buildMailtoLink } from '../../services/contactEmailSendService';
+import { EmailConnectBanner } from '../settings/EmailConnectBanner';
 import { ERROR_MESSAGES } from '../../utils/constants';
 import { isValidEmail, safeClipboardWrite } from '../../utils/validation';
 import { useResearchOperations } from '../../hooks/useResearchOperations';
@@ -167,9 +168,7 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
       setEmailBody('');
       setIsDrafting(false);
     } catch (err) {
-      const message = err instanceof EmailNotConfiguredError
-        ? err.message
-        : err instanceof Error ? err.message : ERROR_MESSAGES.EMAIL_SEND_FAILED;
+      const message = err instanceof Error ? err.message : ERROR_MESSAGES.EMAIL_SEND_FAILED;
       console.error('Failed to send email:', err);
       setError(message);
       showToast({ type: 'error', title: 'Email not sent', message });
@@ -212,6 +211,7 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
       />
 
       <div className="space-y-6">
+      <EmailConnectBanner />
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

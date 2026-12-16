@@ -43,8 +43,9 @@ async function sendEmailViaEdgeFunction(params: {
 
     return {
       success: result.success,
-      message_id: result.message_id || `msg_${Date.now()}`,
-      sent_at: result.sent_at || new Date().toISOString(),
+      // The edge function queues the message; the queue sends it later, so there is no send time yet.
+      message_id: result.message_id || '',
+      sent_at: result.sent_at || '',
       error: result.error,
     };
   } catch (error) {

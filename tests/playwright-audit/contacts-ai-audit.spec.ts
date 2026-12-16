@@ -223,3 +223,60 @@ test.describe('BYOK: the user brings their own OpenAI key (mocked network)', () 
     await expect(page.getByTestId('ai-key-banner')).toBeVisible({ timeout: 10_000 });
   });
 });
+
+const FAKE_EMAIL_KEY = 're_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789wxyz';
+
+test.describe('BYOK email: the user connects their own provider (mocked network)', () => {
+  test('without email connected the Email tab asks to connect, and AI drafting is not blocked', async ({ page }) => {
+    await installMocks(page, { hasEmail: false });
+    await openDetail(page);
+    await page.getByRole('button', { name: 'Email', exact: true }).last().click();
+    await expect(page.getByTestId('email-connect-banner')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('email-connect-banner')).toContainText(/connect your own email/i);
+    // The OpenAI banner is independent: the user has an AI key.
+    await expect(page.getByTestId('ai-key-banner')).toHaveCount(0);
+  });
+
+  test('connecting Resend in Settings -> Email works, and the key is sent once and never shown', async ({ page }) => {
+    const { calls, pageErrors } = await installMocks(page, { hasEmail: false });
+    await openDetail(page);
+    await page.getByRole('button', { name: 'Email', exact: true }).last().click();
+    await page.getByRole('button', { name: /connect email/i }).click();
+    await expect(page.getByTestId('email-connection-settings')).toBeVisible();
+
+    await page.getByLabel(/from address/i).fill('me@mydomain.example');
+    await page.getByLabel(/resend api key/i).fill('not-a-key');
+    await page.getByRole('button', { name: /^connect$/i }).click();
+    await expect(page.getByRole('alert').filter({ hasText: /does not look like/i })).toBeVisible();
+
+    await page.getByLabel(/resend api key/i).fill(FAKE_EMAIL_KEY);
+    await page.getByRole('button', { name: /^connect$/i }).click();
+    await expect(page.getByTestId('email-connected')).toContainText('wxyz');
+    await expect(page.getByTestId('email-connected')).toContainText('me@mydomain.example');
+
+    const visible = await page.evaluate(() => document.body.innerText + JSON.stringify({ ...localStorage }));
+    expect(visible).not.toContain(FAKE_EMAIL_KEY);
+    const withKey = calls.filter(c => JSON.stringify(c.body ?? '').includes(FAKE_EMAIL_KEY));
+    expect(withKey.map(c => c.path.split('/').pop())).toEqual(['email-key']);
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('email-connect-banner')).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('disconnecting email brings the prompt back', async ({ page }) => {
+    await installMocks(page);
+    await openApp(page);
+    await expect(page.getByText('Ada Lovelace').first()).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Email', exact: true }).last().click();
+    await expect(page.getByTestId('email-connected')).toContainText('wxyz');
+    await page.getByRole('button', { name: /^disconnect$/i }).click();
+    await expect(page.getByText(/not connected/i)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByText('Ada Lovelace').first().click();
+    await page.getByRole('button', { name: 'Email', exact: true }).last().click();
+    await expect(page.getByTestId('email-connect-banner')).toBeVisible({ timeout: 15_000 });
+  });
+});

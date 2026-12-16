@@ -1,5 +1,5 @@
 {
-  "total": 1390,
+  "total": 1389,
   "files": {
     "lib/core/logger.ts": 2,
     "lib/core/responsesClient.ts": 1,
@@ -130,7 +130,6 @@
     "src/services/conversational-ai.service.ts": 53,
     "src/services/dataSync.service.ts": 4,
     "src/services/draftGenerationService.ts": 34,
-    "src/services/emailService.ts": 1,
     "src/services/enhanced-ai-integration.service.ts": 10,
     "src/services/errorTracking.service.ts": 3,
     "src/services/gpt51ResponsesService.ts": 9,

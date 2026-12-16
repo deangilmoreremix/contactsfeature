@@ -108,7 +108,8 @@ A comprehensive AI-powered CRM dashboard built with React, TypeScript, and Supab
    ```env
    VITE_SUPABASE_URL=your_supabase_url
    VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
-   # No OpenAI key here: AI is BYOK. Add your own key in the app under Settings -> AI.
+   # No OpenAI or email-provider key here: both are BYOK. Users add their own OpenAI key under
+   # Settings -> AI, and their own Resend/SendGrid key under Settings -> Email.
    VITE_GOOGLE_GEMINI_API_KEY=your_gemini_api_key
    ```
 

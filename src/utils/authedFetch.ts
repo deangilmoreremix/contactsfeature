@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { AiKeyRequiredError, notifyAiKeyRequired } from './aiKeyRequired';
+import { EmailKeyRequiredError, notifyEmailKeyRequired } from './emailKeyRequired';
 
 /**
  * fetch() wrapper for our authenticated Netlify functions.
@@ -8,6 +9,8 @@ import { AiKeyRequiredError, notifyAiKeyRequired } from './aiKeyRequired';
  *
  * BYOK: a 428 { code: 'ai_key_required' } reply means the user has no usable OpenAI key, so this
  * throws AiKeyRequiredError (and notifies the UI) rather than returning a failed Response.
+ * The same goes for { code: 'email_key_required' } (email not connected) and 'email_key_rejected'
+ * (the email provider refused the saved key): both throw EmailKeyRequiredError.
  */
 export async function authedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const { data: { session } } = await supabase.auth.getSession();
@@ -21,11 +24,15 @@ export async function authedFetch(input: RequestInfo | URL, init: RequestInit = 
   }
   const response = await fetch(input, { ...init, headers });
 
-  if (response.status === 428) {
+  if (response.status === 428 || response.status === 502) {
     const body = await response.clone().json().catch(() => null) as { code?: string; error?: string } | null;
-    if (body?.code === 'ai_key_required') {
+    if (response.status === 428 && body?.code === 'ai_key_required') {
       notifyAiKeyRequired();
       throw new AiKeyRequiredError(body.error || undefined);
+    }
+    if (body?.code === 'email_key_required' || body?.code === 'email_key_rejected') {
+      notifyEmailKeyRequired();
+      throw new EmailKeyRequiredError(body.error || undefined);
     }
   }
   return response;

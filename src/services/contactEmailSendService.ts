@@ -4,9 +4,11 @@
  *
  * That function sends a stored template (it never accepts a free-form
  * recipient), so the composed subject/body is saved as a one-off template owned
- * by the signed-in user, sent, and then removed again. If the server has no
- * email provider configured the function answers 501 and this throws an error
- * with an explicit message instead of reporting a send that did not happen.
+ * by the signed-in user, sent, and then removed again.
+ *
+ * BYOK: the message goes out through the user's own Resend/SendGrid account. If they have not
+ * connected one, authedFetch throws EmailKeyRequiredError (a 428 from the function) instead of
+ * reporting a send that did not happen.
  */
 import { supabase } from '../lib/supabase';
 import { authedFetch } from '../utils/authedFetch';
@@ -24,8 +26,6 @@ interface TemplateTable {
 const templatesTable = (): TemplateTable =>
   (supabase as unknown as { from(table: string): TemplateTable }).from('email_templates');
 
-export const EMAIL_NOT_CONFIGURED_MESSAGE = 'Email sending is not configured on the server';
-
 export interface SendContactEmailInput {
   contactId: string;
   subject: string;
@@ -35,13 +35,6 @@ export interface SendContactEmailInput {
 export interface SendContactEmailResult {
   provider?: string;
   messageId: string | null;
-}
-
-export class EmailNotConfiguredError extends Error {
-  constructor() {
-    super(EMAIL_NOT_CONFIGURED_MESSAGE);
-    this.name = 'EmailNotConfiguredError';
-  }
 }
 
 export async function sendContactEmail(input: SendContactEmailInput): Promise<SendContactEmailResult> {
@@ -79,7 +72,6 @@ export async function sendContactEmail(input: SendContactEmailInput): Promise<Se
       messageId?: string | null;
     };
 
-    if (res.status === 501) throw new EmailNotConfiguredError();
     if (!res.ok) throw new Error(payload.error || `Email send failed (HTTP ${res.status})`);
 
     return payload.provider !== undefined

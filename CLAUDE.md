@@ -159,7 +159,8 @@ Located in `src/components/sdr/` with corresponding Netlify functions:
 ## Environment Variables
 
 Required in `.env`:
-- `KEY_ENCRYPTION_SECRET` -- 32 random bytes (base64) used to encrypt each user's own OpenAI key. The app is BYOK: there is no platform `OPENAI_API_KEY`; users add theirs in Settings -> AI (stored in `user_ai_keys`, read only by server functions via `currentAi()` / `getUserAi()`)
+- `KEY_ENCRYPTION_SECRET` -- 32 random bytes (base64) used to encrypt each user's own OpenAI key. The app is BYOK: there is no platform `OPENAI_API_KEY`; users add theirs in Settings -> AI (stored in `user_ai_keys`, read only by server functions via `currentAi()` / `getUserAi()`). Email is BYOK as well: users connect their own Resend or SendGrid account in Settings -> Email (stored in `user_email_keys` / `user_email_settings`, read only by server functions via `getUserEmail()`); there is no platform `RESEND_API_KEY` / `SENDGRID_API_KEY`
+- `EMAIL_QUEUE_SECRET` -- optional, 24+ chars. Lets a scheduler call `process-email-queue` with an `x-queue-secret` header to send every owner's queued mail with that owner's own key
 - `VITE_SUPABASE_URL` / `SUPABASE_URL` -- Supabase project URL
 - `VITE_SUPABASE_ANON_KEY` / `SUPABASE_ANON_KEY` -- Supabase anonymous key
 - `SUPABASE_SERVICE_ROLE_KEY` -- Server-side Supabase access (Netlify env only)

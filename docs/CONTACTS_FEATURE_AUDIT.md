@@ -76,7 +76,7 @@ The platform holds no OpenAI key. Each user adds theirs under Settings -> AI Set
 - **Use:** every AI Netlify function runs under `withAiAuth`, which loads and decrypts the caller's key and exposes it through `currentAi()`; edge functions use `requireUserAi`. No key means HTTP 428 `{code:'ai_key_required'}`; a key OpenAI rejects (401) is turned into the same 428. The browser shows a banner and the error text; no fallback or fake output.
 - **Model:** users pick among the GPT-5.2 family; anything else is ignored.
 - **Guards:** `src/tests/byok-guard.test.ts` fails if any server or app code reads `OPENAI_API_KEY`, builds a module-level OpenAI client, or calls OpenAI without a per-request key.
-- **Not BYOK:** email sending (`RESEND_API_KEY` / `SENDGRID_API_KEY`) stays server-configured.
+- Email sending is BYOK too: see "BYOK email" below.
 - **Autopilot / inbound webhook:** the inbound-email auto-reply uses the contact owner's key and is skipped if they have none.
 - **Trade-off:** anyone with both `KEY_ENCRYPTION_SECRET` and the service-role key can decrypt stored keys. Losing or rotating the secret makes saved keys unreadable (users re-enter them).
 
@@ -127,3 +127,48 @@ edits with seeds, seed validation, upstream 401, key never returned).
   server function.
 - `@google/generative-ai` is still in `package.json` (unused); remove it with `pnpm remove` when you can refresh
   the lockfile.
+
+## BYOK email (Resend or SendGrid)
+
+Users connect their own email account instead of the platform holding a provider key. **Nothing here has
+sent a real email or run against a real provider or database.**
+
+**How it works**
+- Settings -> Email (also reachable from the "Connect email" banner in the contact's Email tab, and the
+  contact detail "API configuration" panel) takes a provider (Resend or SendGrid), the API key, a from
+  address and an optional from name. `email-key` verifies the key with the provider, encrypts it with
+  `KEY_ENCRYPTION_SECRET` (bound to the user as `email:<user id>`) and stores it in `user_email_keys`; only the
+  last four characters and the sender come back to the browser.
+- `send-contact-email` and `process-email-queue` send through the caller's own provider and sender
+  (`getUserEmail`). With nothing connected they answer 428 `email_key_required`; `authedFetch` turns that, and a
+  provider-rejected key (`email_key_rejected`), into one clear "Connect your email in Settings" error. There is no
+  fallback sender. AI drafting and analysis do not need email connected.
+- `process-email-queue` now only touches the signed-in user's own queued mail (before, any signed-in user could
+  trigger everyone's). A scheduler can instead send `x-queue-secret` (= `EMAIL_QUEUE_SECRET`, 24+ chars) to
+  process every owner's queue, each with that owner's own key; owners who never connected have their mail marked
+  failed.
+- The `send-email` edge function (used by the SDR agent) was open to anonymous callers and reported "success" with
+  a made-up message id without sending. It now requires a signed-in user who can see the contact, only queues the
+  message under that user, and the queue sends it. It returns `queued: true` instead of a send time.
+- The old browser-side email setup (SendGrid/Mailgun/SMTP keys and passwords in `localStorage`, sent straight from
+  the browser by `emailService.ts`) is removed.
+
+**Before deploying**
+1. Apply `supabase/migrations/20261215000000_byok_user_email_keys.sql` (file only; not applied anywhere).
+2. `KEY_ENCRYPTION_SECRET` must already be set in Netlify and Supabase edge secrets (same as for OpenAI keys).
+3. Remove any platform `RESEND_API_KEY` / `SENDGRID_API_KEY` / `FROM_EMAIL`; they are no longer read.
+4. Optional: set `EMAIL_QUEUE_SECRET` and point a scheduler at `process-email-queue` if you want autopilot mail
+   sent in the background.
+
+**Things to know**
+- A provider only sends from a sender or domain the user has verified in their own account. An unverified sender
+  is reported by the provider on the first send, and the message is shown to the user.
+- Resend keys limited to "Sending access" cannot list domains; they are accepted. SendGrid keys must include the
+  Mail Send permission.
+- Existing users have no email connected after deploy, so Send is off until they connect.
+- Mailbox (Gmail/Outlook OAuth) and SMTP are not supported.
+
+**Tests**: `email-key.test.ts` (validation, provider checks, encryption at rest, sender updates, rate limit),
+`email-queue.test.ts` (per-owner keys, scheduler secret, failed vs retryable), send/provider cases in
+`ai-functions.test.ts`, email guards in `byok-guard.test.ts` (no platform email env, no browser calls to the
+providers), and 3 mocked-browser tests (banner, connect with key never shown, disconnect).

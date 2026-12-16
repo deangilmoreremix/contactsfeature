@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { Contact } from '../../types';
 import { ModernButton } from '../ui/ModernButton';
 import { GlassCard } from '../ui/GlassCard';
-import { sendContactEmail, buildMailtoLink, EmailNotConfiguredError } from '../../services/contactEmailSendService';
+import { sendContactEmail, buildMailtoLink } from '../../services/contactEmailSendService';
 import { copyEmailToClipboard } from '../../utils/clipboardUtils';
 import { EmailTemplateSelector } from './EmailTemplateSelector';
 import { EmailForm } from './EmailForm';
@@ -188,9 +188,7 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
       }
     } catch (err) {
       console.error('Failed to send email:', err);
-      setError(err instanceof EmailNotConfiguredError
-        ? err.message
-        : err instanceof Error ? err.message : 'Failed to send email.');
+      setError(err instanceof Error ? err.message : 'Failed to send email.');
     } finally {
       setIsSending(false);
     }

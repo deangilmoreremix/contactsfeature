@@ -93,6 +93,36 @@ describe('OpenAI-only guard', () => {
   });
 });
 
+describe('BYOK email guard: no platform email key', () => {
+  it('no code reads a platform-wide email provider key or sender from the environment', () => {
+    const offenders: string[] = [];
+    const pattern = /(process\.env\.|process\.env\[['"]|Deno\.env\.get\(\s*['"])(RESEND_API_KEY|SENDGRID_API_KEY|SDR_FROM_EMAIL|SDR_FROM_NAME|FROM_EMAIL)/;
+    for (const dir of ['netlify/functions', 'supabase/functions', 'lib', 'src']) {
+      for (const file of walk(path.join(ROOT, dir))) {
+        if (pattern.test(readFileSync(file, 'utf8'))) offenders.push(path.relative(ROOT, file));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('only the server email provider module talks to Resend or SendGrid (never the browser)', () => {
+    const offenders: string[] = [];
+    for (const dir of ['netlify/functions', 'supabase/functions', 'lib', 'src']) {
+      for (const file of walk(path.join(ROOT, dir))) {
+        if (path.basename(file) === '_emailProvider.js') continue;
+        if (/api\.resend\.com|api\.sendgrid\.com/.test(readFileSync(file, 'utf8'))) offenders.push(path.relative(ROOT, file));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('server code never returns or logs the decrypted email key', () => {
+    const text = readFileSync(path.join(ROOT, 'netlify/functions/email-key.js'), 'utf8');
+    expect(text).not.toMatch(/console\.(log|info|warn|error)\([^)]*apiKey/);
+    expect(text).not.toMatch(/ok\(\{[^}]*apiKey/);
+  });
+});
+
 describe('authedFetch BYOK handling', () => {
   beforeEach(() => {
     vi.resetModules();

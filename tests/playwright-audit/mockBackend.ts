@@ -91,10 +91,12 @@ export interface MockOptions {
   failAi?: boolean;
   /** BYOK: does the signed-in user already have an OpenAI key saved? (default true) */
   hasKey?: boolean;
+  /** BYOK email: has the signed-in user connected their own Resend/SendGrid account? (default true) */
+  hasEmail?: boolean;
 }
 
 /** Functions that never need the user's OpenAI key. */
-const NON_AI_FUNCTIONS = new Set(['ai-key', 'send-contact-email', 'crm-integration', 'update-autopilot-settings']);
+const NON_AI_FUNCTIONS = new Set(['ai-key', 'email-key', 'send-contact-email', 'crm-integration', 'update-autopilot-settings']);
 
 export async function installMocks(page: Page, options: MockOptions = {}) {
   const calls: RecordedCall[] = [];
@@ -103,6 +105,16 @@ export async function installMocks(page: Page, options: MockOptions = {}) {
   const keyStatus = () => ({
     hasKey: key.has, last4: key.has ? key.last4 : null, validatedAt: key.has ? '2026-01-01T00:00:00Z' : null,
     model: key.model, models: ['gpt-5.2', 'gpt-5.2-thinking', 'gpt-5.2-instant', 'gpt-5.2-pro'],
+  });
+  const email = { connected: options.hasEmail ?? true, provider: 'resend', fromEmail: 'me@mydomain.example', fromName: 'Me', last4: 'wxyz' };
+  const emailStatus = () => ({
+    connected: email.connected,
+    provider: email.connected ? email.provider : null,
+    fromEmail: email.connected ? email.fromEmail : null,
+    fromName: email.connected ? email.fromName : null,
+    last4: email.connected ? email.last4 : null,
+    validatedAt: email.connected ? '2026-01-01T00:00:00Z' : null,
+    providers: ['resend', 'sendgrid'],
   });
   const noKey = (route: Route) => json(route, { error: 'Add your OpenAI API key in Settings to use AI features', code: 'ai_key_required' }, 428);
   page.on('pageerror', e => pageErrors.push(e.message));
@@ -215,6 +227,21 @@ export async function installMocks(page: Page, options: MockOptions = {}) {
         key.model = body.model;
       }
       return json(route, keyStatus());
+    }
+    if (name === 'email-key') {
+      const body = (request.postDataJSON() ?? {}) as { action?: string; provider?: string; apiKey?: string; fromEmail?: string; fromName?: string };
+      if (body.action === 'save') {
+        const shape = body.provider === 'sendgrid' ? /^SG\.[A-Za-z0-9_.-]{20,}$/ : /^re_[A-Za-z0-9_-]{16,}$/;
+        if (!shape.test(body.apiKey ?? '')) return json(route, { error: 'That does not look like a valid API key' }, 400);
+        Object.assign(email, { connected: true, provider: body.provider, fromEmail: body.fromEmail, fromName: body.fromName ?? '', last4: (body.apiKey ?? '').slice(-4) });
+      } else if (body.action === 'remove') {
+        email.connected = false;
+      }
+      return json(route, emailStatus());
+    }
+    if (name === 'send-contact-email') {
+      if (!email.connected) return json(route, { error: 'Connect your email in Settings to send email', code: 'email_key_required' }, 428);
+      return json(route, { success: true, provider: email.provider, messageId: 'msg-1' });
     }
     if (!key.has && !NON_AI_FUNCTIONS.has(name)) return noKey(route);
     if (options.failAi) return json(route, { error: 'upstream failure' }, 500);

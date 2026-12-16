@@ -4,12 +4,15 @@
  *
  * The recipient address and template are read from the database with the
  * caller's JWT (RLS applies), never taken from the request, so this cannot be
- * used to mail arbitrary addresses. Returns 501 when no email provider is
- * configured instead of reporting a send that did not happen.
+ * used to mail arbitrary addresses. Returns 428 (code email_key_required) when the user has not
+ * connected instead of reporting a send that did not happen.
+ *
+ * BYOK: mail goes out through the caller's own Resend/SendGrid account and verified
+ * sender (connected in Settings -> Email). No platform email key exists.
  */
 const { withAuth } = require('./_auth');
 const { getUserClient } = require('./_supabaseClient');
-const { sendEmailViaProvider, hasEmailProvider } = require('./_emailProvider');
+const { sendEmailViaProvider, getUserEmail, NoProviderError, EmailProviderError } = require('./_emailProvider');
 const { parseBody, clean, json, errorResponse, AiError } = require('./_aiJson');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -21,14 +24,12 @@ function render(text, vars) {
   return String(text || '').replace(/\{\{\s*([a-zA-Z_]+)\s*\}\}/g, (_, k) => vars[k] ?? '');
 }
 
-const handler = async (event) => {
+const handler = async (event, user) => {
   try {
     const body = parseBody(event);
     const contactId = clean(body.contact && body.contact.id, 80);
     const templateId = clean(body.templateId, 80);
     if (!contactId || !templateId) throw new AiError(400, 'contact.id and templateId are required');
-
-    if (!hasEmailProvider()) throw new AiError(501, 'Email sending is not configured on this deployment');
 
     const supabase = getUserClient(event.headers?.authorization || event.headers?.Authorization);
 
@@ -56,15 +57,23 @@ const handler = async (event) => {
     const subject = render(template.subject, vars);
     const text = render(template.body, vars);
 
-    const result = await sendEmailViaProvider({
-      to_email: contact.email,
-      subject,
-      body_text: text,
-      body_html: esc(text).replace(/\n/g, '<br>'),
-    });
+    // Resolve the caller's own provider only after the cheap checks, so a missing contact or
+    // template never costs a key lookup.
+    const cfg = await getUserEmail(user.id);
+    const result = await sendEmailViaProvider(
+      {
+        to_email: contact.email,
+        subject,
+        body_text: text,
+        body_html: esc(text).replace(/\n/g, '<br>'),
+      },
+      cfg
+    );
 
     const { error: logErr } = await supabase.from('emails').insert({
+      user_id: user.id,
       contact_id: contact.id,
+      from_email: cfg.fromEmail,
       to_email: contact.email,
       subject,
       body_text: text,
@@ -76,8 +85,8 @@ const handler = async (event) => {
 
     return json(200, { success: true, provider: result.provider, messageId: result.messageId || null });
   } catch (err) {
-    if (err && err.name === 'NoProviderError') return json(501, { error: 'Email sending is not configured on this deployment' });
-    if (err && /(Resend|SendGrid) API error/.test(err.message || '')) return json(502, { error: 'Email provider rejected the request' });
+    if (err instanceof NoProviderError) return json(428, { error: err.publicMessage, code: err.code });
+    if (err instanceof EmailProviderError) return json(err.status, { error: err.publicMessage, ...(err.keyRejected ? { code: 'email_key_rejected' } : {}) });
     return errorResponse(err);
   }
 };
