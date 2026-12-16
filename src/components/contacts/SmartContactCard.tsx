@@ -158,6 +158,7 @@ const SmartContactCardComponent: React.FC<SmartContactCardProps> = ({
         <input
           type="checkbox"
           checked={isSelected}
+          onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
             e.stopPropagation();
             onSelect();

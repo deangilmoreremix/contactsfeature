@@ -145,7 +145,6 @@ export function ListView({
         {contacts.map((contact) => (
           <div
             key={contact.id}
-            onClick={() => onContactClick(contact)}
             className="cursor-pointer transition-transform duration-200 hover:scale-[1.02]"
             style={{
               minHeight: viewMode === 'list' ? `${currentDensity.cardHeight}px` : undefined

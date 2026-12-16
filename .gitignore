@@ -28,3 +28,4 @@ dist-ssr
 .netlify
 30-second-walkthrough-demos.zip
 public_dist/
+test-results-audit/

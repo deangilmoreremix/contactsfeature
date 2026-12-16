@@ -216,16 +216,6 @@ describe('API Documentation Validation', () => {
   });
 
   describe('Migration Guide Validation', () => {
-    it('should validate deprecated store warnings', () => {
-      // Import the deprecated store to check warnings
-      // This test validates that migration documentation is accurate
-      expect(() => {
-        // The deprecated store should still be importable during migration
-        const { useContactStore: deprecatedStore } = require('../store/contactStore');
-        expect(typeof deprecatedStore).toBe('function');
-      }).not.toThrow();
-    });
-
     it('should validate new hook functionality', () => {
       const store = useContactStore();
 

@@ -1,6 +1,6 @@
 import { logger } from "./logger";
 
-const MCP_BASE_URL = process.env.MCP_BASE_URL || "";
+const MCP_BASE_URL = (typeof process !== "undefined" ? process.env?.["MCP_BASE_URL"] : undefined) || "";
 const DEFAULT_TIMEOUT_MS = 15000;
 const MAX_RETRIES = 2;
 const BASE_DELAY_MS = 1000;

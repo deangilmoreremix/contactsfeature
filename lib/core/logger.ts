@@ -1,7 +1,10 @@
 type LogLevel = "debug" | "info" | "warn" | "error";
 
 const LOG_LEVEL_MAP: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
-const MIN_LEVEL = LOG_LEVEL_MAP[(process.env.LOG_LEVEL as LogLevel) || "info"] || 1;
+// This module is also bundled for the browser, where `process` does not exist.
+const envLogLevel: string | undefined =
+  typeof process !== "undefined" ? process.env?.["LOG_LEVEL"] : undefined;
+const MIN_LEVEL = LOG_LEVEL_MAP[(envLogLevel as LogLevel) || "info"] ?? 1;
 
 const PII_PATTERNS = [
   { regex: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, replacement: "[EMAIL_REDACTED]" },
