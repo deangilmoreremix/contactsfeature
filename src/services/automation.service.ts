@@ -6,8 +6,90 @@
 import { contactAPI } from './contact-api.service';
 import { logger } from './logger.service';
 import { authedFetch } from '../utils/authedFetch';
+import { supabase } from '../lib/supabase';
 import { Contact } from '../types';
 import { ContactAutomation, AutomationExecution } from '../types/automation';
+
+/** One step of a per-contact rule, stored inside the `actions` jsonb column. */
+export interface ContactAutomationAction {
+  id: string;
+  type: string;
+  description: string;
+  delay?: string;
+  template?: string;
+  config?: unknown;
+  isActive?: boolean;
+}
+
+/** A per-contact automation rule as edited in the Automation panel. */
+export interface ContactAutomationRule {
+  id: string;
+  name: string;
+  description: string;
+  trigger: string;
+  actions: ContactAutomationAction[];
+  isActive: boolean;
+  lastTriggered?: string | undefined;
+  triggerCount: number;
+  successRate: number;
+  category?: string | undefined;
+  tags?: string[] | undefined;
+  createdAt?: string | undefined;
+  updatedAt?: string | undefined;
+}
+
+interface ContactAutomationRow {
+  id: string;
+  name: string;
+  description: string | null;
+  category: string | null;
+  tags: string[] | null;
+  trigger: { text?: string } | null;
+  actions: ContactAutomationRule['actions'] | null;
+  enabled: boolean;
+  stats: { triggerCount?: number; successRate?: number; lastTriggered?: string } | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function rowToContactRule(row: ContactAutomationRow): ContactAutomationRule {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description ?? '',
+    trigger: row.trigger?.text ?? '',
+    actions: row.actions ?? [],
+    isActive: row.enabled,
+    lastTriggered: row.stats?.lastTriggered,
+    triggerCount: row.stats?.triggerCount ?? 0,
+    successRate: row.stats?.successRate ?? 0,
+    category: row.category ?? undefined,
+    tags: row.tags ?? [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function ruleToRowFields(rule: Omit<ContactAutomationRule, 'id'>) {
+  return {
+    name: rule.name,
+    description: rule.description,
+    category: rule.category ?? null,
+    tags: rule.tags ?? [],
+    trigger: { text: rule.trigger },
+    actions: rule.actions,
+    enabled: rule.isActive,
+    stats: {
+      triggerCount: rule.triggerCount,
+      successRate: rule.successRate,
+      ...(rule.lastTriggered ? { lastTriggered: rule.lastTriggered } : {}),
+    },
+    updated_at: new Date().toISOString(),
+  };
+}
+
+const CONTACT_AUTOMATION_COLUMNS =
+  'id, name, description, category, tags, trigger, actions, enabled, stats, created_at, updated_at';
 
 export class AutomationService {
   private static instance: AutomationService;
@@ -178,7 +260,7 @@ export class AutomationService {
   }
 
   // CRUD operations for automations
-  async getActiveAutomations(trigger?: string): Promise<ContactAutomation[]> {
+  async getActiveAutomations(_trigger?: string): Promise<ContactAutomation[]> {
     // Implementation to fetch active automations
     // This would typically fetch from a database
     return [];
@@ -208,10 +290,61 @@ export class AutomationService {
     logger.info('Automation deleted', { automationId: id });
   }
 
+  // Per-contact rules persisted in the contact_automations table (RLS scopes rows to the caller)
+  async listContactAutomations(contactId: string): Promise<ContactAutomationRule[]> {
+    const { data, error } = await supabase
+      .from('contact_automations')
+      .select(CONTACT_AUTOMATION_COLUMNS)
+      .eq('contact_id', contactId)
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as unknown as ContactAutomationRow[]).map(rowToContactRule);
+  }
+
+  async createContactAutomation(
+    contactId: string,
+    rule: Omit<ContactAutomationRule, 'id'>
+  ): Promise<ContactAutomationRule> {
+    const { data, error } = await supabase
+      .from('contact_automations')
+      .insert({ contact_id: contactId, ...ruleToRowFields(rule) } as never)
+      .select(CONTACT_AUTOMATION_COLUMNS)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new Error('Automation was not saved');
+    return rowToContactRule(data as unknown as ContactAutomationRow);
+  }
+
+  async saveContactAutomation(rule: ContactAutomationRule): Promise<ContactAutomationRule> {
+    const { id, ...rest } = rule;
+    const { data, error } = await supabase
+      .from('contact_automations')
+      .update(ruleToRowFields(rest) as never)
+      .eq('id', id)
+      .select(CONTACT_AUTOMATION_COLUMNS)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new Error('Automation not found');
+    return rowToContactRule(data as unknown as ContactAutomationRow);
+  }
+
+  async setContactAutomationEnabled(id: string, enabled: boolean): Promise<void> {
+    const { error } = await supabase
+      .from('contact_automations')
+      .update({ enabled, updated_at: new Date().toISOString() } as never)
+      .eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
+  async deleteContactAutomation(id: string): Promise<void> {
+    const { error } = await supabase.from('contact_automations').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
   /**
    * Get automation execution history
    */
-  async getAutomationHistory(contactId?: string): Promise<AutomationExecution[]> {
+  async getAutomationHistory(_contactId?: string): Promise<AutomationExecution[]> {
     // Implementation to fetch automation execution history
     return [];
   }

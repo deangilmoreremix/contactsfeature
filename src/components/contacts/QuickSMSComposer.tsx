@@ -7,7 +7,6 @@ import {
   countSmsSegments,
   SMS_SEGMENT_LENGTH
 } from '../../utils/smsLink';
-import { callTrackingService } from '../../services/callTrackingService';
 import {
   X,
   Send,
@@ -83,18 +82,6 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
       openSmsLink(smsData.to, smsData.message);
       setOpened(true);
 
-      callTrackingService.trackCallEvent({
-        contactId: contact.id,
-        eventType: 'sms_sent',
-        phoneNumber: smsData.to,
-        callType: 'sms',
-        metadata: {
-          messageLength: message.length,
-          segments,
-          channel: 'device-sms-link'
-        }
-      });
-
       if (onSend) {
         await onSend(smsData);
       }
@@ -109,7 +96,7 @@ export const QuickSMSComposer: React.FC<QuickSMSComposerProps> = ({
     } finally {
       setIsSending(false);
     }
-  }, [message, contact, segments, onSend, onClose]);
+  }, [message, contact, onSend, onClose]);
 
   const handleClose = useCallback(() => {
     if (!isSending) {

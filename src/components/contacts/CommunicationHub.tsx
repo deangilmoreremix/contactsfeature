@@ -6,6 +6,7 @@ import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { Contact } from '../../types';
 import { edgeFunctionService } from '../../services/edgeFunctionService';
+import { authedFetch } from '../../utils/authedFetch';
 import { webSearchService } from '../../services/webSearchService';
 import { gpt5ToolsService } from '../../services/gpt5ToolsService';
 import {
@@ -56,12 +57,35 @@ const statusColors = {
   failed: 'text-red-600 bg-red-50'
 };
 
+interface StrategyPayload {
+  summary?: string;
+  channels?: Array<{ channel: string; priority: string; reason: string }>;
+  cadence?: string;
+  messagingAngles?: string[];
+  nextSteps?: string[];
+  risks?: string[];
+}
+
+const formatStrategy = (s: StrategyPayload): string => {
+  const list = (items?: string[]) => (items ?? []).map((i) => `- ${i}`).join('\n');
+  const sections: string[] = [];
+  if (s.summary) sections.push(s.summary);
+  if (s.channels?.length) {
+    sections.push(`Channels\n${s.channels.map((c) => `- ${c.channel} (${c.priority}): ${c.reason}`).join('\n')}`);
+  }
+  if (s.cadence) sections.push(`Cadence\n${s.cadence}`);
+  if (s.messagingAngles?.length) sections.push(`Messaging angles\n${list(s.messagingAngles)}`);
+  if (s.nextSteps?.length) sections.push(`Next steps\n${list(s.nextSteps)}`);
+  if (s.risks?.length) sections.push(`Risks\n${list(s.risks)}`);
+  return sections.join('\n\n');
+};
+
 export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) => {
     const [selectedType, setSelectedType] = useState('all');
     const [, setIsComposing] = useState(false);
     const [communications] = useState<CommunicationRecord[]>([]);
     const [loading, setLoading] = useState(false);
-    const [, setError] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
     const [generatedContent, setGeneratedContent] = useState<{
       type: 'email' | 'meeting' | 'proposal' | 'strategy';
       content: string;
@@ -201,17 +225,19 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
       setLoading(true);
       setError(null);
 
-      const result = await edgeFunctionService.getCommunicationHistory(contact.id, {
-        action: 'strategy'
+      const response = await authedFetch('/.netlify/functions/communication-strategy', {
+        method: 'POST',
+        body: JSON.stringify({ contact })
       });
-
-      if (!result?.strategy) {
-        throw new Error('No communication strategy is available for this contact yet');
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || `Strategy request failed (${response.status})`);
       }
+      const strategy = formatStrategy(payload);
 
       setGeneratedContent({
         type: 'strategy',
-        content: result.strategy,
+        content: strategy,
         timestamp: new Date()
       });
       setShowContentModal(true);
@@ -591,6 +617,12 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
             </div>
           </GlassCard>
 
+          {error && (
+            <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+              {error}
+            </div>
+          )}
+
           {/* AI Writing Assistant */}
           <GlassCard className="p-6">
             <h4 className="text-lg font-semibold text-gray-900 mb-4">AI Writing Assistant</h4>
@@ -621,6 +653,7 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
               <button 
                 className="w-full text-left p-3 bg-orange-50 hover:bg-orange-100 rounded-lg transition-colors"
                 onClick={handleGetCommunicationStrategy}
+                disabled={loading}
               >
                 <p className="font-medium text-orange-900 text-sm">AI Strategy</p>
                 <p className="text-orange-700 text-xs">Get optimal communication strategy for this contact</p>
@@ -632,22 +665,9 @@ export const CommunicationHub: React.FC<CommunicationHubProps> = ({ contact }) =
           <GlassCard className="p-6">
             <h4 className="text-lg font-semibold text-gray-900 mb-4">Preferences</h4>
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-gray-700">Preferred Channel</span>
-                <span className="text-sm font-medium text-gray-900">Email</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-gray-700">Best Time</span>
-                <span className="text-sm font-medium text-gray-900">Tue-Thu 2-4 PM</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-gray-700">Response Rate</span>
-                <span className="text-sm font-medium text-green-600">85%</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-gray-700">Avg Response Time</span>
-                <span className="text-sm font-medium text-gray-900">4.2 hours</span>
-              </div>
+              <p className="text-sm text-gray-600">
+                Channel, timing and cadence recommendations are generated from this contact's profile on demand.
+              </p>
               <div className="pt-3 border-t border-gray-200">
                 <ModernButton
                   variant="outline"

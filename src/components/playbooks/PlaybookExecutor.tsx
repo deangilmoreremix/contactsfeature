@@ -1,13 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { loadPlaybookRun, nextPhaseIndex, savePlaybookRun } from '../../services/playbookRun.service';
 import { Playbook } from '../../data/playbooks';
 import { Contact } from '../../types/contact';
 import { SDRModal } from '../modals/SDRModal';
 import { ModernButton } from '../ui/ModernButton';
 import { SmartTooltip } from '../ui/SmartTooltip';
 import {
-  Play,
   CheckCircle,
-  Clock,
   Users,
   Mail,
   Phone,
@@ -32,41 +31,49 @@ export const PlaybookExecutor: React.FC<PlaybookExecutorProps> = ({
   onBack
 }) => {
   const [currentPhase, setCurrentPhase] = useState(0);
-  // Mock excellent customer progress - show realistic completion
-  const [completedPhases, setCompletedPhases] = useState<Set<number>>(new Set([0, 1]));
+  const [completedPhases, setCompletedPhases] = useState<Set<number>>(new Set());
+  const [runLoaded, setRunLoaded] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [showSDRModal, setShowSDRModal] = useState(false);
-  const [selectedAction, setSelectedAction] = useState<string>('');
+  
+  // Load real progress for this contact + playbook (starts empty when nothing was saved).
+  useEffect(() => {
+    let cancelled = false;
+    setRunLoaded(false);
+    setCompletedPhases(new Set());
+    setCurrentPhase(0);
+    void loadPlaybookRun(contact.id, playbook.id)
+      .then((run) => {
+        if (cancelled) return;
+        const done = new Set(run?.completedPhases ?? []);
+        setCompletedPhases(done);
+        setCurrentPhase(nextPhaseIndex(done, playbook.phases.length));
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setSaveError(error instanceof Error ? error.message : 'Failed to load playbook progress');
+      })
+      .finally(() => {
+        if (!cancelled) setRunLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contact.id, playbook.id, playbook.phases.length]);
 
-  // Mock execution data showing excellent customer results
-  const mockExecutionData = {
-    phaseProgress: [
-      { completed: true, results: "Successfully identified marketing pain points, established credibility through case studies, and scheduled discovery call. Lead qualified with $15K monthly marketing budget." },
-      { completed: true, results: "Conducted comprehensive marketing audit revealing 40% wasted ad spend. Presented ROI-focused value proposition showing 300% improvement potential. Client engaged and requested detailed proposal." },
-      { completed: false, results: "Currently in proposal phase - client reviewing $6,000/month retainer proposal with performance bonuses. Decision maker is CEO with timeline for implementation within 30 days." }
-    ],
-    contactActivity: [
-      { date: "2024-12-15", action: "Initial SDR campaign sent", type: "email", result: "Opened and clicked case study link" },
-      { date: "2024-12-16", action: "Discovery call scheduled", type: "phone", result: "30-minute call booked for tomorrow" },
-      { date: "2024-12-17", action: "Marketing audit delivered", type: "email", result: "Client responded positively, requested meeting extension" },
-      { date: "2024-12-18", action: "Proposal delivered", type: "presentation", result: "Client reviewing internally, follow-up scheduled" }
-    ],
-    aiInsights: {
-      sentiment: "Highly Engaged",
-      nextBestAction: "Schedule stakeholder presentation",
-      conversionProbability: "85%",
-      estimatedValue: "$72,000 annual recurring revenue"
+  const handlePhaseComplete = async (phaseIndex: number) => {
+    const next = new Set(completedPhases);
+    next.add(phaseIndex);
+    setSaveError(null);
+    try {
+      await savePlaybookRun(contact.id, playbook.id, [...next], playbook.phases.length);
+      setCompletedPhases(next);
+      setCurrentPhase(nextPhaseIndex(next, playbook.phases.length));
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Failed to save playbook progress');
     }
   };
 
-  const handlePhaseComplete = (phaseIndex: number) => {
-    setCompletedPhases(prev => new Set([...prev, phaseIndex]));
-    if (phaseIndex < playbook.phases.length - 1) {
-      setCurrentPhase(phaseIndex + 1);
-    }
-  };
-
-  const handlePlatformAction = (action: string) => {
-    setSelectedAction(action);
+  const handlePlatformAction = () => {
     setShowSDRModal(true);
   };
 
@@ -84,7 +91,6 @@ export const PlaybookExecutor: React.FC<PlaybookExecutorProps> = ({
   const getPhaseStatus = (phaseIndex: number) => {
     if (completedPhases.has(phaseIndex)) return 'completed';
     if (phaseIndex === currentPhase) return 'current';
-    if (phaseIndex < currentPhase) return 'completed';
     return 'upcoming';
   };
 
@@ -140,61 +146,9 @@ export const PlaybookExecutor: React.FC<PlaybookExecutorProps> = ({
           </div>
         </div>
 
-        {/* AI Insights Dashboard */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold text-gray-900 flex items-center">
-              <Zap className="w-5 h-5 mr-2 text-blue-600" />
-              AI Insights Dashboard
-            </h2>
-            <span className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
-              GPT-5.2 Analysis
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="p-4 bg-blue-50 rounded-lg">
-              <div className="text-sm text-blue-600 font-medium mb-1">Lead Sentiment</div>
-              <div className="text-2xl font-bold text-blue-900">{mockExecutionData.aiInsights.sentiment}</div>
-            </div>
-            <div className="p-4 bg-green-50 rounded-lg">
-              <div className="text-sm text-green-600 font-medium mb-1">Conversion Probability</div>
-              <div className="text-2xl font-bold text-green-900">{mockExecutionData.aiInsights.conversionProbability}</div>
-            </div>
-            <div className="p-4 bg-purple-50 rounded-lg">
-              <div className="text-sm text-purple-600 font-medium mb-1">Next Best Action</div>
-              <div className="text-lg font-bold text-purple-900">{mockExecutionData.aiInsights.nextBestAction}</div>
-            </div>
-            <div className="p-4 bg-orange-50 rounded-lg">
-              <div className="text-sm text-orange-600 font-medium mb-1">Estimated Value</div>
-              <div className="text-lg font-bold text-orange-900">{mockExecutionData.aiInsights.estimatedValue}</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Recent Activity Feed */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-          <h2 className="text-xl font-semibold text-gray-900 mb-4 flex items-center">
-            <Clock className="w-5 h-5 mr-2 text-gray-600" />
-            Recent Contact Activity
-          </h2>
-          <div className="space-y-3">
-            {mockExecutionData.contactActivity.map((activity, index) => {
-              const Icon = getContactIcon(activity.type);
-              return (
-                <div key={index} className="flex items-start space-x-3 p-3 bg-gray-50 rounded-lg">
-                  <Icon className="w-5 h-5 text-blue-600 mt-0.5" />
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-gray-900">{activity.action}</span>
-                      <span className="text-sm text-gray-500">{activity.date}</span>
-                    </div>
-                    <p className="text-sm text-gray-600 mt-1">{activity.result}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        {saveError && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">{saveError}</div>
+        )}
 
         {/* Phase Timeline */}
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -240,17 +194,6 @@ export const PlaybookExecutor: React.FC<PlaybookExecutorProps> = ({
 
                   {isExpanded && (
                     <div className="mt-6 space-y-6">
-                      {/* Phase Results (for completed phases) */}
-                      {mockExecutionData.phaseProgress[index] && (
-                        <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                          <div className="flex items-center space-x-2 mb-2">
-                            <CheckCircle className="w-5 h-5 text-green-600" />
-                            <span className="font-medium text-green-900">Phase Results</span>
-                          </div>
-                          <p className="text-green-800">{mockExecutionData.phaseProgress[index].results}</p>
-                        </div>
-                      )}
-
                       {/* Objectives */}
                       <div>
                         <h4 className="text-md font-semibold text-gray-900 mb-3">Phase Objectives</h4>
@@ -291,7 +234,7 @@ export const PlaybookExecutor: React.FC<PlaybookExecutorProps> = ({
                           {phase.platformActions.map((action, actionIndex) => (
                             <SmartTooltip key={actionIndex} featureId={`phase-action-${index}-${actionIndex}`}>
                               <button
-                                onClick={() => handlePlatformAction(action)}
+                                onClick={() => handlePlatformAction()}
                                 className="flex items-center space-x-3 p-4 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors text-left w-full"
                               >
                                 <Zap className="w-5 h-5 text-blue-600" />
@@ -309,7 +252,8 @@ export const PlaybookExecutor: React.FC<PlaybookExecutorProps> = ({
                       {status !== 'completed' && (
                         <div className="flex justify-end pt-4 border-t border-gray-200">
                           <ModernButton
-                            onClick={() => handlePhaseComplete(index)}
+                            onClick={() => void handlePhaseComplete(index)}
+                            disabled={!runLoaded}
                             className="flex items-center space-x-2"
                           >
                             <CheckCircle className="w-4 h-4" />

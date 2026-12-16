@@ -18,7 +18,7 @@ interface Deal {
   lastActivity?: string;
 }
 
-interface DealHealth {
+export interface DealHealth {
   overall: number;
   indicators: Array<{
     name: string;
@@ -32,13 +32,16 @@ interface DealHealth {
 
 interface DealHealthPanelProps {
   deal: Deal;
+  /** Called when an analysis run starts (the panel performs the analysis itself). */
   onRunAnalysis?: () => void;
-  onGenerateReport?: () => void;
-  onViewRecommendations?: () => void;
+  /** Receives the real analysis result; only callable once an analysis exists. */
+  onGenerateReport?: (health: DealHealth) => void;
+  onViewRecommendations?: (health: DealHealth) => void;
 }
 
 export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
   deal,
+  onRunAnalysis,
   onGenerateReport,
   onViewRecommendations
 }) => {
@@ -48,6 +51,7 @@ export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
   const [expanded, setExpanded] = useState(false);
 
   const analyzeDealHealth = async () => {
+    onRunAnalysis?.();
     setLoading(true);
 
     // Start analytics tracking
@@ -231,14 +235,17 @@ export const DealHealthPanel: React.FC<DealHealthPanelProps> = ({
           <div className="flex gap-3">
             <ModernButton
               variant="primary"
-              onClick={onGenerateReport || (() => {})}
+              onClick={() => onGenerateReport?.(healthScore)}
               className="flex-1"
             >
               📋 Generate Report
             </ModernButton>
             <ModernButton
               variant="outline"
-              onClick={onViewRecommendations || (() => {})}
+              onClick={() => {
+                setExpanded(true);
+                onViewRecommendations?.(healthScore);
+              }}
               className="flex-1"
             >
               💡 View Recommendations

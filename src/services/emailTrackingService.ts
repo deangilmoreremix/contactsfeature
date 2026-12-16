@@ -1,6 +1,10 @@
 /**
  * Email Tracking Service
- * Tracks email interactions and engagement metrics
+ * Tracks email interactions and engagement metrics.
+ *
+ * Events are held in browser memory for the current session only; nothing is
+ * persisted and open/click events are never produced without a real provider
+ * webhook, so do not present these numbers as historical analytics.
  */
 
 export interface EmailEvent {
@@ -48,8 +52,6 @@ class EmailTrackingService {
 
     // Clear cached metrics for this contact
     this.metricsCache.delete(event.contactId);
-
-    console.log(`Email event tracked: ${event.eventType} for contact ${event.contactId}`);
 
     return emailEvent;
   }
@@ -143,20 +145,6 @@ class EmailTrackingService {
     }
 
     return metrics;
-  }
-
-  // Simulate tracking pixel for demo purposes
-  generateTrackingPixel(emailId: string, contactId: string): string {
-    // In a real implementation, this would generate a unique tracking URL
-    // For demo purposes, we'll return a placeholder
-    return `https://track.example.com/pixel/${emailId}/${contactId}`;
-  }
-
-  // Simulate link tracking
-  generateTrackedLink(originalUrl: string, emailId: string, contactId: string): string {
-    // In a real implementation, this would generate a tracked redirect URL
-    // For demo purposes, we'll return the original URL
-    return originalUrl;
   }
 }
 

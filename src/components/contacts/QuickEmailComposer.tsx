@@ -2,27 +2,11 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { Contact } from '../../types';
 import { ModernButton } from '../ui/ModernButton';
 import { GlassCard } from '../ui/GlassCard';
-import { emailTrackingService } from '../../services/emailTrackingService';
-import { emailSchedulerService } from '../../services/emailSchedulerService';
+import { sendContactEmail, buildMailtoLink, EmailNotConfiguredError } from '../../services/contactEmailSendService';
 import { copyEmailToClipboard } from '../../utils/clipboardUtils';
 import { EmailTemplateSelector } from './EmailTemplateSelector';
-import { EmailScheduler } from './EmailScheduler';
 import { EmailForm } from './EmailForm';
-import {
-  Mail,
-  Send,
-  Clock,
-  Sparkles,
-  X,
-  Copy,
-  Save,
-  Zap,
-  Target,
-  TrendingUp,
-  Loader2,
-  FileText,
-  Calendar
-} from 'lucide-react';
+import { Mail, Send, X, Copy, ExternalLink, CheckCircle, AlertCircle } from 'lucide-react';
 
 interface QuickEmailComposerProps {
   contact: Contact;
@@ -35,7 +19,6 @@ interface EmailData {
   to: string;
   subject: string;
   body: string;
-  scheduledFor?: Date;
   template?: string;
   priority: 'low' | 'normal' | 'high' | 'urgent';
 }
@@ -119,33 +102,33 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
   });
   const [selectedTemplate, setSelectedTemplate] = useState<EmailTemplate | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
-  const [showScheduler, setShowScheduler] = useState(false);
-  const [scheduledDate, setScheduledDate] = useState('');
-  const [scheduledTime, setScheduledTime] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [isScheduling, setIsScheduling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sentMessage, setSentMessage] = useState<string | null>(null);
 
   // Initialize with template if contact has specific context
   useEffect(() => {
-    if (isOpen && contact) {
-      // Auto-select introduction template for new contacts
+    if (isOpen) {
+      setError(null);
+      setSentMessage(null);
       const introTemplate = emailTemplates.find(t => t.id === 'introduction');
       if (introTemplate) {
         applyTemplate(introTemplate);
       }
     }
-  }, [isOpen, contact]);
+    // Only re-run when the composer is opened, so edits are not overwritten
+    // when the contact object is refreshed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   const applyTemplate = useCallback((template: EmailTemplate) => {
-    const variables = {
+    // Only values that really exist on the contact are filled in. Any other
+    // placeholder (e.g. {topic}, {senderName}) is left for the user to complete,
+    // and sending is blocked until none remain.
+    const variables: Record<string, string | undefined> = {
       firstName: contact.firstName || contact.name.split(' ')[0],
       company: contact.company,
-      industry: contact.industry || 'your industry',
-      senderName: 'Your Name', // This should come from user settings
-      topic: 'our discussion',
-      valueProposition: 'our solutions',
-      availability: 'next week',
-      timeSlots: '• Tuesday 2:00 PM\n• Wednesday 10:00 AM\n• Thursday 3:00 PM'
+      industry: contact.industry
     };
 
     let subject = template.subject;
@@ -153,7 +136,7 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
 
     // Replace variables in subject and body
     Object.entries(variables).forEach(([key, value]) => {
-      if (value !== undefined) {
+      if (value) {
         const regex = new RegExp(`{${key}}`, 'g');
         subject = subject.replace(regex, value);
         body = body.replace(regex, value);
@@ -170,87 +153,65 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
     setShowTemplates(false);
   }, [contact]);
 
+  const findPlaceholders = (): string[] =>
+    Array.from(new Set(`${emailData.subject}\n${emailData.body}`.match(/\{[a-zA-Z]+\}/g) ?? []));
+
+  const validate = (): string | null => {
+    if (!emailData.to || !emailData.subject.trim() || !emailData.body.trim()) {
+      return 'Please fill in the recipient, subject and message.';
+    }
+    const placeholders = findPlaceholders();
+    if (placeholders.length > 0) {
+      return `Replace these placeholders before sending: ${placeholders.join(', ')}`;
+    }
+    return null;
+  };
+
   const handleSendNow = useCallback(async () => {
-    if (!emailData.to || !emailData.subject || !emailData.body) {
-      alert('Please fill in all required fields');
+    const problem = validate();
+    if (problem) {
+      setError(problem);
       return;
     }
 
     setIsSending(true);
+    setError(null);
     try {
-      // Generate unique email ID
-      const emailId = `email_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-
-      // Track email send
-      const emailEvent = emailTrackingService.trackEvent({
-        emailId,
+      await sendContactEmail({
         contactId: contact.id,
-        eventType: 'sent',
-        metadata: {
-          template: emailData.template,
-          priority: emailData.priority,
-          composer: 'quick'
-        }
+        subject: emailData.subject,
+        body: emailData.body
       });
-
-      // Send email via mailto (enhanced version)
-      const mailtoUrl = `mailto:${emailData.to}?subject=${encodeURIComponent(emailData.subject)}&body=${encodeURIComponent(emailData.body)}`;
-      window.open(mailtoUrl, '_blank');
-
-      // Call onSend callback if provided
+      setSentMessage(`Email sent to ${emailData.to}.`);
       if (onSend) {
         await onSend(emailData);
       }
-
-      onClose();
-    } catch (error) {
-      console.error('Failed to send email:', error);
-      alert('Failed to send email. Please try again.');
+    } catch (err) {
+      console.error('Failed to send email:', err);
+      setError(err instanceof EmailNotConfiguredError
+        ? err.message
+        : err instanceof Error ? err.message : 'Failed to send email.');
     } finally {
       setIsSending(false);
     }
-  }, [emailData, contact.id, onSend, onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emailData, contact.id, onSend]);
 
-  const handleScheduleSend = useCallback(async () => {
-    if (!scheduledDate || !scheduledTime) {
-      alert('Please select date and time for scheduling');
+  const handleOpenMailApp = useCallback(() => {
+    const problem = validate();
+    if (problem) {
+      setError(problem);
       return;
     }
-
-    const scheduledDateTime = new Date(`${scheduledDate}T${scheduledTime}`);
-
-    if (scheduledDateTime <= new Date()) {
-      alert('Please select a future date and time');
-      return;
-    }
-
-    setIsScheduling(true);
-    try {
-      // Schedule email using email scheduler service
-      await emailSchedulerService.scheduleEmail({
-        to: emailData.to,
-        subject: emailData.subject,
-        body: emailData.body,
-        scheduledFor: scheduledDateTime,
-        contactId: contact.id,
-        template: emailData.template || '',
-        priority: emailData.priority
-      });
-
-      alert(`Email scheduled for ${scheduledDateTime.toLocaleString()}`);
-      onClose();
-    } catch (error) {
-      console.error('Failed to schedule email:', error);
-      alert('Failed to schedule email. Please try again.');
-    } finally {
-      setIsScheduling(false);
-    }
-  }, [emailData, scheduledDate, scheduledTime, contact.id, onClose]);
+    setError(null);
+    window.location.href = buildMailtoLink(emailData.to, emailData.subject, emailData.body);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emailData]);
 
   const handleCopyToClipboard = useCallback(async () => {
     const result = await copyEmailToClipboard(emailData.subject, emailData.body);
     if (!result.success && result.error) {
-      alert(result.error);
+      setError(result.error);
     }
   }, [emailData]);
 
@@ -295,17 +256,19 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
             onSelectTemplate={applyTemplate}
           />
 
-          {/* Scheduling Section */}
-          <EmailScheduler
-            showScheduler={showScheduler}
-            onToggleScheduler={() => setShowScheduler(!showScheduler)}
-            scheduledDate={scheduledDate}
-            onScheduledDateChange={setScheduledDate}
-            scheduledTime={scheduledTime}
-            onScheduledTimeChange={setScheduledTime}
-            onScheduleSend={handleScheduleSend}
-            isScheduling={isScheduling}
-          />
+          {error && (
+            <div className="flex items-center space-x-2 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700" role="alert">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {sentMessage && (
+            <div className="flex items-center space-x-2 p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700" role="status">
+              <CheckCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{sentMessage}</span>
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}
@@ -322,11 +285,11 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
 
             <ModernButton
               variant="outline"
-              onClick={() => {/* Save as draft */}}
+              onClick={handleOpenMailApp}
               className="flex items-center space-x-2"
             >
-              <Save className="w-4 h-4" />
-              <span>Save Draft</span>
+              <ExternalLink className="w-4 h-4" />
+              <span>Open in mail app</span>
             </ModernButton>
           </div>
 
@@ -335,7 +298,7 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
               variant="outline"
               onClick={onClose}
             >
-              Cancel
+              {sentMessage ? 'Close' : 'Cancel'}
             </ModernButton>
 
             <ModernButton

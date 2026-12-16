@@ -44,7 +44,7 @@ export class EdgeFunctionService {
     return result
   }
 
-  // Smart Scoring
+  // Rule-based profile completeness score (not an AI model call)
   async calculateContactScore(contactData: any, criteria: any = {}) {
     const { data: result, error } = await supabase.functions.invoke('smart-score', {
       body: { contactData, scoringCriteria: criteria }
@@ -197,24 +197,6 @@ export class EdgeFunctionService {
     return result
   }
 
-  // Contact card AI
-  async enhanceContactCard(contactData: any) {
-    const { data: result, error } = await supabase.functions.invoke('contact-card-ai', {
-      body: contactData
-    })
-    if (error) throw error
-    return result
-  }
-
-  // Contact detail AI
-  async enhanceContactDetail(contactData: any) {
-    const { data: result, error } = await supabase.functions.invoke('contact-detail-ai', {
-      body: contactData
-    })
-    if (error) throw error
-    return result
-  }
-
   // Journey Manager
   async getJourneyEvents(contactId: string, filters: any = {}) {
     const { data: result, error } = await supabase.functions.invoke('journey-manager', {
@@ -251,72 +233,6 @@ export class EdgeFunctionService {
   async getJourneyTimeline(contactId: string, filters: any = {}) {
     const { data: result, error } = await supabase.functions.invoke('journey-manager', {
       body: { action: 'get_timeline', contactId, filters }
-    })
-    if (error) throw error
-    return result
-  }
-
-  // Analytics Manager
-  async getContactAnalytics(contactId: string, filters: any = {}) {
-    const { data: result, error } = await supabase.functions.invoke('analytics-manager', {
-      body: { action: 'get', contactId, data: filters }
-    })
-    if (error) throw error
-    return result
-  }
-
-  async createAnalyticsData(contactId: string, analyticsData: any) {
-    const { data: result, error } = await supabase.functions.invoke('analytics-manager', {
-      body: { action: 'create', contactId, data: analyticsData }
-    })
-    if (error) throw error
-    return result
-  }
-
-  async updateAnalyticsData(analyticsId: string, analyticsData: any) {
-    const { data: result, error } = await supabase.functions.invoke('analytics-manager', {
-      body: { action: 'update', data: { id: analyticsId, ...analyticsData } }
-    })
-    if (error) throw error
-    return result
-  }
-
-  async deleteAnalyticsData(analyticsId: string) {
-    const { data: result, error } = await supabase.functions.invoke('analytics-manager', {
-      body: { action: 'delete', data: { id: analyticsId } }
-    })
-    if (error) throw error
-    return result
-  }
-
-  // Communication Manager
-  async getCommunicationHistory(contactId: string, filters: any = {}) {
-    const { data: result, error } = await supabase.functions.invoke('communication-manager', {
-      body: { action: 'get', contactId, data: filters }
-    })
-    if (error) throw error
-    return result
-  }
-
-  async addCommunication(contactId: string, communicationData: any) {
-    const { data: result, error } = await supabase.functions.invoke('communication-manager', {
-      body: { action: 'create', contactId, data: communicationData }
-    })
-    if (error) throw error
-    return result
-  }
-
-  async updateCommunication(communicationId: string, communicationData: any) {
-    const { data: result, error } = await supabase.functions.invoke('communication-manager', {
-      body: { action: 'update', data: { id: communicationId, ...communicationData } }
-    })
-    if (error) throw error
-    return result
-  }
-
-  async deleteCommunication(communicationId: string) {
-    const { data: result, error } = await supabase.functions.invoke('communication-manager', {
-      body: { action: 'delete', data: { id: communicationId } }
     })
     if (error) throw error
     return result

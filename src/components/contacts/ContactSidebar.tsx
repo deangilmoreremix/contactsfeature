@@ -29,6 +29,14 @@ interface ContactSidebarProps {
   setIsEnriching: (enriching: boolean) => void;
   /** Opens the AI email tab for this contact */
   onComposeEmail?: () => void;
+  /** Opens the quick email composer modal */
+  onQuickEmail?: () => void;
+  /** Opens the call logger / dialer modal */
+  onCall?: () => void;
+  /** Opens the SMS composer (device messaging app) */
+  onSMS?: () => void;
+  /** Navigates to the Journey tab (where files and history live) */
+  onOpenFiles?: () => void;
 }
 
 export const ContactSidebar: React.FC<ContactSidebarProps> = ({
@@ -38,7 +46,11 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
   lastEnrichment,
   setLastEnrichment,
   setIsEnriching,
-  onComposeEmail
+  onComposeEmail,
+  onQuickEmail,
+  onCall,
+  onSMS,
+  onOpenFiles
 }) => {
   const {
     isEditing,
@@ -65,7 +77,9 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
     setAddSource,
     editInterestLevel,
     setEditInterestLevel,
-    editingField
+    editingField,
+    error: editError,
+    setError: setEditError
   } = useContactEditing({ contact, onUpdate });
 
   const researchStatus = useResearchStatus();
@@ -143,22 +157,26 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
     }
   };
 
-  const handleSendEmail = () => {
-    // Validate email before opening composer
+  const hasValidEmail = (): boolean => {
     if (!editedContact.email || editedContact.email.trim() === '') {
       alert('No email address available for this contact. Please add an email address first.');
-      return;
+      return false;
     }
-
-    // Basic email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(editedContact.email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editedContact.email)) {
       alert('Invalid email address format. Please correct the email address.');
-      return;
+      return false;
     }
+    return true;
+  };
 
-    // Open the AI email tab in the detail view
-    onComposeEmail?.();
+  // Opens the AI email tab in the detail view
+  const handleSendEmail = () => {
+    if (hasValidEmail()) onComposeEmail?.();
+  };
+
+  // Opens the quick composer modal
+  const handleQuickEmail = () => {
+    if (hasValidEmail()) onQuickEmail?.();
   };
 
   const handleMakeCall = () => {
@@ -166,9 +184,7 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       alert('No phone number available for this contact. Please add a phone number first.');
       return;
     }
-
-    // Open enhanced call handler
-    // This will be handled by parent component
+    onCall?.();
   };
 
   const handleSendSMS = () => {
@@ -176,10 +192,15 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
       alert('No phone number available for this contact. Please add a phone number first.');
       return;
     }
-
-    // Open SMS composer
-    // This will be handled by parent component
+    onSMS?.();
   };
+
+  const lastConnectedDate = editedContact.lastConnected ? new Date(editedContact.lastConnected) : null;
+  const lastConnectedLabel = !editedContact.lastConnected
+    ? 'Never'
+    : lastConnectedDate && !Number.isNaN(lastConnectedDate.getTime())
+      ? lastConnectedDate.toLocaleString()
+      : editedContact.lastConnected;
 
   return (
     <div className="w-80 bg-gradient-to-b from-gray-50 via-white to-gray-50 dark:from-gray-800 dark:via-gray-900 dark:to-gray-800 border-r border-gray-200 dark:border-gray-700 flex flex-col h-full">
@@ -193,7 +214,6 @@ export const ContactSidebar: React.FC<ContactSidebarProps> = ({
           {/* AI Research Button */}
           <button
             onClick={async () => {
-              console.log('🧠 AI Web Research button clicked for contact:', editedContact.name);
 researchStatus.startResearch('🔍 Researching contact background...');
 
 try {
@@ -240,6 +260,15 @@ try {
           </button>
         </div>
       </div>
+
+      {editError && (
+        <div className="flex items-start justify-between p-3 bg-red-50 border-b border-red-200 text-sm text-red-700" role="alert">
+          <span>{editError}</span>
+          <button onClick={() => setEditError(null)} className="ml-2 text-red-500 hover:text-red-700" aria-label="Dismiss error">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Scrollable Content Area */}
       <div className="flex-1 overflow-y-auto">
@@ -311,17 +340,6 @@ try {
             AI Assistant Tools
           </h4>
 
-          {/* AI Goals Button */}
-          <div className="mb-3">
-            <button
-              onClick={() => window.open('https://tubular-choux-2a9b3c.netlify.app/', '_blank')}
-              className="w-full flex items-center justify-center py-3 px-4 bg-gradient-to-r from-indigo-500 to-purple-500 text-white rounded-lg hover:from-indigo-600 hover:to-purple-600 text-sm font-medium transition-all duration-200 border border-indigo-300/50 shadow-sm hover:shadow-md hover:scale-105 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <Target className="w-4 h-4 mr-2" />
-              AI Goals
-            </button>
-          </div>
-
           {/* Quick AI Actions Grid */}
           <div className="grid grid-cols-2 gap-2 mb-3">
             <button
@@ -377,7 +395,7 @@ try {
               <span className="text-xs font-medium text-gray-900 dark:text-gray-200">Edit</span>
             </button>
             <button
-              onClick={handleSendEmail}
+              onClick={handleQuickEmail}
               className="p-3 flex flex-col items-center hover:bg-green-50 rounded-lg transition-all text-center focus:outline-none focus:ring-2 focus:ring-green-500 relative group"
               title="Send Email (Ctrl+E)"
             >
@@ -417,7 +435,8 @@ try {
               <span className="text-xs font-medium text-gray-900 dark:text-gray-200">Add Field</span>
             </button>
             <button
-              onClick={() => {/* Navigate to journey tab */}}
+              onClick={() => onOpenFiles?.()}
+              title="Open the Journey tab (history and files)"
               className="p-3 flex flex-col items-center hover:bg-orange-50 rounded-lg transition-all text-center focus:outline-none focus:ring-2 focus:ring-orange-500"
             >
               <FileText className="w-4 h-4 mb-1 text-orange-600" />
@@ -642,7 +661,7 @@ try {
                     />
                   ) : (
                     <p className="text-sm font-medium text-gray-900 leading-tight">
-                      {editedContact.lastConnected || '06/15/2023 at 7:16 pm'}
+                      {lastConnectedLabel}
                     </p>
                   )}
                 </div>

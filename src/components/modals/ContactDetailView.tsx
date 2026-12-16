@@ -11,6 +11,12 @@ import { ContactHeader } from '../contacts/ContactHeader';
 import { Contact } from '../../types/contact';
 import { ContactEnrichmentData } from '../../services/aiEnrichmentService';
 import { useContactTabs } from '../../hooks/useContactTabs';
+import { useContactEditing } from '../../hooks/useContactEditing';
+import { useContactStore } from '../../hooks/useContactStore';
+import { journeyService } from '../../services/journeyService';
+import type { CallData } from '../contacts/QuickCallHandler';
+import type { SMSData } from '../contacts/QuickSMSComposer';
+import { X } from 'lucide-react';
 
 // Lazy load tab components for better performance
 const ContactOverviewTab = lazy(() => import('../contacts/ContactOverviewTab').then(module => ({ default: module.ContactOverviewTab })));
@@ -38,8 +44,13 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
   onClose,
   onUpdate
 }) => {
-  // Provide a default onUpdate function to handle cases where it's not provided
-  const handleUpdate: (id: string, updates: Partial<Contact>) => Promise<Contact> = onUpdate || ((_id: string, _updates: Partial<Contact>) => Promise.resolve(contact));
+  // Persist through the caller's handler, or the contact store when none is given.
+  const storeUpdateContact = useContactStore((state) => state.updateContact);
+  const handleUpdate: (id: string, updates: Partial<Contact>) => Promise<Contact> = onUpdate ?? storeUpdateContact;
+
+  // Edit mode, field edits, favorite, social links and custom fields.
+  const editing = useContactEditing({ contact, onUpdate: handleUpdate });
+  const [actionError, setActionError] = useState<string | null>(null);
   // State management
   const { activeTab, changeTab } = useContactTabs('overview');
   const researchStatus = useResearchStatus();
@@ -55,16 +66,63 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
   const [lastEnrichment, setLastEnrichment] = useState<ContactEnrichmentData | null>(null);
   const [isEnriching, setIsEnriching] = useState(false);
 
-  // Communication handlers
-  const handleEmailSent = async (emailData: any) => {
-    console.log('Email sent:', emailData);
-    // Could add activity logging here
+  // Demo contacts are in-memory only, so nothing is written to the journey table for them.
+  const logJourneyEvent = async (title: string, description: string, channel: string, metadata: Record<string, unknown>) => {
+    if (contact.isMockData) return;
+    const created = await journeyService.createJourneyEvent({
+      contact_id: contact.id,
+      event_type: 'interaction',
+      title,
+      description,
+      channel,
+      metadata
+    });
+    if (!created) {
+      throw new Error('The action succeeded but could not be recorded in the contact journey.');
+    }
   };
 
-  const handleCallComplete = async (callData: any) => {
-    console.log('Call completed:', callData);
-    // Could add activity logging here
+  const markConnected = async () => {
+    await handleUpdate(contact.id, { lastConnected: new Date().toISOString() });
   };
+
+  const handleEmailSent = async (emailData: { to: string; subject: string }) => {
+    try {
+      setActionError(null);
+      await logJourneyEvent('Email sent', emailData.subject, 'email', { to: emailData.to });
+      await markConnected();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not record the email.');
+    }
+  };
+
+  const handleCallComplete = async (callData: CallData) => {
+    setActionError(null);
+    const parts = [`Outcome: ${callData.outcome.replace('_', ' ')}`, `Duration: ${callData.duration}s`];
+    if (callData.notes.trim()) parts.push(callData.notes.trim());
+    if (callData.followUpRequired) {
+      parts.push(callData.followUpDate ? `Follow-up: ${callData.followUpDate.toLocaleString()}` : 'Follow-up needed');
+    }
+    await logJourneyEvent('Phone call', parts.join(' | '), 'phone', {
+      outcome: callData.outcome,
+      duration: callData.duration,
+      followUpRequired: callData.followUpRequired,
+      followUpDate: callData.followUpDate?.toISOString() ?? null
+    });
+    if (callData.outcome === 'completed') await markConnected();
+  };
+
+  const handleSmsOpened = async (smsData: SMSData) => {
+    try {
+      setActionError(null);
+      await logJourneyEvent('SMS drafted in messaging app', smsData.message, 'sms', { to: smsData.to });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not record the SMS.');
+    }
+  };
+
+  const displayContact = editing.editedContact;
+  const bannerError = actionError ?? editing.error;
 
   if (!isOpen) return null;
 
@@ -97,6 +155,10 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
             isEnriching={isEnriching}
             setIsEnriching={setIsEnriching}
             onComposeEmail={() => changeTab('email')}
+            onQuickEmail={() => setShowEmailComposer(true)}
+            onCall={() => setShowCallHandler(true)}
+            onSMS={() => setShowSMSComposer(true)}
+            onOpenFiles={() => changeTab('journey')}
           />
 
           {/* Main Content Area */}
@@ -105,15 +167,28 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
             <ContactHeader
               activeTab={activeTab}
               onTabChange={changeTab}
-              contact={contact}
-              isEditing={false}
-              isSaving={false}
-              onEdit={() => {}}
-              onSave={() => {}}
-              onCancel={() => {}}
-              onToggleFavorite={() => {}}
+              contact={displayContact}
+              isEditing={editing.isEditing}
+              isSaving={editing.isSaving}
+              onEdit={() => editing.setIsEditing(true)}
+              onSave={() => { void editing.handleSave(); }}
+              onCancel={editing.handleCancel}
+              onToggleFavorite={() => { void editing.handleToggleFavorite(); }}
               onClose={onClose}
             />
+
+            {bannerError && (
+              <div className="flex items-start justify-between px-5 py-2 bg-red-50 border-b border-red-200 text-sm text-red-700" role="alert">
+                <span>{bannerError}</span>
+                <button
+                  onClick={() => { setActionError(null); editing.setError(null); }}
+                  className="ml-3 text-red-500 hover:text-red-700"
+                  aria-label="Dismiss error"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {/* Tab Content */}
             <div className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 min-h-0">
@@ -121,12 +196,15 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
                 <Suspense fallback={<div className="p-6 text-center">Loading...</div>}>
                   {activeTab === 'overview' && (
                     <ContactOverviewTab
-                      contact={contact}
-                      isEditing={false}
-                      editingField={null}
-                      onEditField={() => {}}
-                      onStartEditingField={() => {}}
-                      onSaveField={() => {}}
+                      contact={displayContact}
+                      isEditing={editing.isEditing}
+                      editingField={editing.editingField}
+                      onEditField={editing.handleEditField}
+                      onStartEditingField={editing.handleStartEditingField}
+                      onSaveField={() => { void editing.handleSaveField(); }}
+                      onToggleEditing={() => (editing.isEditing ? editing.handleCancel() : editing.setIsEditing(true))}
+                      onAddCustomField={(name, value) => editing.handleAddCustomField(name, value)}
+                      onRemoveCustomField={editing.handleRemoveCustomField}
                       onUpdate={handleUpdate}
                       lastEnrichment={lastEnrichment}
                     />
@@ -225,14 +303,12 @@ export const ContactDetailView: React.FC<ContactDetailViewProps> = ({
         contact={contact}
         isOpen={showSMSComposer}
         onClose={() => setShowSMSComposer(false)}
+        onSend={handleSmsOpened}
       />
 
       <AISettingsPanel
         isOpen={showAISettings}
         onClose={() => setShowAISettings(false)}
-        onSettingsChange={(settings) => {
-          console.log('AI Settings updated:', settings);
-        }}
       />
 
       <APIConfigurationPanel

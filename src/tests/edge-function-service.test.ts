@@ -103,37 +103,6 @@ describe('Edge Function Service', () => {
   });
 
   describe('Analytics Section Functions', () => {
-    it('should get contact analytics successfully', async () => {
-      const mockResponse = {
-        data: {
-          engagement: { score: 85, trend: 'up' },
-          interactions: 10,
-          lastActivity: '2024-01-01T00:00:00Z'
-        },
-        error: null
-      };
-
-      vi.mocked(vi.mocked(supabase, true).functions.invoke)
-        .mockResolvedValue(mockResponse);
-
-      const result = await edgeFunctionService.getContactAnalytics('contact-1', { period: '30d' });
-
-      expect(vi.mocked(supabase, true).functions.invoke)
-        .toHaveBeenCalledWith('analytics-manager', {
-          body: { action: 'get', contactId: 'contact-1', data: { period: '30d' } }
-        });
-      expect(result).toEqual(mockResponse.data);
-    });
-
-    it('should handle errors in getContactAnalytics', async () => {
-      const mockError = new Error('Analytics error');
-      vi.mocked(vi.mocked(supabase, true).functions.invoke)
-        .mockResolvedValue({ data: null, error: mockError });
-
-      await expect(edgeFunctionService.getContactAnalytics('contact-1'))
-        .rejects.toThrow('Analytics error');
-    });
-
     it('should generate predictions successfully', async () => {
       const mockResponse = {
         data: {
@@ -158,22 +127,6 @@ describe('Edge Function Service', () => {
         });
       expect(result).toEqual(mockResponse.data);
     });
-
-    it('should create analytics data successfully', async () => {
-      const analyticsData = { metric: 'engagement', value: 100 };
-      const mockResponse = { data: { id: 'analytics-1' }, error: null };
-
-      vi.mocked(vi.mocked(supabase, true).functions.invoke)
-        .mockResolvedValue(mockResponse);
-
-      const result = await edgeFunctionService.createAnalyticsData('contact-1', analyticsData);
-
-      expect(vi.mocked(supabase, true).functions.invoke)
-        .toHaveBeenCalledWith('analytics-manager', {
-          body: { action: 'create', contactId: 'contact-1', data: analyticsData }
-        });
-      expect(result).toEqual(mockResponse.data);
-    });
   });
 
   describe('Security and Authentication', () => {
@@ -194,7 +147,7 @@ describe('Edge Function Service', () => {
       vi.mocked(vi.mocked(supabase, true).functions.invoke)
         .mockResolvedValue({ data: null, error: rateLimitError });
 
-      await expect(edgeFunctionService.getContactAnalytics('contact-1'))
+      await expect(edgeFunctionService.getJourneyEvents('contact-1'))
         .rejects.toThrow('Rate limit exceeded');
     });
   });
@@ -227,16 +180,6 @@ describe('Edge Function Service', () => {
       // Test with invalid contactId
       await expect(edgeFunctionService.getJourneyEvents(''))
         .rejects.toThrow(); // Should throw due to empty contactId
-    });
-
-    it('should validate input parameters for analytics functions', async () => {
-      const mockResponse = { data: {}, error: null };
-      vi.mocked(vi.mocked(supabase, true).functions.invoke)
-        .mockResolvedValue(mockResponse);
-
-      // Test with invalid filters
-      const result = await edgeFunctionService.getContactAnalytics('contact-1', { invalidFilter: true });
-      expect(result).toEqual(mockResponse.data);
     });
   });
 });

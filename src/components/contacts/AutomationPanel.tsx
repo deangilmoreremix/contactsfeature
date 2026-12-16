@@ -1,5 +1,6 @@
 import { aiGenerateJson } from '../../utils/aiText';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { automationService } from '../../services/automation.service';
 import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { webSearchService } from '../../services/webSearchService';
@@ -83,140 +84,6 @@ const actionColors = {
    webhook: 'bg-indigo-500',
    notification: 'bg-yellow-500'
 };
-
-// Sample automation rules
-const sampleAutomations: AutomationRule[] = [
-   {
-     id: '1',
-     name: 'New Lead Welcome Sequence',
-     description: 'Automated welcome series for new leads with educational content',
-     trigger: 'Contact created with status "lead"',
-     isActive: true,
-     lastTriggered: '2024-01-20T10:30:00Z',
-     triggerCount: 15,
-     successRate: 78,
-     category: 'Lead Nurturing',
-     tags: ['welcome', 'onboarding'],
-     createdAt: '2024-01-15T09:00:00Z',
-     updatedAt: '2024-01-20T10:30:00Z',
-     actions: [
-       { id: 'action-1-1', type: 'email', description: 'Send welcome email', template: 'Welcome Template', isActive: true },
-       { id: 'action-1-2', type: 'wait', description: 'Wait 2 days', delay: '2 days', isActive: true },
-       { id: 'action-1-3', type: 'email', description: 'Send educational content', template: 'Education Template', isActive: true },
-       { id: 'action-1-4', type: 'wait', description: 'Wait 3 days', delay: '3 days', isActive: true },
-       { id: 'action-1-5', type: 'task', description: 'Schedule follow-up call', isActive: true }
-     ]
-   },
-   {
-     id: '2',
-     name: 'High-Value Prospect Nurturing',
-     description: 'Intensive follow-up sequence for high-value prospects',
-     trigger: 'AI score > 80 and interest level = "hot"',
-     isActive: true,
-     lastTriggered: '2024-01-25T14:15:00Z',
-     triggerCount: 8,
-     successRate: 92,
-     category: 'Sales Acceleration',
-     tags: ['priority', 'high-value'],
-     createdAt: '2024-01-10T11:00:00Z',
-     updatedAt: '2024-01-25T14:15:00Z',
-     actions: [
-       { id: 'action-2-1', type: 'task', description: 'Schedule immediate call', isActive: true },
-       { id: 'action-2-2', type: 'email', description: 'Send personalized proposal', template: 'Proposal Template', isActive: true },
-       { id: 'action-2-3', type: 'wait', description: 'Wait 1 day', delay: '1 day', isActive: true },
-       { id: 'action-2-4', type: 'call', description: 'Follow-up call reminder', isActive: true },
-       { id: 'action-2-5', type: 'tag', description: 'Add "Priority" tag', isActive: true }
-     ]
-   },
-   {
-     id: '3',
-     name: 'Engagement Recovery',
-     description: 'Re-engage contacts who haven\'t responded in 14 days',
-     trigger: 'No response in 14 days',
-     isActive: false,
-     lastTriggered: '2024-01-18T09:00:00Z',
-     triggerCount: 12,
-     successRate: 45,
-     category: 'Re-engagement',
-     tags: ['recovery', 'inactive'],
-     createdAt: '2024-01-05T14:00:00Z',
-     updatedAt: '2024-01-18T09:00:00Z',
-     actions: [
-       { id: 'action-3-1', type: 'email', description: 'Send re-engagement email', template: 'Re-engagement Template', isActive: true },
-       { id: 'action-3-2', type: 'wait', description: 'Wait 5 days', delay: '5 days', isActive: true },
-       { id: 'action-3-3', type: 'sms', description: 'Send follow-up SMS', isActive: true },
-       { id: 'action-3-4', type: 'wait', description: 'Wait 7 days', delay: '7 days', isActive: true },
-       { id: 'action-3-5', type: 'tag', description: 'Add "Unresponsive" tag', isActive: true }
-     ]
-   },
-   {
-     id: '4',
-     name: 'Customer Onboarding Flow',
-     description: 'Comprehensive onboarding sequence for new customers',
-     trigger: 'Deal closed and contract signed',
-     isActive: true,
-     lastTriggered: '2024-01-28T16:45:00Z',
-     triggerCount: 6,
-     successRate: 85,
-     category: 'Customer Success',
-     tags: ['onboarding', 'customer'],
-     createdAt: '2024-01-08T10:30:00Z',
-     updatedAt: '2024-01-28T16:45:00Z',
-     actions: [
-       { id: 'action-4-1', type: 'email', description: 'Send welcome package', template: 'Customer Welcome', isActive: true },
-       { id: 'action-4-2', type: 'task', description: 'Schedule onboarding call', isActive: true },
-       { id: 'action-4-3', type: 'wait', description: 'Wait 1 day', delay: '1 day', isActive: true },
-       { id: 'action-4-4', type: 'email', description: 'Send setup instructions', template: 'Setup Guide', isActive: true },
-       { id: 'action-4-5', type: 'wait', description: 'Wait 3 days', delay: '3 days', isActive: true },
-       { id: 'action-4-6', type: 'task', description: 'Check setup completion', isActive: true },
-       { id: 'action-4-7', type: 'notification', description: 'Notify team of new customer', isActive: true }
-     ]
-   },
-   {
-     id: '5',
-     name: 'Contract Renewal Reminder',
-     description: 'Automated reminders for upcoming contract renewals',
-     trigger: 'Contract expires in 60 days',
-     isActive: true,
-     lastTriggered: '2024-01-22T12:00:00Z',
-     triggerCount: 9,
-     successRate: 76,
-     category: 'Retention',
-     tags: ['renewal', 'contract'],
-     createdAt: '2024-01-12T08:15:00Z',
-     updatedAt: '2024-01-22T12:00:00Z',
-     actions: [
-       { id: 'action-5-1', type: 'email', description: 'Send renewal reminder', template: 'Renewal Notice', isActive: true },
-       { id: 'action-5-2', type: 'wait', description: 'Wait 30 days', delay: '30 days', isActive: true },
-       { id: 'action-5-3', type: 'task', description: 'Schedule renewal discussion', isActive: true },
-       { id: 'action-5-4', type: 'wait', description: 'Wait 15 days', delay: '15 days', isActive: true },
-       { id: 'action-5-5', type: 'email', description: 'Send final renewal notice', template: 'Final Renewal', isActive: true },
-       { id: 'action-5-6', type: 'tag', description: 'Add "Renewal Due" tag', isActive: true }
-     ]
-   },
-   {
-     id: '6',
-     name: 'Lead Qualification Sequence',
-     description: 'Progressive qualification steps for inbound leads',
-     trigger: 'Lead submitted contact form',
-     isActive: true,
-     lastTriggered: '2024-01-27T11:30:00Z',
-     triggerCount: 23,
-     successRate: 68,
-     category: 'Lead Qualification',
-     tags: ['qualification', 'scoring'],
-     createdAt: '2024-01-14T13:45:00Z',
-     updatedAt: '2024-01-27T11:30:00Z',
-     actions: [
-       { id: 'action-6-1', type: 'email', description: 'Send qualification questionnaire', template: 'Lead Qualifier', isActive: true },
-       { id: 'action-6-2', type: 'wait', description: 'Wait 2 days', delay: '2 days', isActive: true },
-       { id: 'action-6-3', type: 'task', description: 'Review qualification responses', isActive: true },
-       { id: 'action-6-4', type: 'tag', description: 'Apply qualification score', isActive: true },
-       { id: 'action-6-5', type: 'wait', description: 'Wait 1 day', delay: '1 day', isActive: true },
-       { id: 'action-6-6', type: 'email', description: 'Send personalized follow-up', template: 'Qualified Lead', isActive: true }
-     ]
-   }
-];
 
 interface AutomationTemplate {
    id: string;
@@ -589,11 +456,11 @@ const automationTemplates: AutomationTemplate[] = [
 
 export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => {
     const [activeTab, setActiveTab] = useState('active');
-    const [automations, setAutomations] = useState<AutomationRule[]>(() => sampleAutomations.map(rule => ({ ...rule, triggerCount: 0, successRate: 0, lastTriggered: undefined })));
+    const [automations, setAutomations] = useState<AutomationRule[]>([]);
+    const [rulesLoading, setRulesLoading] = useState(true);
     const [suggestions, setSuggestions] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
-    const [, setError] = useState<string | null>(null);
-    const [isOptimizing, setIsOptimizing] = useState(false);
+    const [error, setError] = useState<string | null>(null);
     const [draggedAction, setDraggedAction] = useState<{ automationId: string; actionIndex: number } | null>(null);
 
     // Modal states
@@ -629,25 +496,78 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
     { id: 'analytics', label: 'Analytics', icon: BarChart3 }
   ];
 
-  const toggleAutomation = (id: string) => {
-    setAutomations(prev => prev.map(auto => 
-      auto.id === id ? { ...auto, isActive: !auto.isActive } : auto
-    ));
+  // Load this contact's real automation rules (RLS limits rows to the signed-in user)
+  useEffect(() => {
+    let cancelled = false;
+    setRulesLoading(true);
+    automationService
+      .listContactAutomations(contact.id)
+      .then((rules) => {
+        if (!cancelled) setAutomations(rules as unknown as AutomationRule[]);
+      })
+      .catch((err: unknown) => {
+        console.error('Failed to load automations:', err);
+        if (!cancelled) setError('Failed to load automations');
+      })
+      .finally(() => {
+        if (!cancelled) setRulesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contact.id]);
+
+  const reportError = (message: string, err: unknown) => {
+    console.error(message, err);
+    setError(message);
   };
 
-  const optimizeRule = async (ruleId: string, suggestions: any[]) => {
-    setIsOptimizing(true);
+  /** Persist a modified rule and keep the saved version (with server timestamps) in state. */
+  const persistRule = async (rule: AutomationRule): Promise<boolean> => {
     try {
-      console.log('Optimizing rule:', ruleId, suggestions);
-      // Update the automation with optimizations
-      setAutomations(prev => prev.map(auto =>
-        auto.id === ruleId ? { ...auto, successRate: Math.min(100, auto.successRate + 10) } : auto
-      ));
-      // In real implementation, call API to optimize
-    } catch (error) {
-      console.error('Failed to optimize rule:', error);
-    } finally {
-      setIsOptimizing(false);
+      const saved = await automationService.saveContactAutomation(rule);
+      setAutomations(prev => prev.map(r => (r.id === saved.id ? (saved as unknown as AutomationRule) : r)));
+      setError(null);
+      return true;
+    } catch (err) {
+      reportError('Failed to save automation', err);
+      return false;
+    }
+  };
+
+  /** Apply an edit to one rule: optimistic local update, persisted, rolled back if the save fails. */
+  const updateRule = async (ruleId: string, change: (rule: AutomationRule) => AutomationRule) => {
+    const current = automations.find(r => r.id === ruleId);
+    if (!current) return;
+    const next = { ...change(current), updatedAt: new Date().toISOString() };
+    setAutomations(prev => prev.map(r => (r.id === ruleId ? next : r)));
+    const ok = await persistRule(next);
+    if (!ok) setAutomations(prev => prev.map(r => (r.id === ruleId ? current : r)));
+  };
+
+  const createRule = async (rule: Omit<AutomationRule, 'id'>): Promise<AutomationRule | null> => {
+    try {
+      const saved = (await automationService.createContactAutomation(contact.id, rule)) as unknown as AutomationRule;
+      setAutomations(prev => [...prev, saved]);
+      setError(null);
+      return saved;
+    } catch (err) {
+      reportError('Failed to create automation', err);
+      return null;
+    }
+  };
+
+  const toggleAutomation = async (id: string) => {
+    const current = automations.find(a => a.id === id);
+    if (!current) return;
+    const enabled = !current.isActive;
+    setAutomations(prev => prev.map(a => (a.id === id ? { ...a, isActive: enabled } : a)));
+    try {
+      await automationService.setContactAutomationEnabled(id, enabled);
+      setError(null);
+    } catch (err) {
+      setAutomations(prev => prev.map(a => (a.id === id ? { ...a, isActive: current.isActive } : a)));
+      reportError('Failed to update automation', err);
     }
   };
 
@@ -692,7 +612,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
 
        // Real suggestions from the model, grounded in the contact's data and the web research
        const generated = await aiGenerateJson<{ suggestions?: any[] }>(
-         'You are an automation strategist for a CRM. Propose 3-5 concrete automation suggestions for this contact. Use only the provided contact data and research; do not invent facts. Each suggestion: {"title": string, "type": "new_rule"|"optimize_existing"|"merge_rules", "priority": "high"|"medium"|"low", "confidence": number 0-100, "description": string, "estimatedImpact": {"efficiency": number, "coverage": number, "timesSaved": number}, "reasoning": string[]}. Return {"suggestions": [...]}.',
+         'You are an automation strategist for a CRM. Propose 3-5 concrete automation suggestions for this contact. Use only the provided contact data and research; do not invent facts. Each suggestion: {"title": string, "type": "new_rule"|"optimize_existing"|"merge_rules", "priority": "high"|"medium"|"low", "confidence": number 0-100, "description": string, "estimatedImpact": {"efficiency": number, "coverage": number, "timesSaved": number}, "reasoning": string[], "trigger": string, "actions": [{"type": "email"|"sms"|"call"|"task"|"wait"|"tag"|"webhook"|"notification", "description": string, "delay"?: string}]}. Return {"suggestions": [...]}.',
          JSON.stringify({
            contact: {
              name: contact.name,
@@ -757,17 +677,14 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
     e.preventDefault();
     if (!draggedAction || draggedAction.automationId !== automationId) return;
 
-    setAutomations(prev => prev.map(auto => {
-      if (auto.id === automationId) {
-        const actions = [...auto.actions];
-        const [draggedActionData] = actions.splice(draggedAction.actionIndex, 1);
-        if (draggedActionData) {
-          actions.splice(targetIndex, 0, draggedActionData);
-        }
-        return { ...auto, actions };
+    void updateRule(automationId, auto => {
+      const actions = [...auto.actions];
+      const [draggedActionData] = actions.splice(draggedAction.actionIndex, 1);
+      if (draggedActionData) {
+        actions.splice(targetIndex, 0, draggedActionData);
       }
-      return auto;
-    }));
+      return { ...auto, actions };
+    });
 
     setDraggedAction(null);
   };
@@ -798,37 +715,33 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
    setShowCreateModal(true);
  };
 
-  const handleSaveRule = () => {
+  const handleSaveRule = async () => {
      if (!ruleForm.name.trim() || !ruleForm.trigger.trim()) {
        alert('Please fill in all required fields');
        return;
      }
 
-     const newRule: AutomationRule = {
-       id: editingRule?.id || `rule-${Date.now()}`,
+     const fields = {
        name: ruleForm.name,
        description: ruleForm.description,
        trigger: ruleForm.trigger,
        isActive: ruleForm.isActive,
        actions: ruleForm.actions,
-       lastTriggered: editingRule?.lastTriggered || undefined,
+       category: editingRule?.category || ruleForm.category || 'Custom',
+       tags: editingRule?.tags || [],
+       lastTriggered: editingRule?.lastTriggered,
        triggerCount: editingRule?.triggerCount || 0,
        successRate: editingRule?.successRate || 0,
-       category: editingRule?.category || 'Custom',
-       tags: editingRule?.tags || [],
-       createdAt: editingRule?.createdAt || new Date().toISOString(),
-       updatedAt: new Date().toISOString()
      };
 
+     let ok: boolean;
      if (editingRule) {
-       // Update existing rule
-       setAutomations(prev => prev.map(rule =>
-         rule.id === editingRule.id ? newRule : rule
-       ));
+       const next: AutomationRule = { ...editingRule, ...fields, updatedAt: new Date().toISOString() };
+       ok = await persistRule(next);
      } else {
-       // Add new rule
-       setAutomations(prev => [...prev, newRule]);
+       ok = (await createRule(fields)) !== null;
      }
+     if (!ok) return; // keep the modal open so the edits are not lost
 
      setShowCreateModal(false);
      setRuleForm({
@@ -842,46 +755,35 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
      setEditingRule(null);
    };
 
-  const handleQuickCreateAutomation = (suggestion: any) => {
-    // Create a basic automation from the suggestion
-    const newAutomation: AutomationRule = {
-      id: `rule-${Date.now()}`,
+  const handleQuickCreateAutomation = async (suggestion: any) => {
+    // Save the accepted AI suggestion as an inactive rule so the user can review it before activating.
+    const suggestedActions: AutomationAction[] = Array.isArray(suggestion.actions)
+      ? suggestion.actions
+          .filter((a: any) => a && typeof a.description === 'string' && a.type in actionIcons)
+          .map((a: any, i: number) => ({
+            id: `action-${Date.now()}-${i}`,
+            type: a.type,
+            description: a.description,
+            ...(typeof a.delay === 'string' ? { delay: a.delay } : {}),
+            isActive: true
+          }))
+      : [];
+
+    const saved = await createRule({
       name: suggestion.title,
       description: suggestion.description,
-      trigger: suggestion.trigger || 'Manual trigger',
-      isActive: false, // Start inactive so user can review
-      actions: [
-        {
-          id: `action-${Date.now()}-1`,
-          type: 'email',
-          description: 'Send personalized email',
-          template: 'Default Template',
-          isActive: true
-        },
-        {
-          id: `action-${Date.now()}-2`,
-          type: 'wait',
-          description: 'Wait for response',
-          delay: '3 days',
-          isActive: true
-        },
-        {
-          id: `action-${Date.now()}-3`,
-          type: 'task',
-          description: 'Follow up',
-          isActive: true
-        }
-      ],
+      trigger: typeof suggestion.trigger === 'string' && suggestion.trigger ? suggestion.trigger : 'Manual trigger',
+      isActive: false,
+      actions: suggestedActions,
       triggerCount: 0,
       successRate: 0,
       category: 'AI Generated',
-      tags: ['ai-suggested'],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    setAutomations(prev => [...prev, newAutomation]);
-    alert(`AI-suggested automation "${suggestion.title}" has been created! Review and customize it before activating.`);
+      tags: ['ai-suggested']
+    });
+    if (saved) {
+      setSuggestions(prev => prev.filter(s => s.id !== suggestion.id));
+      alert(`AI-suggested automation "${suggestion.title}" has been saved. Review and customize it before activating.`);
+    }
   };
 
   const handleEditAction = (ruleId: string, actionId: string) => {
@@ -898,19 +800,10 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
       return;
     }
 
-    setAutomations(prev => prev.map(rule => {
-      if (rule.id === editingAction.ruleId) {
-        return {
-          ...rule,
-          actions: rule.actions.map(action =>
-            action.id === editingAction.actionId
-              ? { ...action, ...actionEditForm }
-              : action
-          ),
-          updatedAt: new Date().toISOString()
-        };
-      }
-      return rule;
+    const { ruleId, actionId } = editingAction;
+    void updateRule(ruleId, rule => ({
+      ...rule,
+      actions: rule.actions.map(action => (action.id === actionId ? { ...action, ...actionEditForm } : action))
     }));
 
     setEditingAction(null);
@@ -923,53 +816,36 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
   };
 
   const handleToggleAction = (ruleId: string, actionId: string) => {
-    setAutomations(prev => prev.map(rule => {
-      if (rule.id === ruleId) {
-        return {
-          ...rule,
-          actions: rule.actions.map(action =>
-            action.id === actionId
-              ? { ...action, isActive: !action.isActive }
-              : action
-          ),
-          updatedAt: new Date().toISOString()
-        };
-      }
-      return rule;
+    void updateRule(ruleId, rule => ({
+      ...rule,
+      actions: rule.actions.map(action =>
+        action.id === actionId ? { ...action, isActive: !action.isActive } : action
+      )
     }));
   };
 
   const handleDeleteAction = (ruleId: string, actionId: string) => {
-    setAutomations(prev => prev.map(rule => {
-      if (rule.id === ruleId) {
-        return {
-          ...rule,
-          actions: rule.actions.filter(action => action.id !== actionId),
-          updatedAt: new Date().toISOString()
-        };
-      }
-      return rule;
+    void updateRule(ruleId, rule => ({
+      ...rule,
+      actions: rule.actions.filter(action => action.id !== actionId)
     }));
   };
 
-  const handleUseTemplate = (template: AutomationTemplate) => {
-    const newRule: AutomationRule = {
-      id: `rule-${Date.now()}`,
+  const handleUseTemplate = async (template: AutomationTemplate) => {
+    const saved = await createRule({
       name: `${template.name} (Copy)`,
       description: template.description,
       trigger: template.triggers[0] || 'Custom trigger',
       isActive: false,
-      actions: template.actions.map(action => ({ ...action, id: `action-${Date.now()}-${Math.random()}` })),
+      actions: template.actions.map((action, i) => ({ ...action, id: `action-${Date.now()}-${i}` })),
       triggerCount: 0,
       successRate: 0,
       category: template.category,
-      tags: [...template.tags],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    setAutomations(prev => [...prev, newRule]);
-    alert(`Template "${template.name}" has been added to your automations. Edit it to customize the trigger and actions.`);
+      tags: [...template.tags]
+    });
+    if (saved) {
+      alert(`Template "${template.name}" has been added to your automations. Edit it to customize the trigger and actions.`);
+    }
   };
 
   const handleEditTemplate = (template: AutomationTemplate) => {
@@ -978,29 +854,42 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
     setShowTemplateModal(true);
   };
 
-  const handleSaveTemplate = () => {
+  // Built-in templates are read-only; saving an edited template stores it as the user's own rule.
+  const handleSaveTemplate = async () => {
     if (!templateForm.name?.trim() || !templateForm.description?.trim()) {
       alert('Please fill in all required fields');
       return;
     }
 
-    // In a real app, this would save to a database
-    // For now, we'll just update the local array
-    const updatedTemplate = { ...editingTemplate!, ...templateForm };
-    const index = automationTemplates.findIndex(t => t.id === editingTemplate!.id);
-    if (index !== -1) {
-      automationTemplates[index] = updatedTemplate;
-    }
+    const edited = { ...editingTemplate!, ...templateForm } as AutomationTemplate;
+    const saved = await createRule({
+      name: edited.name,
+      description: edited.description,
+      trigger: edited.triggers[0] || 'Custom trigger',
+      isActive: false,
+      actions: edited.actions.map((action, i) => ({ ...action, id: `action-${Date.now()}-${i}` })),
+      triggerCount: 0,
+      successRate: 0,
+      category: edited.category,
+      tags: [...edited.tags]
+    });
+    if (!saved) return;
 
     setShowTemplateModal(false);
     setEditingTemplate(null);
     setTemplateForm({});
-    alert('Template updated successfully!');
+    alert('Your customized template was saved as an automation rule (inactive).');
   };
 
   const handleDeleteRule = (ruleId: string) => {
     if (window.confirm('Are you sure you want to delete this automation rule?')) {
-      setAutomations(prev => prev.filter(rule => rule.id !== ruleId));
+      automationService
+        .deleteContactAutomation(ruleId)
+        .then(() => {
+          setAutomations(prev => prev.filter(rule => rule.id !== ruleId));
+          setError(null);
+        })
+        .catch((err: unknown) => reportError('Failed to delete automation', err));
     }
   };
 
@@ -1437,7 +1326,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
             </div>
             <div>
               <p className="text-2xl font-bold text-gray-900">
-                {Math.round(automations.reduce((sum, a) => sum + a.successRate, 0) / automations.length)}%
+                {automations.length === 0 ? 0 : Math.round(automations.reduce((sum, a) => sum + a.successRate, 0) / automations.length)}%
               </p>
               <p className="text-sm text-gray-600">Avg Success Rate</p>
             </div>
@@ -1497,9 +1386,44 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
         </nav>
       </div>
 
+      {error && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
       {/* Tab Content */}
       {activeTab === 'active' && (
         <div className="space-y-4">
+          {automations.length === 0 && (
+            <GlassCard className="p-8">
+              <div className="text-center">
+                <Brain className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                <p className="text-gray-700 font-medium mb-1">
+                  {rulesLoading ? 'Loading automations...' : 'No automations yet'}
+                </p>
+                {!rulesLoading && (
+                  <>
+                    <p className="text-gray-500 text-sm mb-4">
+                      Create a rule, start from a template, or let AI suggest automations for {contact.name}.
+                    </p>
+                    <ModernButton
+                      variant="primary"
+                      onClick={() => {
+                        setActiveTab('suggestions');
+                        void handleGenerateSuggestions();
+                      }}
+                      loading={loading}
+                      className="inline-flex items-center space-x-2 bg-gradient-to-r from-purple-600 to-blue-600"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>AI suggestions</span>
+                    </ModernButton>
+                  </>
+                )}
+              </div>
+            </GlassCard>
+          )}
           {automations.map((automation) => (
             <GlassCard key={automation.id} className="p-6">
               <div className="flex items-start justify-between mb-4">
@@ -1713,7 +1637,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
                   <ModernButton
                     variant="primary"
                     onClick={handleGenerateSuggestions}
-                    loading={isOptimizing}
+                    loading={loading}
                     className="flex items-center space-x-2 bg-gradient-to-r from-purple-600 to-blue-600"
                   >
                     <Sparkles className="w-4 h-4" />
@@ -2000,24 +1924,6 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({ contact }) => 
                            style={{ width: `${analyticsData ? analyticsData.successRate : automation.successRate}%` }}
                          />
                        </div>
-                       <ModernButton
-                         variant="outline"
-                         size="sm"
-                         onClick={async () => {
-                           const sessionId = analyticsService.startTracking('automation-optimization', 'optimize-rule', contact.id);
-                           try {
-                             await optimizeRule(automation.id, []);
-                             analyticsService.endTracking(sessionId, true, undefined, 'automation-engine');
-                           } catch (error) {
-                             analyticsService.endTracking(sessionId, false, error instanceof Error ? error.message : 'Unknown error');
-                           }
-                         }}
-                         loading={isOptimizing}
-                         className="flex items-center space-x-1"
-                       >
-                         <Brain className="w-3 h-3" />
-                         <span>Optimize</span>
-                       </ModernButton>
                      </div>
                    </div>
                  );

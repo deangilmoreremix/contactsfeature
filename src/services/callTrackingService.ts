@@ -1,6 +1,9 @@
 /**
  * Call Tracking Service
- * Tracks call interactions and engagement metrics
+ * Tracks call interactions and engagement metrics.
+ *
+ * Events are held in browser memory for the current session only; nothing is
+ * persisted, so do not present these numbers as historical analytics.
  */
 
 export interface CallEvent {
@@ -50,8 +53,6 @@ class CallTrackingService {
 
     // Clear cached metrics for this contact
     this.metricsCache.delete(event.contactId);
-
-    console.log(`Call event tracked: ${event.eventType} for contact ${event.contactId}`);
 
     return callEvent;
   }

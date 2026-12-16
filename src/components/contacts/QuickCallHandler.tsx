@@ -2,41 +2,19 @@ import React, { useState, useCallback } from 'react';
 import { Contact } from '../../types';
 import { ModernButton } from '../ui/ModernButton';
 import { GlassCard } from '../ui/GlassCard';
-import { callTrackingService } from '../../services/callTrackingService';
 import { CallStateDisplay } from './CallStateDisplay';
-import { CallControls } from './CallControls';
 import { CallScripts } from './CallScripts';
 import { CallOutcomeLogger } from './CallOutcomeLogger';
-import {
-  Phone,
-  PhoneCall,
-  PhoneOff,
-  Clock,
-  MessageSquare,
-  Calendar,
-  FileText,
-  Mic,
-  MicOff,
-  Volume2,
-  VolumeX,
-  X,
-  CheckCircle,
-  AlertCircle,
-  Loader2
-} from 'lucide-react';
+import { Phone, PhoneCall, PhoneOff, X } from 'lucide-react';
 
 interface QuickCallHandlerProps {
    contact: Contact;
    isOpen: boolean;
    onClose: () => void;
    onCallComplete?: (callData: CallData) => Promise<void>;
-   callConfig?: {
-     ringingDelay?: number; // milliseconds
-     maxCallDuration?: number; // seconds
-   };
  }
 
-interface CallData {
+export interface CallData {
   contactId: string;
   duration: number;
   outcome: 'completed' | 'no_answer' | 'busy' | 'voicemail' | 'cancelled';
@@ -116,8 +94,7 @@ export const QuickCallHandler: React.FC<QuickCallHandlerProps> = ({
    contact,
    isOpen,
    onClose,
-   onCallComplete,
-   callConfig = { ringingDelay: 2000, maxCallDuration: 3600 }
+   onCallComplete
  }) => {
   const [callState, setCallState] = useState<'idle' | 'calling' | 'connected' | 'completed'>('idle');
   const [callStartTime, setCallStartTime] = useState<Date | null>(null);
@@ -128,8 +105,21 @@ export const QuickCallHandler: React.FC<QuickCallHandlerProps> = ({
   const [callOutcome, setCallOutcome] = useState<CallData['outcome']>('completed');
   const [followUpRequired, setFollowUpRequired] = useState(false);
   const [followUpDate, setFollowUpDate] = useState('');
-  const [isMuted, setIsMuted] = useState(false);
-  const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Start every opening from a clean state.
+  React.useEffect(() => {
+    if (isOpen) {
+      setCallState('idle');
+      setCallStartTime(null);
+      setCallDuration(0);
+      setCallNotes('');
+      setCallOutcome('completed');
+      setFollowUpRequired(false);
+      setFollowUpDate('');
+      setError(null);
+    }
+  }, [isOpen]);
 
   // Timer for call duration
   React.useEffect(() => {
@@ -152,36 +142,20 @@ export const QuickCallHandler: React.FC<QuickCallHandlerProps> = ({
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const initiateCall = useCallback(async () => {
+  // Calls are placed by the device's own dialer (tel: link). The browser cannot
+  // observe the call, so the timer simply starts when the dialer is opened and
+  // the user ends it and logs the outcome themselves.
+  const initiateCall = useCallback(() => {
     if (!contact.phone) {
-      alert('No phone number available for this contact');
+      setError('No phone number available for this contact');
       return;
     }
-
-    setCallState('calling');
+    setError(null);
     setCallStartTime(new Date());
-
-    try {
-      // Track call initiation
-      callTrackingService.trackCallEvent({
-        contactId: contact.id,
-        eventType: 'initiated',
-        phoneNumber: contact.phone,
-        callType: 'outbound'
-      });
-
-      // In a real implementation, this would integrate with VoIP services
-      // For demo purposes, we'll simulate the call flow
-      setTimeout(() => {
-         setCallState('connected');
-       }, callConfig.ringingDelay); // Configurable ringing delay
-
-    } catch (error) {
-      console.error('Failed to initiate call:', error);
-      setCallState('idle');
-      alert('Failed to initiate call. Please try again.');
-    }
-  }, [contact]);
+    setCallDuration(0);
+    setCallState('connected');
+    window.location.href = `tel:${contact.phone.replace(/[^\d+]/g, '')}`;
+  }, [contact.phone]);
 
   const endCall = useCallback(async () => {
     if (callState !== 'connected') return;
@@ -191,18 +165,6 @@ export const QuickCallHandler: React.FC<QuickCallHandlerProps> = ({
 
     setCallState('completed');
 
-    // Track call completion
-    callTrackingService.trackCallEvent({
-      contactId: contact.id,
-      eventType: 'completed',
-      phoneNumber: contact.phone || '',
-      callType: 'outbound',
-      duration,
-      outcome: callOutcome,
-      notes: callNotes
-    });
-
-    // Call completion callback
     if (onCallComplete) {
       const callData: CallData = {
         contactId: contact.id,
@@ -217,9 +179,13 @@ export const QuickCallHandler: React.FC<QuickCallHandlerProps> = ({
         callData.followUpDate = new Date(followUpDate);
       }
 
-      await onCallComplete(callData);
+      try {
+        await onCallComplete(callData);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not log the call.');
+      }
     }
-  }, [callState, callStartTime, contact, callOutcome, callNotes, followUpRequired, followUpDate, onCallComplete]);
+  }, [callState, callStartTime, contact.id, callOutcome, callNotes, followUpRequired, followUpDate, onCallComplete]);
 
   const handleOutcomeSelect = useCallback((outcome: CallData['outcome']) => {
     setCallOutcome(outcome);
@@ -229,13 +195,6 @@ export const QuickCallHandler: React.FC<QuickCallHandlerProps> = ({
       setFollowUpRequired(true);
     }
   }, []);
-
-  const scheduleFollowUp = useCallback(() => {
-    if (!followUpDate) return;
-
-    // In a real implementation, this would create a calendar event or task
-    alert(`Follow-up scheduled for ${new Date(followUpDate).toLocaleString()}`);
-  }, [followUpDate]);
 
   if (!isOpen) return null;
 
@@ -292,14 +251,6 @@ export const QuickCallHandler: React.FC<QuickCallHandlerProps> = ({
             }}
           />
 
-          {/* Call Controls */}
-          <CallControls
-            isMuted={isMuted}
-            isSpeakerOn={isSpeakerOn}
-            onToggleMute={() => setIsMuted(!isMuted)}
-            onToggleSpeaker={() => setIsSpeakerOn(!isSpeakerOn)}
-          />
-
           {/* Call Completion Form */}
           <CallOutcomeLogger
             callState={callState}
@@ -317,26 +268,8 @@ export const QuickCallHandler: React.FC<QuickCallHandlerProps> = ({
         {/* Footer Actions */}
         <div className="flex items-center justify-between p-6 border-t border-gray-200 bg-gray-50">
           <div className="flex items-center space-x-3">
-            {callState === 'idle' && (
-              <ModernButton
-                variant="outline"
-                onClick={() => window.open(`tel:${contact.phone}`, '_blank')}
-                className="flex items-center space-x-2"
-              >
-                <Phone className="w-4 h-4" />
-                <span>Direct Dial</span>
-              </ModernButton>
-            )}
-
-            {callState === 'completed' && followUpRequired && followUpDate && (
-              <ModernButton
-                variant="outline"
-                onClick={scheduleFollowUp}
-                className="flex items-center space-x-2"
-              >
-                <Calendar className="w-4 h-4" />
-                <span>Schedule Follow-up</span>
-              </ModernButton>
+            {error && (
+              <span className="text-sm text-red-600" role="alert">{error}</span>
             )}
           </div>
 

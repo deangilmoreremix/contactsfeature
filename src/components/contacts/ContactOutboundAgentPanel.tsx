@@ -1,16 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { ModernButton } from '../ui/ModernButton';
 import { SmartTooltip } from '../ui/SmartTooltip';
 import { OUTBOUND_PERSONAS, getPersonaById, OutboundPersonaId } from '../../agents/personas';
 import { Contact } from '../../types/contact';
-import { supabase } from '../../lib/supabase';
-import {
-  startSdrAutopilot,
-  pauseSdrAutopilot,
-  resumeSdrAutopilot,
-  stopSdrAutopilot,
-  getAutopilotLogs,
-} from '../../agents/sdr/runSdrAutopilot';
+import { useContactAgentAutopilot, followupModeOptions, type ContactAgentSettings } from '../../hooks/useContactAgentAutopilot';
 import {
   Bot,
   Play,
@@ -31,198 +24,21 @@ interface ContactOutboundAgentPanelProps {
   onSettingsChange?: (settings: ContactAgentSettings) => void;
 }
 
-interface ContactAgentSettings {
-  personaId: string;
-  isEnabled: boolean;
-  autopilotEnabled: boolean;
-  followupMode: 'manual' | 'reply-only' | '2-step' | '5-step';
-  customNotes: string;
-  sequenceLength: number;
-  maxEmailsPerDay: number;
-  respectBusinessHours: boolean;
-}
-
-interface AutopilotLog {
-  id: string;
-  message: string;
-  level: string;
-  created_at: string;
-}
-
-const followupModeOptions = [
-  { value: 'manual', label: 'Manual', description: 'No automated responses' },
-  { value: 'reply-only', label: 'Reply Only', description: 'Respond to direct replies only' },
-  { value: '2-step', label: '2-Step Sequence', description: 'Initial response + 1 follow-up' },
-  { value: '5-step', label: '5-Step Sequence', description: 'Multi-touch nurture sequence' },
-];
-
 export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps> = ({
   contact,
   onSettingsChange,
 }) => {
-  const [settings, setSettings] = useState<ContactAgentSettings>({
-    personaId: 'cold_saas_founder',
-    isEnabled: false,
-    autopilotEnabled: false,
-    followupMode: 'manual',
-    customNotes: '',
-    sequenceLength: 5,
-    maxEmailsPerDay: 3,
-    respectBusinessHours: true,
-  });
-  const [isLoading, setIsLoading] = useState(false);
-  const [autopilotStatus, setAutopilotStatus] = useState<string | null>(null);
-  const [logs, setLogs] = useState<AutopilotLog[]>([]);
-  const [showLogs, setShowLogs] = useState(false);
-  const [lastActivity, setLastActivity] = useState<string | null>(null);
+  const {
+    settings, isLoading, logs, showLogs, setShowLogs, lastActivity, actionError,
+    isAutopilotRunning, isAutopilotPaused,
+    handleSettingChange, resetSettings, handleSave,
+    handleStartAutopilot, handlePauseAutopilot, handleResumeAutopilot, handleStopAutopilot, handleLoadLogs,
+  } = useContactAgentAutopilot(contact.id, onSettingsChange);
   const [showPersonaDropdown, setShowPersonaDropdown] = useState(false);
   const [showModeDropdown, setShowModeDropdown] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const loadSettings = async () => {
-      const { data } = await supabase
-        .from('contact_agent_settings')
-        .select('*')
-        .eq('contact_id', contact.id)
-        .maybeSingle();
-      if (data) {
-        setSettings({
-          personaId: data.persona_id || data.agent_key || 'cold_saas_founder',
-          isEnabled: data.is_enabled ?? false,
-          autopilotEnabled: data.autopilot_enabled ?? false,
-          followupMode: data.followup_mode || 'manual',
-          customNotes: data.notes || data.custom_instructions || '',
-          sequenceLength: data.sequence_length || 5,
-          maxEmailsPerDay: data.max_emails_per_day || 3,
-          respectBusinessHours: data.respect_business_hours ?? true,
-        });
-      }
-
-      const { data: stateData } = await supabase
-        .from('autopilot_state')
-        .select('status')
-        .eq('lead_id', contact.id)
-        .eq('agent_type', 'sdr_autopilot')
-        .maybeSingle();
-      if (stateData) {
-        setAutopilotStatus(stateData.status);
-      }
-    };
-    loadSettings();
-  }, [contact.id]);
-
-  const handleSettingChange = (key: keyof ContactAgentSettings, value: any) => {
-    const newSettings = { ...settings, [key]: value };
-    setSettings(newSettings);
-    onSettingsChange?.(newSettings);
-  };
-
-  const handleSave = async () => {
-    setIsLoading(true);
-    setActionError(null);
-    try {
-      const { error } = await supabase
-        .from('contact_agent_settings')
-        .upsert({
-          contact_id: contact.id,
-          persona_id: settings.personaId,
-          is_enabled: settings.isEnabled,
-          autopilot_enabled: settings.autopilotEnabled,
-          followup_mode: settings.followupMode,
-          notes: settings.customNotes,
-          sequence_length: settings.sequenceLength,
-          max_emails_per_day: settings.maxEmailsPerDay,
-          respect_business_hours: settings.respectBusinessHours,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'contact_id' });
-      if (error) throw error;
-      setLastActivity(`Settings saved - ${new Date().toLocaleTimeString()}`);
-    } catch (error) {
-      console.error('Failed to save agent settings:', error);
-      setActionError('Failed to save settings');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleStartAutopilot = async () => {
-    setIsLoading(true);
-    setActionError(null);
-    try {
-      await handleSave();
-      const result = await startSdrAutopilot({
-        contactId: contact.id,
-        personaId: settings.personaId,
-        sequenceLength: settings.sequenceLength,
-      });
-      if (!result.success) throw new Error(result.error || 'Failed to start autopilot');
-      setAutopilotStatus('active');
-      setSettings(prev => ({ ...prev, autopilotEnabled: true, isEnabled: true }));
-      setLastActivity(`Autopilot started - ${new Date().toLocaleTimeString()}`);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Failed to start autopilot');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handlePauseAutopilot = async () => {
-    setIsLoading(true);
-    setActionError(null);
-    try {
-      const result = await pauseSdrAutopilot(contact.id);
-      if (!result.success) throw new Error(result.error || 'Failed to pause');
-      setAutopilotStatus('paused');
-      setLastActivity(`Autopilot paused - ${new Date().toLocaleTimeString()}`);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Failed to pause');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleResumeAutopilot = async () => {
-    setIsLoading(true);
-    setActionError(null);
-    try {
-      const result = await resumeSdrAutopilot(contact.id);
-      if (!result.success) throw new Error(result.error || 'Failed to resume');
-      setAutopilotStatus('active');
-      setLastActivity(`Autopilot resumed - ${new Date().toLocaleTimeString()}`);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Failed to resume');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleStopAutopilot = async () => {
-    setIsLoading(true);
-    setActionError(null);
-    try {
-      const result = await stopSdrAutopilot(contact.id);
-      if (!result.success) throw new Error(result.error || 'Failed to stop');
-      setAutopilotStatus('stopped');
-      setSettings(prev => ({ ...prev, autopilotEnabled: false }));
-      setLastActivity(`Autopilot stopped - ${new Date().toLocaleTimeString()}`);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Failed to stop');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleLoadLogs = async () => {
-    const result = await getAutopilotLogs(contact.id);
-    setLogs(result.logs as AutopilotLog[]);
-    setShowLogs(true);
-  };
 
   const selectedPersona = getPersonaById(settings.personaId as OutboundPersonaId);
   const currentMode = followupModeOptions.find(m => m.value === settings.followupMode);
-  const isAutopilotRunning = autopilotStatus === 'active';
-  const isAutopilotPaused = autopilotStatus === 'paused';
 
   return (
     <div className="space-y-6">
@@ -548,16 +364,7 @@ export const ContactOutboundAgentPanel: React.FC<ContactOutboundAgentPanelProps>
           <ModernButton
             variant="outline"
             size="sm"
-            onClick={() => setSettings({
-              personaId: 'cold_saas_founder',
-              isEnabled: false,
-              autopilotEnabled: false,
-              followupMode: 'manual',
-              customNotes: '',
-              sequenceLength: 5,
-              maxEmailsPerDay: 3,
-              respectBusinessHours: true,
-            })}
+            onClick={resetSettings}
             className="flex items-center space-x-2"
           >
             <RefreshCw className="w-4 h-4" />

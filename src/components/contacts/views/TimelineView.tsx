@@ -1,16 +1,20 @@
-import React, { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Contact } from '../../../types/contact';
 import { GlassCard } from '../../ui/GlassCard';
 import { ModernButton } from '../../ui/ModernButton';
+import { supabase } from '../../../lib/supabase';
+import type { JourneyEvent } from '../../../services/journeyService';
 import {
-  Mail,
-  Phone,
-  Video,
   MessageSquare,
   UserPlus,
   TrendingUp,
   Calendar,
-  Filter
+  Clock,
+  Filter,
+  Sparkles,
+  FileText,
+  Flag,
+  Pencil
 } from 'lucide-react';
 
 interface TimelineViewProps {
@@ -18,84 +22,147 @@ interface TimelineViewProps {
   onContactClick: (contact: Contact) => void;
 }
 
+type TimelineEventType =
+  | 'created'
+  | 'last_connected'
+  | 'updated'
+  | 'interaction'
+  | 'milestone'
+  | 'status_change'
+  | 'ai_insight'
+  | 'file_upload';
+
 interface TimelineEvent {
   id: string;
   contactId: string;
   contact: Contact;
-  type: 'email' | 'call' | 'meeting' | 'note' | 'status_change' | 'created';
+  type: TimelineEventType;
   title: string;
   description: string;
   timestamp: Date;
 }
 
-const eventTypeConfig = {
-  email: { icon: Mail, color: 'bg-blue-500', label: 'Email' },
-  call: { icon: Phone, color: 'bg-green-500', label: 'Call' },
-  meeting: { icon: Video, color: 'bg-purple-500', label: 'Meeting' },
-  note: { icon: MessageSquare, color: 'bg-yellow-500', label: 'Note' },
+const eventTypeConfig: Record<TimelineEventType, { icon: typeof Clock; color: string; label: string }> = {
+  created: { icon: UserPlus, color: 'bg-indigo-500', label: 'Created' },
+  last_connected: { icon: Clock, color: 'bg-green-500', label: 'Last Connected' },
+  updated: { icon: Pencil, color: 'bg-gray-500', label: 'Record Updated' },
+  interaction: { icon: MessageSquare, color: 'bg-blue-500', label: 'Interaction' },
+  milestone: { icon: Flag, color: 'bg-purple-500', label: 'Milestone' },
   status_change: { icon: TrendingUp, color: 'bg-orange-500', label: 'Status Change' },
-  created: { icon: UserPlus, color: 'bg-indigo-500', label: 'Created' }
+  ai_insight: { icon: Sparkles, color: 'bg-pink-500', label: 'AI Insight' },
+  file_upload: { icon: FileText, color: 'bg-yellow-500', label: 'File Upload' }
+};
+
+const validDate = (value: string | undefined): Date | null => {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
 };
 
 export function TimelineView({ contacts, onContactClick }: TimelineViewProps) {
   const [selectedEventTypes, setSelectedEventTypes] = useState<Set<string>>(
-    new Set(['email', 'call', 'meeting', 'note', 'status_change', 'created'])
+    new Set(Object.keys(eventTypeConfig))
   );
   const [showFilters, setShowFilters] = useState(false);
+  const [journeyEvents, setJourneyEvents] = useState<JourneyEvent[]>([]);
+  const [journeyError, setJourneyError] = useState<string | null>(null);
 
-  const generateTimelineEvents = (): TimelineEvent[] => {
-    const events: TimelineEvent[] = [];
+  // Real journey events (table contact_journey_events) for the listed contacts,
+  // fetched in one query. Demo contacts are in-memory only and have no rows.
+  const journeyContactIds = useMemo(
+    () => contacts.filter(c => !c.isMockData).map(c => c.id),
+    [contacts]
+  );
 
-    contacts.forEach((contact, index) => {
-      const createdDate = new Date(contact.createdAt);
-      events.push({
-        id: `${contact.id}-created`,
-        contactId: contact.id,
-        contact,
-        type: 'created',
-        title: 'Contact Added',
-        description: `${contact.name} was added to the system`,
-        timestamp: createdDate
-      });
+  useEffect(() => {
+    if (journeyContactIds.length === 0) {
+      setJourneyEvents([]);
+      setJourneyError(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase
+        .from('contact_journey_events')
+        .select('*')
+        .in('contact_id', journeyContactIds)
+        .eq('is_predicted', false)
+        .order('event_timestamp', { ascending: false })
+        .limit(500);
+      if (cancelled) return;
+      if (error) {
+        setJourneyError(`Could not load journey events: ${error.message}`);
+        setJourneyEvents([]);
+      } else {
+        setJourneyError(null);
+        setJourneyEvents((data ?? []) as unknown as JourneyEvent[]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [journeyContactIds]);
 
-      if (contact.lastConnected) {
-        const lastContactDate = new Date();
-        lastContactDate.setDate(lastContactDate.getDate() - (index % 15));
+  const events = useMemo((): TimelineEvent[] => {
+    const result: TimelineEvent[] = [];
+    const byId = new Map(contacts.map(c => [c.id, c]));
 
-        const eventTypes = ['email', 'call', 'meeting', 'note'] as const;
-        const randomType = eventTypes[index % eventTypes.length];
-
-        events.push({
-          id: `${contact.id}-last-contact`,
+    contacts.forEach((contact) => {
+      const created = validDate(contact.createdAt);
+      if (created) {
+        result.push({
+          id: `${contact.id}-created`,
           contactId: contact.id,
           contact,
-          type: randomType,
-          title: `${eventTypeConfig[randomType].label} with ${contact.name}`,
-          description: `Had a productive ${randomType} discussion about ${contact.company}'s needs`,
-          timestamp: lastContactDate
+          type: 'created',
+          title: 'Contact Added',
+          description: `${contact.name} was added`,
+          timestamp: created
         });
       }
 
-      if (contact.status) {
-        const statusChangeDate = new Date();
-        statusChangeDate.setDate(statusChangeDate.getDate() - (index % 20));
-
-        events.push({
-          id: `${contact.id}-status`,
+      const connected = validDate(contact.lastConnected);
+      if (connected) {
+        result.push({
+          id: `${contact.id}-last-connected`,
           contactId: contact.id,
           contact,
-          type: 'status_change',
-          title: 'Status Updated',
-          description: `Contact status changed to ${contact.status}`,
-          timestamp: statusChangeDate
+          type: 'last_connected',
+          title: 'Last Connected',
+          description: `Last contact recorded with ${contact.name}`,
+          timestamp: connected
+        });
+      }
+
+      const updated = validDate(contact.updatedAt);
+      if (updated && (!created || updated.getTime() !== created.getTime())) {
+        result.push({
+          id: `${contact.id}-updated`,
+          contactId: contact.id,
+          contact,
+          type: 'updated',
+          title: 'Record Updated',
+          description: `${contact.name}'s record was last modified`,
+          timestamp: updated
         });
       }
     });
 
-    return events.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-  };
+    journeyEvents.forEach((event) => {
+      const contact = byId.get(event.contact_id);
+      const timestamp = validDate(event.event_timestamp);
+      if (!contact || !timestamp) return;
+      result.push({
+        id: `journey-${event.id}`,
+        contactId: contact.id,
+        contact,
+        type: event.event_type,
+        title: event.title,
+        description: event.description ?? '',
+        timestamp
+      });
+    });
 
-  const events = generateTimelineEvents();
+    return result.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+  }, [contacts, journeyEvents]);
 
   const filteredEvents = events.filter(event => selectedEventTypes.has(event.type));
 
@@ -143,14 +210,20 @@ export function TimelineView({ contacts, onContactClick }: TimelineViewProps) {
         </div>
 
         <ModernButton
-          variant="secondary"
+          variant="outline"
           onClick={() => setShowFilters(!showFilters)}
-          icon={Filter}
-          className="text-sm"
+          className="text-sm flex items-center gap-2"
         >
+          <Filter className="w-4 h-4" />
           Filter Events
         </ModernButton>
       </div>
+
+      {journeyError && (
+        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700" role="alert">
+          {journeyError}
+        </div>
+      )}
 
       {showFilters && (
         <GlassCard className="mb-4 p-4">
@@ -190,7 +263,7 @@ export function TimelineView({ contacts, onContactClick }: TimelineViewProps) {
             <div className="relative pl-8 space-y-4">
               <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-gradient-to-b from-blue-500 to-purple-600"></div>
 
-              {dateEvents.map((event, index) => {
+              {dateEvents.map((event) => {
                 const config = eventTypeConfig[event.type];
                 const Icon = config.icon;
 
@@ -206,17 +279,18 @@ export function TimelineView({ contacts, onContactClick }: TimelineViewProps) {
                     >
                       <div className="flex items-start justify-between mb-2">
                         <div className="flex items-center gap-3 flex-1">
-                           <img
-                             src={event.contact.avatarSrc}
-                             alt={event.contact.name}
-                             className="w-10 h-10 rounded-full object-cover"
-                             onError={(e) => {
-                               e.target.onerror = null;
-                               e.target.src = 'https://images.pexels.com/photos/735911/pexels-photo-735911.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2';
-                               e.target.style.opacity = '0.7';
-                             }}
-                             loading="lazy"
-                           />
+                           {event.contact.avatarSrc ? (
+                             <img
+                               src={event.contact.avatarSrc}
+                               alt={event.contact.name}
+                               className="w-10 h-10 rounded-full object-cover"
+                               loading="lazy"
+                             />
+                           ) : (
+                             <div className="w-10 h-10 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-sm font-semibold text-gray-600 dark:text-gray-300">
+                               {event.contact.name.charAt(0).toUpperCase()}
+                             </div>
+                           )}
                           <div className="flex-1">
                             <h4 className="font-semibold text-gray-900 dark:text-white">
                               {event.title}
@@ -260,7 +334,9 @@ export function TimelineView({ contacts, onContactClick }: TimelineViewProps) {
               No events found
             </h3>
             <p className="text-gray-500 dark:text-gray-400 max-w-sm">
-              Try adjusting your event type filters to see more activity.
+              {events.length === 0
+                ? 'No recorded activity yet. Events appear here as contacts are added, updated and engaged.'
+                : 'Try adjusting your event type filters to see more activity.'}
             </p>
           </div>
         )}

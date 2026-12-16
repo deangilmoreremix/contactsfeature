@@ -1,143 +1,140 @@
 import { aiPredictiveAnalytics } from '../../services/ai-predictive-analytics.service';
-import React, { useState, useEffect, memo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, memo } from 'react';
 import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
-import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { Contact } from '../../types';
-import { edgeFunctionService } from '../../services/edgeFunctionService';
-import { webSearchService } from '../../services/webSearchService';
+import { supabase } from '../../lib/supabase';
 import {
   BarChart3,
   TrendingUp,
   Clock,
   Target,
-  DollarSign,
   Activity,
   AlertTriangle,
-  Download,
   RefreshCw,
   Sparkles,
   Brain,
   Layers,
   CheckCircle
 } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell, Area, AreaChart } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 
 interface ContactAnalyticsProps {
   contact: Contact;
 }
 
-// Sample analytics data
-const engagementData = [
-  { month: 'Jan', emails: 12, calls: 4, meetings: 2, responses: 8 },
-  { month: 'Feb', emails: 15, calls: 6, meetings: 3, responses: 12 },
-  { month: 'Mar', emails: 18, calls: 5, meetings: 4, responses: 14 },
-  { month: 'Apr', emails: 22, calls: 8, meetings: 5, responses: 18 },
-  { month: 'May', emails: 20, calls: 7, meetings: 6, responses: 16 },
-  { month: 'Jun', emails: 25, calls: 9, meetings: 7, responses: 20 }
-];
+interface ActivityRecord { type: string | null; created_at: string }
+interface JourneyRecord { event_type: string | null; channel: string | null; sentiment: string | null; event_timestamp: string }
 
-const channelPerformance = [
-  { name: 'Email', value: 45, responses: 32, color: '#3b82f6' },
-  { name: 'Phone', value: 25, responses: 22, color: '#10b981' },
-  { name: 'LinkedIn', value: 20, responses: 15, color: '#0077b5' },
-  { name: 'SMS', value: 10, responses: 8, color: '#8b5cf6' }
-];
+interface InteractionRow {
+  source: 'activity' | 'journey';
+  label: string;
+  at: Date;
+  sentiment: string | null;
+}
 
-const responseTimeData = [
-  { day: 'Mon', avgTime: 4.2, interactions: 8 },
-  { day: 'Tue', avgTime: 2.8, interactions: 12 },
-  { day: 'Wed', avgTime: 3.5, interactions: 10 },
-  { day: 'Thu', avgTime: 2.1, interactions: 15 },
-  { day: 'Fri', avgTime: 5.8, interactions: 6 },
-  { day: 'Sat', avgTime: 8.2, interactions: 2 },
-  { day: 'Sun', avgTime: 12.5, interactions: 1 }
-];
+const CHANNEL_COLORS = ['#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#ef4444', '#0077b5', '#6b7280'];
+const RANGE_MONTHS: Record<string, number> = { '1m': 1, '3m': 3, '6m': 6, '1y': 12 };
 
-const dealProgressData = [
-  { stage: 'Lead', value: 15, date: '2024-01-15' },
-  { stage: 'Qualified', value: 35, date: '2024-01-18' },
-  { stage: 'Demo', value: 55, date: '2024-01-22' },
-  { stage: 'Proposal', value: 75, date: '2024-01-25' },
-  { stage: 'Negotiation', value: 85, date: '2024-01-28' }
-];
+const formatDate = (d: Date) => d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
 export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact }) => {
    const [timeRange, setTimeRange] = useState('6m');
    const [showPredictive, setShowPredictive] = useState(false);
    const [analyticsData, setAnalyticsData] = useState<any>(null);
    const [loading, setLoading] = useState(false);
-   const [, setError] = useState<string | null>(null);
+   const [dataLoading, setDataLoading] = useState(false);
+   const [error, setError] = useState<string | null>(null);
+   const [dataError, setDataError] = useState<string | null>(null);
+   const [interactions, setInteractions] = useState<InteractionRow[]>([]);
 
-   // Research state management
-   const researchThinking = useResearchThinking();
-   const researchStatus = useResearchStatus();
-   const [, setResearchSources] = useState<any[]>([]);
+   const loadInteractions = useCallback(async () => {
+     if (!contact.id) {
+       setInteractions([]);
+       return;
+     }
+     setDataLoading(true);
+     setDataError(null);
+     try {
+       const since = new Date();
+       since.setMonth(since.getMonth() - (RANGE_MONTHS[timeRange] ?? 6));
+       const sinceIso = since.toISOString();
+
+       const [activitiesRes, journeyRes] = await Promise.all([
+         supabase
+           .from('activities')
+           .select('type, created_at')
+           .eq('contact_id', contact.id)
+           .gte('created_at', sinceIso)
+           .order('created_at', { ascending: false })
+           .limit(1000)
+           .returns<ActivityRecord[]>(),
+         supabase
+           .from('contact_journey_events')
+           .select('event_type, channel, sentiment, event_timestamp')
+           .eq('contact_id', contact.id)
+           .eq('is_predicted', false)
+           .gte('event_timestamp', sinceIso)
+           .order('event_timestamp', { ascending: false })
+           .limit(1000)
+           .returns<JourneyRecord[]>()
+       ]);
+
+       if (activitiesRes.error) throw activitiesRes.error;
+       if (journeyRes.error) throw journeyRes.error;
+
+       const rows: InteractionRow[] = [
+         ...(activitiesRes.data ?? []).map((a): InteractionRow => ({
+           source: 'activity',
+           label: a.type ?? 'activity',
+           at: new Date(a.created_at),
+           sentiment: null
+         })),
+         ...(journeyRes.data ?? []).map((j): InteractionRow => ({
+           source: 'journey',
+           label: j.channel ?? j.event_type ?? 'event',
+           at: new Date(j.event_timestamp),
+           sentiment: j.sentiment
+         }))
+       ].filter((r) => !Number.isNaN(r.at.getTime()));
+
+       setInteractions(rows);
+     } catch (err) {
+       console.error('Failed to load contact analytics:', err);
+       setDataError(err instanceof Error ? err.message : 'Failed to load analytics data');
+       setInteractions([]);
+     } finally {
+       setDataLoading(false);
+     }
+   }, [contact.id, timeRange]);
 
    useEffect(() => {
-     loadAnalyticsData();
-   }, [contact, timeRange]);
+     void loadInteractions();
+   }, [loadInteractions]);
 
-   const loadAnalyticsData = async () => {
-     researchThinking.startResearch('🔍 Researching industry and company analytics...');
-
-     try {
-       setLoading(true);
-       setError(null);
-
-       researchThinking.moveToAnalyzing('🌐 Analyzing industry trends and benchmarks...');
-
-       // Perform web search for industry and company analytics
-       const searchQuery = `${contact.company} ${contact.industry} industry trends market analysis company performance financials`;
-       const systemPrompt = `You are a business intelligence analyst. Research this company's industry trends, market position, financial performance, and competitive landscape. Provide detailed analytics and insights for sales intelligence.`;
-       const userPrompt = `Research ${contact.company} in the ${contact.industry} industry. Provide market analysis, industry trends, company performance metrics, competitive positioning, and sales intelligence insights.`;
-
-       const searchResults = await webSearchService.searchWithAI(
-         searchQuery,
-         systemPrompt,
-         userPrompt,
-         {
-           includeSources: true,
-           searchContextSize: 'high'
-         }
-       );
-
-       researchThinking.moveToSynthesizing('📊 Synthesizing analytics with industry data...');
-
-       // Convert search results to citations
-       const sources = searchResults.sources.map(source => ({
-         url: source.url,
-         title: source.title,
-         domain: source.domain,
-         type: 'company' as const,
-         confidence: 85,
-         timestamp: new Date(),
-         snippet: searchResults.content.substring(0, 200) + '...'
-       }));
-
-       setResearchSources(sources);
-
-       // Load analytics with enhanced context
-       const result = await edgeFunctionService.createAnalyticsData(contact.id || 'test-contact-123', {
-         timeRange,
-         metrics: ['engagement', 'response_time', 'conversion'],
-         webResearch: searchResults.content,
-         industryContext: searchResults.sources
-       });
-
-       setAnalyticsData(result);
-
-       researchThinking.complete('✅ Industry-enhanced analytics loaded!');
-
-     } catch (err) {
-       console.error('Failed to load analytics data:', err);
-       researchThinking.complete('❌ Failed to load analytics');
-       setError('Failed to load analytics data');
-     } finally {
-       setLoading(false);
+   const stats = useMemo(() => {
+     const byMonth = new Map<string, number>();
+     const byChannel = new Map<string, number>();
+     const sentiments = { positive: 0, neutral: 0, negative: 0 };
+     let last: Date | null = null;
+     for (const r of interactions) {
+       const key = `${r.at.getFullYear()}-${String(r.at.getMonth() + 1).padStart(2, '0')}`;
+       byMonth.set(key, (byMonth.get(key) ?? 0) + 1);
+       byChannel.set(r.label, (byChannel.get(r.label) ?? 0) + 1);
+       if (r.sentiment === 'positive' || r.sentiment === 'neutral' || r.sentiment === 'negative') {
+         sentiments[r.sentiment] += 1;
+       }
+       if (!last || r.at > last) last = r.at;
      }
-   };
+     const monthly = [...byMonth.entries()]
+       .sort(([a], [b]) => a.localeCompare(b))
+       .map(([month, count]) => ({ month, count }));
+     const channels = [...byChannel.entries()]
+       .sort(([, a], [, b]) => b - a)
+       .map(([name, value], idx) => ({ name, value, color: CHANNEL_COLORS[idx % CHANNEL_COLORS.length] }));
+     const sentimentTotal = sentiments.positive + sentiments.neutral + sentiments.negative;
+     return { monthly, channels, sentiments, sentimentTotal, last, total: interactions.length };
+   }, [interactions]);
 
    const handleGeneratePredictions = async () => {
      try {
@@ -167,15 +164,6 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
   ];
 
   return (
-    <>
-      {/* Research Status Overlay */}
-      <ResearchStatusOverlay
-        status={researchStatus.status}
-        onClose={() => researchStatus.reset()}
-        position="top"
-        size="md"
-      />
-
       <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
@@ -193,11 +181,13 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
               <option key={range.value} value={range.value}>{range.label}</option>
             ))}
           </select>
-          <ModernButton variant="outline" size="sm" className="flex items-center space-x-2">
-            <Download className="w-4 h-4" />
-            <span>Export</span>
-          </ModernButton>
-          <ModernButton variant="outline" size="sm" className="flex items-center space-x-2">
+          <ModernButton
+            variant="outline"
+            size="sm"
+            className="flex items-center space-x-2"
+            onClick={() => void loadInteractions()}
+            loading={dataLoading}
+          >
             <RefreshCw className="w-4 h-4" />
             <span>Refresh</span>
           </ModernButton>
@@ -214,6 +204,12 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
           </ModernButton>
         </div>
       </div>
+
+      {(error || dataError) && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {error || dataError}
+        </div>
+      )}
 
       {/* Advanced Predictive Analytics Panel */}
       {(showPredictive && analyticsData?.predictions) && (
@@ -406,214 +402,115 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
         </div>
       )}
 
-      {/* Key Metrics */}
+      {/* Key Metrics (computed from this contact's recorded activity) */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <GlassCard className="p-6">
-          <div className="flex items-center justify-between mb-3">
-            <div className="p-2 bg-blue-100 rounded-lg">
-              <BarChart3 className="w-6 h-6 text-blue-600" />
-            </div>
-            <TrendingUp className="w-5 h-5 text-green-500" />
+          <div className="p-2 bg-blue-100 rounded-lg w-fit mb-3">
+            <BarChart3 className="w-6 h-6 text-blue-600" />
           </div>
-          <div>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">85%</p>
-            <p className="text-sm text-gray-600 dark:text-gray-400">Engagement Score</p>
-            <p className="text-xs text-green-600 mt-1">
-              {analyticsData?.predictions?.find((p: any) => p.predictionType === 'engagement') ?
-                `AI Predicted: ${analyticsData.predictions.find((p: any) => p.predictionType === 'engagement')?.value}%` :
-                '+12% from last month'
-              }
+          <p className="text-2xl font-bold text-gray-900 dark:text-white">
+            {typeof contact.aiScore === 'number' ? contact.aiScore : 'No data yet'}
+          </p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">AI Score</p>
+          {analyticsData?.predictions?.find((p: any) => p.predictionType === 'engagement') && (
+            <p className="text-xs text-purple-600 mt-1">
+              AI predicted engagement: {analyticsData.predictions.find((p: any) => p.predictionType === 'engagement')?.value}%
             </p>
-          </div>
+          )}
         </GlassCard>
-        
+
         <GlassCard className="p-6">
-          <div className="flex items-center justify-between mb-3">
-            <div className="p-2 bg-green-100 rounded-lg">
-              <Target className="w-6 h-6 text-green-600" />
-            </div>
-            <TrendingUp className="w-5 h-5 text-green-500" />
+          <div className="p-2 bg-green-100 rounded-lg w-fit mb-3">
+            <Target className="w-6 h-6 text-green-600" />
           </div>
-          <div>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">78%</p>
-            <p className="text-sm text-gray-600 dark:text-gray-400">Response Rate</p>
-            <p className="text-xs text-green-600 mt-1">
-              {analyticsData?.predictions?.find((p: any) => p.predictionType === 'conversion') ?
-                `AI Predicted: ${analyticsData.predictions.find((p: any) => p.predictionType === 'conversion')?.value}%` :
-                '+5% from last month'
-              }
+          <p className="text-2xl font-bold text-gray-900 dark:text-white">
+            {dataLoading ? '...' : stats.total > 0 ? stats.total : 'No data yet'}
+          </p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">Recorded Interactions</p>
+          {analyticsData?.predictions?.find((p: any) => p.predictionType === 'conversion') && (
+            <p className="text-xs text-purple-600 mt-1">
+              AI predicted conversion: {analyticsData.predictions.find((p: any) => p.predictionType === 'conversion')?.value}%
             </p>
-          </div>
+          )}
         </GlassCard>
-        
+
         <GlassCard className="p-6">
-          <div className="flex items-center justify-between mb-3">
-            <div className="p-2 bg-purple-100 rounded-lg">
-              <Clock className="w-6 h-6 text-purple-600" />
-            </div>
-            <TrendingUp className="w-5 h-5 text-red-500" />
+          <div className="p-2 bg-purple-100 rounded-lg w-fit mb-3">
+            <Clock className="w-6 h-6 text-purple-600" />
           </div>
-          <div>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">3.2h</p>
-            <p className="text-sm text-gray-600 dark:text-gray-400">Avg Response Time</p>
-            <p className="text-xs text-red-600 mt-1">
-              {analyticsData?.predictions?.find((p: any) => p.predictionType === 'response_time') ?
-                `AI Predicted: ${analyticsData.predictions.find((p: any) => p.predictionType === 'response_time')?.value.toFixed(1)}h` :
-                '+0.8h from last month'
-              }
-            </p>
-          </div>
+          <p className="text-2xl font-bold text-gray-900 dark:text-white">
+            {dataLoading ? '...' : stats.last ? formatDate(stats.last) : 'No data yet'}
+          </p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">Last Recorded Activity</p>
         </GlassCard>
-        
+
         <GlassCard className="p-6">
-          <div className="flex items-center justify-between mb-3">
-            <div className="p-2 bg-yellow-100 rounded-lg">
-              <DollarSign className="w-6 h-6 text-yellow-600" />
-            </div>
-            <TrendingUp className="w-5 h-5 text-green-500" />
+          <div className="p-2 bg-yellow-100 rounded-lg w-fit mb-3">
+            <Activity className="w-6 h-6 text-yellow-600" />
           </div>
-          <div>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">$85K</p>
-            <p className="text-sm text-gray-600 dark:text-gray-400">Pipeline Value</p>
-            <p className="text-xs text-green-600 mt-1">
-              {analyticsData?.riskAssessment ?
-                `Risk Level: ${analyticsData.riskAssessment.overallRisk}` :
-                '+$15K from last month'
-              }
-            </p>
-          </div>
+          <p className="text-2xl font-bold text-gray-900 dark:text-white">
+            {dataLoading ? '...' : stats.sentimentTotal > 0
+              ? `${Math.round((stats.sentiments.positive / stats.sentimentTotal) * 100)}%`
+              : 'No data yet'}
+          </p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">Positive Sentiment</p>
+          {stats.sentimentTotal > 0 && (
+            <p className="text-xs text-gray-500 mt-1">Based on {stats.sentimentTotal} journey events</p>
+          )}
         </GlassCard>
       </div>
 
       {/* Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Engagement Trends */}
         <GlassCard className="p-6">
           <h4 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
             <Activity className="w-5 h-5 mr-2 text-blue-500" />
-            Engagement Trends
+            Interactions per Month
           </h4>
-          <ResponsiveContainer width="100%" height={250}>
-            <AreaChart data={engagementData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="month" />
-              <YAxis />
-              <Area type="monotone" dataKey="emails" stackId="1" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.6} />
-              <Area type="monotone" dataKey="calls" stackId="1" stroke="#10b981" fill="#10b981" fillOpacity={0.6} />
-              <Area type="monotone" dataKey="meetings" stackId="1" stroke="#8b5cf6" fill="#8b5cf6" fillOpacity={0.6} />
-            </AreaChart>
-          </ResponsiveContainer>
+          {stats.monthly.length === 0 ? (
+            <p className="text-sm text-gray-500 py-16 text-center">No data yet for this period.</p>
+          ) : (
+            <ResponsiveContainer width="100%" height={250}>
+              <BarChart data={stats.monthly}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="month" />
+                <YAxis allowDecimals={false} />
+                <Tooltip />
+                <Bar dataKey="count" name="Interactions" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
         </GlassCard>
 
-        {/* Channel Performance */}
         <GlassCard className="p-6">
           <h4 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
             <BarChart3 className="w-5 h-5 mr-2 text-green-500" />
-            Channel Performance
+            Interactions by Channel / Type
           </h4>
-          <ResponsiveContainer width="100%" height={250}>
-            <PieChart>
-              <Pie
-                data={channelPerformance}
-                cx="50%"
-                cy="50%"
-                innerRadius={60}
-                outerRadius={100}
-                dataKey="value"
-                label={({ name, value }) => `${name}: ${value}%`}
-              >
-                {channelPerformance.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} />
-                ))}
-              </Pie>
-            </PieChart>
-          </ResponsiveContainer>
-        </GlassCard>
-
-        {/* Response Time Analysis */}
-        <GlassCard className="p-6">
-          <h4 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-            <Clock className="w-5 h-5 mr-2 text-purple-500" />
-            Response Time by Day
-          </h4>
-          <ResponsiveContainer width="100%" height={250}>
-            <BarChart data={responseTimeData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="day" />
-              <YAxis />
-              <Bar dataKey="avgTime" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </GlassCard>
-
-        {/* Deal Progress */}
-        <GlassCard className="p-6">
-          <h4 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-            <TrendingUp className="w-5 h-5 mr-2 text-yellow-500" />
-            Deal Progression
-          </h4>
-          <ResponsiveContainer width="100%" height={250}>
-            <LineChart data={dealProgressData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="stage" />
-              <YAxis />
-              <Line 
-                type="monotone" 
-                dataKey="value" 
-                stroke="#f59e0b" 
-                strokeWidth={3}
-                dot={{ fill: '#f59e0b', strokeWidth: 2, r: 6 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          {stats.channels.length === 0 ? (
+            <p className="text-sm text-gray-500 py-16 text-center">No data yet for this period.</p>
+          ) : (
+            <ResponsiveContainer width="100%" height={250}>
+              <PieChart>
+                <Pie
+                  data={stats.channels}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={60}
+                  outerRadius={100}
+                  dataKey="value"
+                  label={({ name, value }) => `${name}: ${value}`}
+                >
+                  {stats.channels.map((entry) => (
+                    <Cell key={entry.name} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip />
+              </PieChart>
+            </ResponsiveContainer>
+          )}
         </GlassCard>
       </div>
-
-      {/* Detailed Metrics Table */}
-      <GlassCard className="p-6">
-        <h4 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Detailed Metrics</h4>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-200 dark:border-gray-700">
-                <th className="text-left py-3 px-4 font-medium text-gray-700 dark:text-gray-300">Metric</th>
-                <th className="text-left py-3 px-4 font-medium text-gray-700 dark:text-gray-300">This Period</th>
-                <th className="text-left py-3 px-4 font-medium text-gray-700 dark:text-gray-300">Previous Period</th>
-                <th className="text-left py-3 px-4 font-medium text-gray-700 dark:text-gray-300">Change</th>
-                <th className="text-left py-3 px-4 font-medium text-gray-700 dark:text-gray-300">Trend</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                { metric: 'Total Interactions', current: '52', previous: '47', change: '+10.6%', trend: 'up' },
-                { metric: 'Email Opens', current: '42', previous: '38', change: '+10.5%', trend: 'up' },
-                { metric: 'Call Duration (avg)', current: '18.5 min', previous: '16.2 min', change: '+14.2%', trend: 'up' },
-                { metric: 'Meeting Attendance', current: '95%', previous: '88%', change: '+8.0%', trend: 'up' },
-                { metric: 'Response Speed', current: '3.2 hours', previous: '2.4 hours', change: '+33.3%', trend: 'down' }
-              ].map((row, index) => (
-                <tr key={index} className="border-b border-gray-100 hover:bg-gray-50">
-                  <td className="py-3 px-4 font-medium text-gray-900 dark:text-white">{row.metric}</td>
-                  <td className="py-3 px-4 text-gray-700 dark:text-gray-300">{row.current}</td>
-                  <td className="py-3 px-4 text-gray-700 dark:text-gray-300">{row.previous}</td>
-                  <td className={`py-3 px-4 font-medium ${
-                    row.trend === 'up' ? 'text-green-600' : 'text-red-600'
-                  }`}>
-                    {row.change}
-                  </td>
-                  <td className="py-3 px-4">
-                    {row.trend === 'up' ? (
-                      <TrendingUp className="w-4 h-4 text-green-500" />
-                    ) : (
-                      <TrendingUp className="w-4 h-4 text-red-500 transform rotate-180" />
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </GlassCard>
     </div>
-    </>
   );
 });

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import { Contact } from '../types/contact';
 import { contactService } from '../services/contactService';
 
@@ -21,43 +21,53 @@ export const useContactEditing = ({ contact, onUpdate }: UseContactEditingProps)
   const [showAddSource, setShowAddSource] = useState(false);
   const [addSource, setAddSource] = useState('');
   const [editInterestLevel, setEditInterestLevel] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Reset edited contact when contact changes
   React.useEffect(() => {
     setEditedContact(contact);
   }, [contact]);
 
+  const persist = useCallback(async (updates: Partial<Contact>): Promise<Contact> => {
+    if (!onUpdate) {
+      throw new Error('Saving is not available here: no update handler was provided.');
+    }
+    return onUpdate(contact.id, updates);
+  }, [onUpdate, contact.id]);
+
   const handleSave = useCallback(async () => {
     setIsSaving(true);
+    setError(null);
     try {
-      // Validate contact data first
       const validation = contactService.validateContactData(editedContact);
       if (!validation.isValid) {
-        alert(`Validation errors:\n${validation.errors.join('\n')}`);
+        setError(`Validation errors: ${validation.errors.join('; ')}`);
         return;
       }
 
-      // Save to database
-      const updated = await contactService.updateContact(contact.id, editedContact);
-      setEditedContact(updated);
+      // Only send fields that actually changed.
+      const changes: Record<string, unknown> = {};
+      (Object.keys(editedContact) as (keyof Contact)[]).forEach((key) => {
+        if (key === 'id') return;
+        if (JSON.stringify(editedContact[key]) !== JSON.stringify(contact[key])) {
+          changes[key] = editedContact[key];
+        }
+      });
 
-      // Log activity
-      await contactService.addContactActivity(
-        contact.id,
-        'contact_updated',
-        'Contact information updated',
-        { fieldsChanged: Object.keys(editedContact) }
-      );
+      if (Object.keys(changes).length > 0) {
+        const updated = await persist(changes as Partial<Contact>);
+        setEditedContact(updated);
+      }
 
       setIsEditing(false);
       setEditingField(null);
-    } catch (error) {
-      console.error('Failed to update contact:', error);
-      alert('Failed to save contact. Please try again.');
+    } catch (err) {
+      console.error('Failed to update contact:', err);
+      setError(err instanceof Error ? err.message : 'Failed to save contact.');
     } finally {
       setIsSaving(false);
     }
-  }, [editedContact, contact.id]);
+  }, [editedContact, contact, persist]);
 
   const handleCancel = useCallback(() => {
     setEditedContact(contact);
@@ -66,6 +76,7 @@ export const useContactEditing = ({ contact, onUpdate }: UseContactEditingProps)
     setNewFieldName('');
     setNewFieldValue('');
     setEditingField(null);
+    setError(null);
   }, [contact]);
 
   const handleEditField = useCallback((field: string, value: any) => {
@@ -77,186 +88,136 @@ export const useContactEditing = ({ contact, onUpdate }: UseContactEditingProps)
   }, []);
 
   const handleSaveField = useCallback(async () => {
-    if (editingField) {
-      try {
-        let updates: Partial<Contact> = {};
+    if (!editingField) return;
+    try {
+      let updates: Partial<Contact> = {};
 
-        if (editingField.startsWith('social_')) {
-          const socialProfiles = {
-            ...(editedContact.socialProfiles || {}),
-          };
-          updates = { socialProfiles };
-        } else if (editingField.startsWith('custom_')) {
-          const customFields = {
-            ...(editedContact.customFields || {}),
-          };
-          updates = { customFields };
-        } else {
-          const fieldValue = editedContact[editingField as keyof Contact];
-          updates = { [editingField]: fieldValue };
-        }
-
-        await contactService.updateContact(contact.id, updates);
-
-        // Log activity
-        await contactService.addContactActivity(
-          contact.id,
-          'field_updated',
-          `Updated ${editingField}`,
-          { field: editingField, oldValue: contact[editingField as keyof Contact], newValue: updates[editingField as keyof Contact] }
-        );
-
-        setEditingField(null);
-      } catch (error) {
-        console.error('Failed to update field:', error);
-        alert('Failed to save field. Please try again.');
+      if (editingField.startsWith('social_')) {
+        const socialProfiles: Record<string, string> = {};
+        Object.entries(editedContact.socialProfiles || {}).forEach(([k, v]) => {
+          if (typeof v === 'string' && v.trim()) socialProfiles[k] = v.trim();
+        });
+        updates = { socialProfiles } as Partial<Contact>;
+      } else if (editingField.startsWith('custom_')) {
+        updates = { customFields: { ...(editedContact.customFields || {}) } };
+      } else {
+        updates = { [editingField]: editedContact[editingField as keyof Contact] } as Partial<Contact>;
       }
+
+      setError(null);
+      const updated = await persist(updates);
+      setEditedContact(updated);
+      setEditingField(null);
+    } catch (err) {
+      console.error('Failed to update field:', err);
+      setError(err instanceof Error ? err.message : 'Failed to save field.');
+      setEditedContact(contact);
+      setEditingField(null);
     }
-  }, [editingField, editedContact, contact]);
+  }, [editingField, editedContact, contact, persist]);
 
-  const handleAddCustomField = useCallback(async () => {
-    if (newFieldName && newFieldValue) {
-      const customFields = {
-        ...(editedContact.customFields || {}),
-        [newFieldName]: newFieldValue
-      };
+  const handleAddCustomField = useCallback(async (name?: string, value?: string) => {
+    const fieldName = (name ?? newFieldName).trim();
+    const fieldValue = (value ?? newFieldValue).trim();
+    if (!fieldName || !fieldValue) return;
 
-      setEditedContact(prev => ({
-        ...prev,
-        customFields
-      }));
-
-      try {
-        await contactService.updateContact(contact.id, { customFields });
-
-        // Log activity
-        await contactService.addContactActivity(
-          contact.id,
-          'custom_field_added',
-          `Added custom field: ${newFieldName}`,
-          { fieldName: newFieldName, fieldValue: newFieldValue }
-        );
-
-        setNewFieldName('');
-        setNewFieldValue('');
-        setShowAddField(false);
-      } catch (error) {
-        console.error('Failed to add custom field:', error);
-        alert('Failed to add custom field. Please try again.');
-      }
+    const customFields = { ...(editedContact.customFields || {}), [fieldName]: fieldValue };
+    try {
+      setError(null);
+      const updated = await persist({ customFields });
+      setEditedContact(updated);
+      setNewFieldName('');
+      setNewFieldValue('');
+      setShowAddField(false);
+    } catch (err) {
+      console.error('Failed to add custom field:', err);
+      setError(err instanceof Error ? err.message : 'Failed to add custom field.');
     }
-  }, [newFieldName, newFieldValue, editedContact, contact.id]);
+  }, [newFieldName, newFieldValue, editedContact, persist]);
 
   const handleRemoveCustomField = useCallback(async (fieldName: string) => {
     const customFields = { ...(editedContact.customFields || {}) };
-    if (!customFields) return;
-
     delete customFields[fieldName];
-
-    setEditedContact(prev => ({
-      ...prev,
-      customFields
-    }));
-
-    if (onUpdate) {
-      try {
-        await onUpdate(contact.id, { customFields });
-      } catch (error) {
-        console.error('Failed to remove custom field:', error);
-      }
+    try {
+      setError(null);
+      const updated = await persist({ customFields });
+      setEditedContact(updated);
+    } catch (err) {
+      console.error('Failed to remove custom field:', err);
+      setError(err instanceof Error ? err.message : 'Failed to remove custom field.');
     }
-  }, [editedContact, contact.id, onUpdate]);
+  }, [editedContact, persist]);
 
   const handleToggleFavorite = useCallback(async () => {
-    const updatedContact = { ...editedContact, isFavorite: !editedContact.isFavorite };
-    setEditedContact(updatedContact);
-
-    if (onUpdate) {
-      try {
-        await onUpdate(contact.id, { isFavorite: updatedContact.isFavorite });
-      } catch (error) {
-        console.error('Failed to update favorite status:', error);
-        // Revert on error
-        setEditedContact(prev => ({ ...prev, isFavorite: !updatedContact.isFavorite }));
-      }
+    const next = !editedContact.isFavorite;
+    setEditedContact(prev => ({ ...prev, isFavorite: next }));
+    try {
+      setError(null);
+      await persist({ isFavorite: next });
+    } catch (err) {
+      console.error('Failed to update favorite status:', err);
+      setError(err instanceof Error ? err.message : 'Failed to update favorite.');
+      setEditedContact(prev => ({ ...prev, isFavorite: !next }));
     }
-  }, [editedContact, contact.id, onUpdate]);
+  }, [editedContact.isFavorite, persist]);
 
-  const handleAddSocialProfile = useCallback(() => {
-    if (selectedSocialPlatform && socialFieldValue) {
-      const socialProfiles = {
-        ...(editedContact.socialProfiles || {}),
-        [selectedSocialPlatform]: socialFieldValue
-      };
-
-      setEditedContact(prev => ({
-        ...prev,
-        socialProfiles
-      }));
-
-      if (onUpdate) {
-        onUpdate(contact.id, { socialProfiles })
-          .catch(error => console.error('Failed to add social profile:', error));
-      }
-
+  const handleAddSocialProfile = useCallback(async () => {
+    if (!selectedSocialPlatform || !socialFieldValue) return;
+    const socialProfiles = {
+      ...(editedContact.socialProfiles || {}),
+      [selectedSocialPlatform]: socialFieldValue
+    };
+    try {
+      setError(null);
+      const updated = await persist({ socialProfiles });
+      setEditedContact(updated);
       setShowAddSocial(false);
       setSelectedSocialPlatform('');
       setSocialFieldValue('');
+    } catch (err) {
+      console.error('Failed to add social profile:', err);
+      setError(err instanceof Error ? err.message : 'Failed to add social profile.');
     }
-  }, [selectedSocialPlatform, socialFieldValue, editedContact, contact.id, onUpdate]);
+  }, [selectedSocialPlatform, socialFieldValue, editedContact, persist]);
 
-  const handleAddSourceToContact = useCallback(() => {
-    if (addSource && !editedContact.sources.includes(addSource)) {
-      const sources = [...editedContact.sources, addSource];
-
-      setEditedContact(prev => ({
-        ...prev,
-        sources
-      }));
-
-      if (onUpdate) {
-        onUpdate(contact.id, { sources })
-          .catch(error => console.error('Failed to add source:', error));
-      }
-
+  const handleAddSourceToContact = useCallback(async () => {
+    if (!addSource || editedContact.sources.includes(addSource)) return;
+    const sources = [...editedContact.sources, addSource];
+    try {
+      setError(null);
+      const updated = await persist({ sources });
+      setEditedContact(updated);
       setShowAddSource(false);
       setAddSource('');
+    } catch (err) {
+      console.error('Failed to add source:', err);
+      setError(err instanceof Error ? err.message : 'Failed to add source.');
     }
-  }, [addSource, editedContact, contact.id, onUpdate]);
+  }, [addSource, editedContact, persist]);
 
   const handleRemoveSource = useCallback(async (source: string) => {
     const sources = editedContact.sources.filter(s => s !== source);
-
-    setEditedContact(prev => ({
-      ...prev,
-      sources
-    }));
-
-    if (onUpdate) {
-      try {
-        await onUpdate(contact.id, { sources });
-      } catch (error) {
-        console.error('Failed to remove source:', error);
-      }
+    try {
+      setError(null);
+      const updated = await persist({ sources });
+      setEditedContact(updated);
+    } catch (err) {
+      console.error('Failed to remove source:', err);
+      setError(err instanceof Error ? err.message : 'Failed to remove source.');
     }
-  }, [editedContact, contact.id, onUpdate]);
+  }, [editedContact, persist]);
 
   const handleChangeInterestLevel = useCallback(async (level: 'hot' | 'medium' | 'low' | 'cold') => {
-    setEditedContact(prev => ({
-      ...prev,
-      interestLevel: level
-    }));
-
-    if (onUpdate) {
-      try {
-        await onUpdate(contact.id, { interestLevel: level });
-        setEditInterestLevel(false);
-      } catch (error) {
-        console.error('Failed to update interest level:', error);
-        setEditedContact(prev => ({ ...prev, interestLevel: contact.interestLevel }));
-      }
+    try {
+      setError(null);
+      const updated = await persist({ interestLevel: level });
+      setEditedContact(updated);
+      setEditInterestLevel(false);
+    } catch (err) {
+      console.error('Failed to update interest level:', err);
+      setError(err instanceof Error ? err.message : 'Failed to update interest level.');
     }
-  }, [contact.id, contact.interestLevel, onUpdate]);
+  }, [persist]);
 
   return {
     isEditing,
@@ -264,6 +225,8 @@ export const useContactEditing = ({ contact, onUpdate }: UseContactEditingProps)
     editedContact,
     setEditedContact,
     isSaving,
+    error,
+    setError,
     editingField,
     setEditingField,
     showAddField,

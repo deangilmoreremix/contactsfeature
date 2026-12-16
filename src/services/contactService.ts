@@ -254,33 +254,6 @@ export class ContactService {
     }
   }
 
-  // Calculate contact score
-  async calculateContactScore(contactId: string): Promise<number> {
-    const contact = await this.getContactById(contactId)
-    if (!contact) {
-      throw new Error('Contact not found')
-    }
-
-    try {
-      const { data: scoreData, error } = await supabase.functions.invoke('smart-score', {
-        body: {
-          contactData: contact,
-          scoringCriteria: {}
-        }
-      })
-
-      if (error) throw error
-
-      // Update contact score in database
-      await this.updateContact(contactId, { score: scoreData.totalScore })
-
-      return scoreData.totalScore
-    } catch (error) {
-      console.error('Error calculating contact score:', error)
-      throw error
-    }
-  }
-
   // Export contacts
   async exportContacts(format: 'csv' | 'json' = 'csv'): Promise<string> {
     const contacts = await this.getContacts()

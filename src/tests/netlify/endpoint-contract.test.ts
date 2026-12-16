@@ -46,8 +46,6 @@ const KNOWN_MISSING = new Set([
   'skills-api',
   'video-agent',
   'voice-agent',
-  // src/api/contactAgentSettings.ts has no importers.
-  'contact-agent-settings',
   // Agent-framework tool definitions only (no UI caller); image/visual generation and semantic
   // search have no backend yet.
   'gemini-image-generator',

@@ -6,15 +6,14 @@ import { AdaptivePlaybookGenerator } from '../ai-sales-intelligence/AdaptivePlay
 import { CommunicationOptimizer } from '../ai-sales-intelligence/CommunicationOptimizer';
 import { DiscoveryQuestionsGenerator } from '../ai-sales-intelligence/DiscoveryQuestionsGenerator';
 import { DealHealthPanel } from '../ai-sales-intelligence/DealHealthPanel';
+import { SDRModal } from '../modals/SDRModal';
 import { ModernButton } from '../ui/ModernButton';
 import { SmartTooltip } from '../ui/SmartTooltip';
 import {
   BookOpen,
   Target,
-  ArrowLeft,
   Sparkles,
   Brain,
-  MessageSquare,
   TrendingUp
 } from 'lucide-react';
 
@@ -26,17 +25,14 @@ interface ContactPlaybooksTabProps {
   setShowAISettings: (show: boolean) => void;
 }
 
-type PlaybookView = 'selector' | 'executor' | 'adaptive';
+type PlaybookView = 'home' | 'selector' | 'executor' | 'adaptive';
 
 export const ContactPlaybooksTab: React.FC<ContactPlaybooksTabProps> = ({
-  contact,
-  showAPIConfig,
-  setShowAPIConfig,
-  showAISettings,
-  setShowAISettings
+  contact
 }) => {
-  const [currentView, setCurrentView] = useState<PlaybookView>('selector');
+  const [currentView, setCurrentView] = useState<PlaybookView>('home');
   const [selectedPlaybook, setSelectedPlaybook] = useState<any>(null);
+  const [showSDRModal, setShowSDRModal] = useState(false);
 
   const handleSelectPlaybook = (playbook: any) => {
     setSelectedPlaybook(playbook);
@@ -50,6 +46,9 @@ export const ContactPlaybooksTab: React.FC<ContactPlaybooksTabProps> = ({
 
   const renderContent = () => {
     switch (currentView) {
+      case 'selector':
+        return <PlaybookSelector onSelectPlaybook={handleSelectPlaybook} selectedContact={contact} />;
+
       case 'executor':
         return selectedPlaybook ? (
           <PlaybookExecutor
@@ -279,7 +278,7 @@ Next Steps: Schedule follow-up meeting
                 </ModernButton>
 
                 <ModernButton
-                  onClick={() => {/* Open SDR Modal */}}
+                  onClick={() => setShowSDRModal(true)}
                   className="flex items-center justify-center space-x-2 h-12"
                   variant="primary"
                 >
@@ -296,17 +295,24 @@ Next Steps: Schedule follow-up meeting
   return (
     <div className="space-y-6">
       {/* Navigation Breadcrumb */}
-      {currentView !== 'selector' && (
+      {currentView !== 'home' && (
         <div className="flex items-center space-x-2 text-sm text-gray-600 dark:text-gray-400">
           <button
-            onClick={() => setCurrentView('selector')}
+            onClick={() => {
+              setSelectedPlaybook(null);
+              setCurrentView('home');
+            }}
             className="hover:text-blue-600 transition-colors"
           >
             Playbooks
           </button>
           <span>/</span>
           <span className="text-gray-900 dark:text-white font-medium">
-            {currentView === 'executor' ? 'Execute Playbook' : 'Adaptive Strategies'}
+            {currentView === 'executor'
+              ? 'Execute Playbook'
+              : currentView === 'selector'
+                ? 'Recurring Revenue Playbooks'
+                : 'Adaptive Strategies'}
           </span>
           {selectedPlaybook && (
             <>
@@ -319,6 +325,10 @@ Next Steps: Schedule follow-up meeting
 
       {/* Main Content */}
       {renderContent()}
+
+      {showSDRModal && (
+        <SDRModal isOpen={showSDRModal} onClose={() => setShowSDRModal(false)} contact={contact} />
+      )}
     </div>
   );
 };

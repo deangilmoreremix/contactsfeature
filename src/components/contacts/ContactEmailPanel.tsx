@@ -4,19 +4,15 @@ import { GlassCard } from '../ui/GlassCard';
 import { ModernButton } from '../ui/ModernButton';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { useToast } from '../ui/Toast';
-import { ResearchThinkingAnimation, useResearchThinking } from '../ui/ResearchThinkingAnimation';
-import { CitationBadge } from '../ui/CitationBadge';
+import { useResearchThinking } from '../ui/ResearchThinkingAnimation';
 import { ResearchStatusOverlay, useResearchStatus } from '../ui/ResearchStatusOverlay';
 import { Contact } from '../../types';
 import { AIEmailGenerator } from '../email/AIEmailGenerator';
 import { EmailAnalyzer } from '../email/EmailAnalyzer';
 import { EmailTemplateSelector } from '../email/EmailTemplateSelector';
 import { SocialMessageGenerator } from '../email/SocialMessageGenerator';
-import { EmailScheduler } from '../email/EmailScheduler';
-import { EmailAnalytics } from '../email/EmailAnalytics';
-import { webSearchService } from '../../services/webSearchService';
-import { gpt5ToolsService } from '../../services/gpt5ToolsService';
-import { ERROR_MESSAGES, LOADING_MESSAGES } from '../../utils/constants';
+import { sendContactEmail, buildMailtoLink, EmailNotConfiguredError } from '../../services/contactEmailSendService';
+import { ERROR_MESSAGES } from '../../utils/constants';
 import { isValidEmail, safeClipboardWrite } from '../../utils/validation';
 import { useResearchOperations } from '../../hooks/useResearchOperations';
 import {
@@ -28,20 +24,18 @@ import {
   ExternalLink,
   Send,
   Copy,
-  Save,
   Trash2,
   Brain,
   Sparkles,
   Mail as MailIcon,
-  Smartphone,
-  Calendar
+  CheckCircle
 } from 'lucide-react';
 
 interface ContactEmailPanelProps {
   contact: Contact;
 }
 
-type ActiveTab = 'compose' | 'templates' | 'analyzer' | 'social' | 'scheduler' | 'analytics';
+type ActiveTab = 'compose' | 'templates' | 'analyzer' | 'social';
 
 export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({ contact }) => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('compose');
@@ -49,21 +43,22 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
   const [emailBody, setEmailBody] = useState('');
   const [isDrafting, setIsDrafting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isPreparingEmail, setIsPreparingEmail] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [sentNotice, setSentNotice] = useState<string | null>(null);
 
   // Toast notifications
   const { showToast } = useToast();
 
   // Connect to Communication AI
-  const { generateEmail, analyzeEmail, isProcessing } = useCommunicationAI();
+  const { generateEmail, isProcessing } = useCommunicationAI();
 
   // Research operations hook
-  const { performResearch, isResearching } = useResearchOperations();
+  const { performResearch } = useResearchOperations();
 
   // Research state management
   const researchThinking = useResearchThinking();
   const researchStatus = useResearchStatus();
-  const [researchSources, setResearchSources] = useState<any[]>([]);
+  const [, setResearchSources] = useState<any[]>([]);
 
   const handleSelectTemplate = (subject: string, body: string) => {
     setEmailSubject(subject);
@@ -153,48 +148,43 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
     }
 
     setError(null);
-    setIsPreparingEmail(true);
+    setSentNotice(null);
+    setIsSending(true);
 
     try {
-      // Use GPT-5 tools to prepare email for Gmail
-      const result = await gpt5ToolsService.prepareEmail({
-        to: contact.email,
+      await sendContactEmail({
+        contactId: contact.id,
         subject: emailSubject,
         body: emailBody
       });
-
-      if (result.success && result.gmailUrl) {
-        // Open Gmail compose window
-        window.open(result.gmailUrl, '_blank');
-        showToast({
-          type: 'success',
-          title: 'Email Prepared',
-          message: 'Gmail compose window opened with your enhanced email draft!'
-        });
-
-        // Clear the draft
-        setEmailSubject('');
-        setEmailBody('');
-        setIsDrafting(false);
-      } else {
-        showToast({
-          type: 'error',
-          title: 'Preparation Failed',
-          message: result.message || 'Failed to prepare email'
-        });
-      }
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : ERROR_MESSAGES.EMAIL_SEND_FAILED;
-      console.error('Failed to prepare email:', error);
+      setSentNotice(`Email sent to ${contact.email}.`);
       showToast({
-        type: 'error',
-        title: 'Error',
-        message: errorMessage
+        type: 'success',
+        title: 'Email Sent',
+        message: `Email sent to ${contact.email}`
       });
+      setEmailSubject('');
+      setEmailBody('');
+      setIsDrafting(false);
+    } catch (err) {
+      const message = err instanceof EmailNotConfiguredError
+        ? err.message
+        : err instanceof Error ? err.message : ERROR_MESSAGES.EMAIL_SEND_FAILED;
+      console.error('Failed to send email:', err);
+      setError(message);
+      showToast({ type: 'error', title: 'Email not sent', message });
     } finally {
-      setIsPreparingEmail(false);
+      setIsSending(false);
     }
-  }, [emailSubject, emailBody, contact.email, showToast]);
+  }, [emailSubject, emailBody, contact.email, contact.id, showToast]);
+
+  const handleOpenMailApp = useCallback(() => {
+    if (!contact.email || !isValidEmail(contact.email)) {
+      showToast({ type: 'error', title: 'Invalid Email', message: ERROR_MESSAGES.NO_EMAIL_ADDRESS });
+      return;
+    }
+    window.location.href = buildMailtoLink(contact.email, emailSubject, emailBody);
+  }, [contact.email, emailSubject, emailBody, showToast]);
 
   const handleDiscardDraft = () => {
     if (confirm('Are you sure you want to discard this draft?')) {
@@ -208,9 +198,7 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
     { id: 'compose', label: 'Compose', icon: Mail },
     { id: 'templates', label: 'Templates', icon: FileText },
     { id: 'analyzer', label: 'Analyzer', icon: BarChart3 },
-    { id: 'social', label: 'Social Messages', icon: MessageSquare },
-    { id: 'scheduler', label: 'Schedule', icon: Calendar },
-    { id: 'analytics', label: 'Analytics', icon: BarChart3 }
+    { id: 'social', label: 'Social Messages', icon: MessageSquare }
   ];
 
   return (
@@ -296,14 +284,24 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
             </ModernButton>
             
             <ModernButton
+              variant="outline"
+              size="sm"
+              onClick={handleOpenMailApp}
+              className="flex items-center space-x-1"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>Open in mail app</span>
+            </ModernButton>
+
+            <ModernButton
               variant="primary"
               size="sm"
               onClick={handleSendEmail}
-              loading={isPreparingEmail}
+              loading={isSending}
               className="flex items-center space-x-1 bg-green-600 hover:bg-green-700"
             >
               <Send className="w-4 h-4" />
-              <span>{isPreparingEmail ? 'Preparing...' : 'Open Gmail'}</span>
+              <span>{isSending ? 'Sending...' : 'Send'}</span>
             </ModernButton>
           </div>
         )}
@@ -397,38 +395,6 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
             contact={contact}
           />
         )}
-
-        {activeTab === 'scheduler' && (
-          <EmailScheduler
-            contact={contact}
-            emailSubject={emailSubject}
-            emailBody={emailBody}
-            onSchedule={(scheduleData) => {
-              console.log('Email scheduled:', scheduleData);
-              showToast({
-                type: 'success',
-                title: 'Email Scheduled',
-                message: `Email scheduled for ${scheduleData.scheduledDate.toLocaleString()}`
-              });
-            }}
-            onSendNow={handleSendEmail}
-          />
-        )}
-
-        {activeTab === 'analytics' && (
-          <EmailAnalytics
-            contact={contact}
-            timeRange="30d"
-            onExport={(data) => {
-              console.log('Exporting analytics data:', data);
-              showToast({
-                type: 'success',
-                title: 'Analytics Exported',
-                message: 'Email analytics data has been exported successfully'
-              });
-            }}
-          />
-        )}
       </div>
       
       {/* External Email Tools Shortcuts */}
@@ -509,8 +475,14 @@ export const ContactEmailPanel: React.FC<ContactEmailPanelProps> = React.memo(({
       )}
 
       {/* Inline error display for specific operations */}
+      {sentNotice && (
+        <div className="mt-4 p-3 bg-green-50 border border-green-200 rounded text-sm text-green-700 flex items-center" role="status">
+          <CheckCircle className="w-4 h-4 mr-2" />
+          {sentNotice}
+        </div>
+      )}
       {error && (
-        <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+        <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700" role="alert">
           {error}
         </div>
       )}

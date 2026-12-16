@@ -117,6 +117,8 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
     const [summarizingFileId, setSummarizingFileId] = useState<string | null>(null);
     const [expandedSummaries, setExpandedSummaries] = useState<Set<string>>(new Set());
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const demoContact = isMockContact(contact).isMockData;
+    const DEMO_UPLOAD_MESSAGE = 'Demo contact: add your own contact to upload files';
 
     // Research state management
     const researchThinking = useResearchThinking();
@@ -263,9 +265,9 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
     }
 
     // Check if this is mock data
-    const mockDetection = isMockContact(contact);
-    if (mockDetection.isMockData) {
-      console.warn(`${mockDetection.reason}. File uploads are disabled for demo data.`);
+    if (demoContact) {
+      alert(DEMO_UPLOAD_MESSAGE);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
@@ -310,9 +312,12 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
         }
       }));
 
-      const savedFileEvents = await journeyService.createBulkJourneyEvents(fileEventInputs);
-      const localFileEvents = savedFileEvents.map(transformDbEventToLocal);
-      setJourneyEvents(prev => [...localFileEvents, ...prev]);
+      // Only record events for files that actually uploaded
+      if (fileEventInputs.length > 0) {
+        const savedFileEvents = await journeyService.createBulkJourneyEvents(fileEventInputs);
+        const localFileEvents = savedFileEvents.map(transformDbEventToLocal);
+        setJourneyEvents(prev => [...localFileEvents, ...prev]);
+      }
 
       // Show results
       if (successfulUploads.length > 0) {
@@ -587,11 +592,15 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
               />
               <button
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
+                disabled={isUploading || demoContact}
+                title={demoContact ? DEMO_UPLOAD_MESSAGE : undefined}
                 className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
               >
                 {isUploading ? 'Uploading...' : 'Select Files'}
               </button>
+              {demoContact && (
+                <p role="alert" className="text-sm text-amber-700 mt-2">{DEMO_UPLOAD_MESSAGE}</p>
+              )}
               <p className="text-xs text-gray-500 mt-2">
                 Supported formats: PDF, DOC, DOCX, TXT, JPG, PNG, GIF (Max 10MB each)
               </p>

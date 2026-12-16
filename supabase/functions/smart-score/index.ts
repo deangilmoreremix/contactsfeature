@@ -1,6 +1,10 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { safeError } from "../_shared/errors.ts";
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireUser } from "../_shared/auth.ts";
+
+// smart-score is a deterministic, RULE-BASED profile completeness score (email format, phone,
+// company/title, social profiles, engagement history). It does NOT call an AI model; use the
+// openai-contact-analysis Netlify function for AI lead scoring.
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -12,18 +16,18 @@ serve(async (req) => {
     return new Response('ok', { headers: corsHeaders })
   }
 
-  try {
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
-    )
+  const auth = await requireUser(req, corsHeaders)
+  if (auth instanceof Response) return auth
 
+  try {
     const { contactData, scoringCriteria } = await req.json()
+
+    if (!contactData || typeof contactData !== 'object') {
+      return new Response(JSON.stringify({ error: 'contactData is required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     const score = await calculateSmartScore(contactData, scoringCriteria)
 
@@ -99,6 +103,7 @@ async function calculateSmartScore(data: any, criteria: any = {}) {
     totalScore: Math.min(Math.round(score), maxScore),
     factors,
     grade: getGrade(Math.round(score)),
+    scoreType: 'rule_based_completeness',
     calculatedAt: new Date().toISOString()
   }
 }
@@ -108,7 +113,7 @@ function calculateEmailScore(email: string): number {
 
   // Check for professional domains
   const professionalDomains = ['.com', '.org', '.net', '.edu', '.gov']
-  const domain = email.split('@')[1]
+  const domain = email.split('@')[1] ?? ''
   if (professionalDomains.some(pd => domain.includes(pd))) {
     score += 30
   }
