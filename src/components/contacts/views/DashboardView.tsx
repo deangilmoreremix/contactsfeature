@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Contact } from '../../../types/contact';
 import { GlassCard } from '../../ui/GlassCard';
 import {
@@ -8,6 +9,7 @@ import {
   Activity,
   Star
 } from 'lucide-react';
+import { computeDashboardStats, computeContactTrend } from '../../../utils/contactViewHelpers';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 interface DashboardViewProps {
@@ -16,45 +18,10 @@ interface DashboardViewProps {
 }
 
 export function DashboardView({ contacts, onContactClick }: DashboardViewProps) {
-  const totalContacts = contacts.length;
-  const avgAIScore = contacts.reduce((sum, c) => sum + (c.aiScore || 0), 0) / totalContacts;
-  const hotLeads = contacts.filter(c => c.interestLevel === 'hot').length;
-  const customers = contacts.filter(c => c.status === 'customer').length;
-  const conversionRate = totalContacts > 0 ? ((customers / totalContacts) * 100).toFixed(1) : 0;
-
-  const statusDistribution = [
-    { name: 'Leads', value: contacts.filter(c => c.status === 'lead').length, color: '#3B82F6' },
-    { name: 'Prospects', value: contacts.filter(c => c.status === 'prospect').length, color: '#8B5CF6' },
-    { name: 'Customers', value: contacts.filter(c => c.status === 'customer').length, color: '#10B981' },
-    { name: 'Churned', value: contacts.filter(c => c.status === 'churned').length, color: '#EF4444' }
-  ];
-
-  const industryData = Object.entries(
-    contacts.reduce((acc, c) => {
-      const industry = c.industry || 'Unknown';
-      acc[industry] = (acc[industry] || 0) + 1;
-      return acc;
-    }, {} as Record<string, number>)
-  ).map(([name, count]) => ({ name, count })).slice(0, 6);
-
-  const trendData = Array.from({ length: 7 }, (_, i) => {
-    const date = new Date();
-    date.setDate(date.getDate() - (6 - i));
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
-    return {
-      date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-      // Real data: contacts that existed by the end of that day
-      contacts: contacts.filter(c => {
-        const created = new Date(c.createdAt);
-        return !Number.isNaN(created.getTime()) && created <= endOfDay;
-      }).length
-    };
-  });
-
-  const topContacts = [...contacts]
-    .sort((a, b) => (b.aiScore || 0) - (a.aiScore || 0))
-    .slice(0, 5);
+  const stats = useMemo(() => computeDashboardStats(contacts), [contacts]);
+  const trendData = useMemo(() => computeContactTrend(contacts), [contacts]);
+  const { total: totalContacts, hotLeads, conversionRate, statusDistribution, industryData, topContacts } = stats;
+  const avgAIScoreLabel = stats.avgAIScore === null ? '0' : stats.avgAIScore.toFixed(0);
 
   return (
     <div className="space-y-6">
@@ -70,7 +37,7 @@ export function DashboardView({ contacts, onContactClick }: DashboardViewProps) 
             <div>
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Total Contacts</p>
               <p className="text-3xl font-bold text-gray-900 dark:text-white">{totalContacts}</p>
-              <p className="text-xs text-green-600 dark:text-green-400 mt-1">+12% this month</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{totalContacts === 0 ? 'No contacts yet' : `${stats.customers} customers`}</p>
             </div>
             <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-lg flex items-center justify-center">
               <Users className="w-6 h-6 text-blue-600 dark:text-blue-400" />
@@ -82,8 +49,8 @@ export function DashboardView({ contacts, onContactClick }: DashboardViewProps) 
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Avg AI Score</p>
-              <p className="text-3xl font-bold text-gray-900 dark:text-white">{avgAIScore.toFixed(0)}</p>
-              <p className="text-xs text-green-600 dark:text-green-400 mt-1">+5% from last week</p>
+              <p className="text-3xl font-bold text-gray-900 dark:text-white">{avgAIScoreLabel}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{stats.scoredCount} of {totalContacts} scored</p>
             </div>
             <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900/30 rounded-lg flex items-center justify-center">
               <TrendingUp className="w-6 h-6 text-purple-600 dark:text-purple-400" />
@@ -96,7 +63,7 @@ export function DashboardView({ contacts, onContactClick }: DashboardViewProps) 
             <div>
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Hot Leads</p>
               <p className="text-3xl font-bold text-gray-900 dark:text-white">{hotLeads}</p>
-              <p className="text-xs text-red-600 dark:text-red-400 mt-1">Requires attention</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Interest level: hot</p>
             </div>
             <div className="w-12 h-12 bg-red-100 dark:bg-red-900/30 rounded-lg flex items-center justify-center">
               <Target className="w-6 h-6 text-red-600 dark:text-red-400" />
@@ -109,7 +76,7 @@ export function DashboardView({ contacts, onContactClick }: DashboardViewProps) 
             <div>
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Conversion Rate</p>
               <p className="text-3xl font-bold text-gray-900 dark:text-white">{conversionRate}%</p>
-              <p className="text-xs text-green-600 dark:text-green-400 mt-1">+2% this quarter</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{stats.customers} of {totalContacts} are customers</p>
             </div>
             <div className="w-12 h-12 bg-green-100 dark:bg-green-900/30 rounded-lg flex items-center justify-center">
               <Award className="w-6 h-6 text-green-600 dark:text-green-400" />
@@ -146,7 +113,7 @@ export function DashboardView({ contacts, onContactClick }: DashboardViewProps) 
           <ResponsiveContainer width="100%" height={250}>
             <PieChart>
               <Pie
-                data={statusDistribution}
+                data={statusDistribution.filter(d => d.value > 0)}
                 cx="50%"
                 cy="50%"
                 labelLine={false}
@@ -155,7 +122,7 @@ export function DashboardView({ contacts, onContactClick }: DashboardViewProps) 
                 fill="#8884d8"
                 dataKey="value"
               >
-                {statusDistribution.map((entry, index) => (
+                {statusDistribution.filter(d => d.value > 0).map((entry, index) => (
                   <Cell key={`cell-${index}`} fill={entry.color} />
                 ))}
               </Pie>
@@ -189,6 +156,9 @@ export function DashboardView({ contacts, onContactClick }: DashboardViewProps) 
             Top Contacts
           </h4>
           <div className="space-y-3">
+            {topContacts.length === 0 && (
+              <p className="text-sm text-gray-500 dark:text-gray-400">No scored contacts yet.</p>
+            )}
             {topContacts.map((contact, index) => (
               <button
                 key={contact.id}

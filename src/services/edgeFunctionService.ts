@@ -199,6 +199,9 @@ export class EdgeFunctionService {
 
   // Journey Manager
   async getJourneyEvents(contactId: string, filters: any = {}) {
+    if (!contactId || !contactId.trim()) {
+      throw new Error('contactId is required')
+    }
     const { data: result, error } = await supabase.functions.invoke('journey-manager', {
       body: { action: 'get_events', contactId, filters }
     })

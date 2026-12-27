@@ -26,3 +26,28 @@ jobs:
         run: pnpm test:functions
       - name: Build
         run: pnpm build
+
+  browser-audit:
+    name: Mocked-browser audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.2.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Mocked-browser audit (no real Supabase or OpenAI)
+        run: pnpm test:e2e:audit
+      - name: Upload audit results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-audit
+          path: test-results-audit
+          if-no-files-found: ignore

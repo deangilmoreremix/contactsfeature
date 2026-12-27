@@ -24,7 +24,10 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'only-on-failure',
     launchOptions: {
-      executablePath: process.env['PLAYWRIGHT_CHROMIUM_PATH'] || '/opt/pw-browsers/chromium',
+      // Local sandbox default. In CI (CI=true) Playwright's own installed Chromium is used unless PLAYWRIGHT_CHROMIUM_PATH is set.
+      ...(process.env['CI'] && !process.env['PLAYWRIGHT_CHROMIUM_PATH']
+        ? {}
+        : { executablePath: process.env['PLAYWRIGHT_CHROMIUM_PATH'] || '/opt/pw-browsers/chromium' }),
       args: ['--no-sandbox']
     }
   },

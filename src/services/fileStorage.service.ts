@@ -8,6 +8,7 @@
 import { supabase } from './supabaseClient';
 import { logger } from './logger.service';
 import { cacheService } from './cache.service';
+import { buildContactFilePath, signContactFileUrl } from '../utils/contactFilePaths';
 
 export interface FileUploadResult {
   success: boolean;
@@ -15,7 +16,8 @@ export interface FileUploadResult {
   fileName: string;
   fileSize: number;
   fileType: string;
-  url: string;
+  /** Private bucket path; sign it with getSignedUrl() to open or download. */
+  filePath: string;
   uploadedAt: string;
   error?: string;
 }
@@ -25,6 +27,7 @@ export interface FileMetadata {
   name: string;
   size: number;
   type: string;
+  /** Private bucket path (not a URL); sign it with getSignedUrl(). */
   url: string;
   uploadedAt: string;
   uploadedBy: string;
@@ -32,7 +35,6 @@ export interface FileMetadata {
   thumbnailUrl?: string;
   contactId: string;
   filePath: string;
-  publicUrl: string;
   metadata?: any;
 }
 
@@ -69,17 +71,16 @@ class FileStorageService {
           fileName: file.name,
           fileSize: file.size,
           fileType: file.type,
-          url: '',
+          filePath: '',
           uploadedAt: '',
           error: validation.error || 'Validation failed'
         };
       }
 
-      // Generate unique file ID
-      // Object path must be contacts/<contactId>/... (storage RLS checks the contact owner from it)
-      const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, '_');
-      const fileId = `${contactId}/${Date.now()}-${Math.random().toString(36).slice(2, 11)}-${safeName}`;
-      const filePath = `contacts/${fileId}`;
+      // Object path is <owner id>/<contact id>/...; storage RLS scopes access by the owner folder
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('You must be signed in to upload files');
+      const filePath = buildContactFilePath(user.id, contactId, file.name);
 
       // Upload to Supabase Storage
       const { error } = await supabase.storage
@@ -94,23 +95,16 @@ class FileStorageService {
         throw error;
       }
 
-      // Get public URL
-      const { data: urlData } = supabase.storage
-        .from(this.BUCKET_NAME)
-        .getPublicUrl(filePath);
-
-      // Get current user
-      const { data: { user } } = await supabase.auth.getUser();
-
       // Store metadata in database
       const fileMetadata = {
         contact_id: contactId,
-        user_id: user?.id || null,
+        user_id: user.id,
         file_name: file.name,
         file_size: file.size,
         file_type: file.type,
         file_path: filePath,
-        public_url: urlData.publicUrl,
+        // Column is NOT NULL for historical reasons; the bucket is private so no URL is stored.
+        public_url: '',
         checksum: await this.calculateChecksum(file),
         description: metadata?.description || null,
         tags: metadata?.tags || [],
@@ -143,7 +137,7 @@ class FileStorageService {
         fileName: file.name,
         fileSize: file.size,
         fileType: file.type,
-        url: urlData.publicUrl,
+        filePath,
         uploadedAt: insertedFile.created_at || new Date().toISOString()
       };
 
@@ -155,7 +149,7 @@ class FileStorageService {
         fileName: file.name,
         fileSize: file.size,
         fileType: file.type,
-        url: '',
+        filePath: '',
         uploadedAt: '',
         error: (error as Error).message
       };
@@ -206,14 +200,13 @@ class FileStorageService {
         name: data.file_name,
         size: data.file_size,
         type: data.file_type,
-        url: data.public_url,
+        url: data.file_path,
         uploadedAt: data.created_at,
         uploadedBy: data.user_id || 'unknown',
         checksum: data.checksum,
         thumbnailUrl: data.thumbnail_url,
         contactId: data.contact_id,
         filePath: data.file_path,
-        publicUrl: data.public_url,
         metadata: data.metadata
       };
 
@@ -249,14 +242,13 @@ class FileStorageService {
           name: file.file_name,
           size: file.file_size,
           type: file.file_type,
-          url: file.public_url,
+          url: file.file_path,
           uploadedAt: file.created_at,
           uploadedBy: file.user_id || 'unknown',
           checksum: file.checksum,
           thumbnailUrl: file.thumbnail_url,
           contactId: file.contact_id,
           filePath: file.file_path,
-          publicUrl: file.public_url,
           metadata: file.metadata
         };
         cacheService.setFileMetadata(file.id, metadata);
@@ -319,13 +311,21 @@ class FileStorageService {
   }
 
   /**
+   * Short-lived signed URL for a stored file (bucket path, or a legacy public URL).
+   * Returns null when the caller cannot read the object.
+   */
+  async getSignedUrl(stored: string): Promise<string | null> {
+    return signContactFileUrl(supabase, stored);
+  }
+
+  /**
    * Download a file
    */
   async downloadFile(fileId: string): Promise<boolean> {
     try {
       const { data: fileData, error } = await supabase
         .from('contact_files')
-        .select('file_name, public_url')
+        .select('file_name, file_path, public_url')
         .eq('id', fileId)
         .maybeSingle();
 
@@ -334,9 +334,15 @@ class FileStorageService {
         return false;
       }
 
+      const signedUrl = await signContactFileUrl(supabase, fileData.file_path || fileData.public_url);
+      if (!signedUrl) {
+        logger.error('Could not create a signed URL for download', undefined, { fileId });
+        return false;
+      }
+
       // Create download link
       const link = document.createElement('a');
-      link.href = fileData.public_url;
+      link.href = signedUrl;
       link.download = fileData.file_name;
       link.target = '_blank';
 

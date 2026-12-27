@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Contact } from '../../../types/contact';
-import { KanbanColumn } from '../../../types/view';
+import { KanbanColumn, KanbanColumnConfig } from '../../../types/view';
 import { viewPreferencesService } from '../../../services/viewPreferences.service';
 import { useContactStore } from '../../../hooks/useContactStore';
 import { GlassCard } from '../../ui/GlassCard';
@@ -8,13 +8,12 @@ import { ModernButton } from '../../ui/ModernButton';
 import {
   GripVertical,
   Settings,
-  Plus,
-  MoreVertical,
   Star,
   Mail,
   Phone,
   TrendingUp
 } from 'lucide-react';
+import { UNASSIGNED_COLUMN_ID, buildKanbanColumns, groupContactsByColumn } from '../../../utils/contactViewHelpers';
 import { logger } from '../../../services/logger.service';
 
 interface KanbanViewProps {
@@ -38,20 +37,11 @@ export function KanbanView({ contacts, onContactClick }: KanbanViewProps) {
   const loadKanbanConfig = async () => {
     try {
       setIsLoading(true);
-      const config = await viewPreferencesService.getKanbanConfig();
+      const config = (await viewPreferencesService.getKanbanConfig()) as KanbanColumnConfig | null;
 
-      if (config) {
-        setColumns(config.columns);
-        setColumnField(config.column_field);
-      } else {
-        const defaultColumns: KanbanColumn[] = [
-          { id: 'lead', title: 'Lead', order: 0, color: '#3B82F6' },
-          { id: 'prospect', title: 'Prospect', order: 1, color: '#8B5CF6' },
-          { id: 'customer', title: 'Customer', order: 2, color: '#10B981' },
-          { id: 'churned', title: 'Churned', order: 3, color: '#EF4444' }
-        ];
-        setColumns(defaultColumns);
-      }
+      const field = config?.column_field || 'status';
+      setColumnField(field);
+      setColumns(buildKanbanColumns(config?.columns, field));
     } catch (error) {
       logger.error('Failed to load Kanban config', error as Error);
     } finally {
@@ -62,17 +52,19 @@ export function KanbanView({ contacts, onContactClick }: KanbanViewProps) {
   const saveColumnConfig = async (newColumns: KanbanColumn[]) => {
     try {
       await viewPreferencesService.saveKanbanConfig(columnField, newColumns);
-      setColumns(newColumns);
+      setColumns(buildKanbanColumns(newColumns, columnField));
     } catch (error) {
       logger.error('Failed to save Kanban config', error as Error);
     }
   };
 
+  const groupedContacts = useMemo(
+    () => groupContactsByColumn(contacts, columns, columnField),
+    [contacts, columns, columnField]
+  );
+
   const getContactsForColumn = (columnId: string): Contact[] => {
-    return contacts.filter(contact => {
-      const fieldValue = contact[columnField as keyof Contact];
-      return fieldValue === columnId;
-    });
+    return groupedContacts[columnId] ?? [];
   };
 
   const handleDragStart = (contact: Contact) => {
@@ -93,6 +85,11 @@ export function KanbanView({ contacts, onContactClick }: KanbanViewProps) {
     setDraggedOverColumn(null);
 
     if (!draggedContact) return;
+    // Dropping on Unassigned would write an invalid value; ignore it.
+    if (columnId === UNASSIGNED_COLUMN_ID) {
+      setDraggedContact(null);
+      return;
+    }
 
     try {
       await updateContact(draggedContact.id, {
@@ -106,16 +103,24 @@ export function KanbanView({ contacts, onContactClick }: KanbanViewProps) {
 
   const moveColumnUp = (index: number) => {
     if (index === 0) return;
-    const newColumns = [...columns];
-    [newColumns[index - 1], newColumns[index]] = [newColumns[index], newColumns[index - 1]];
+    const newColumns = columns.filter(c => c.id !== UNASSIGNED_COLUMN_ID);
+    const above = newColumns[index - 1];
+    const current = newColumns[index];
+    if (!above || !current) return;
+    newColumns[index - 1] = current;
+    newColumns[index] = above;
     newColumns.forEach((col, idx) => col.order = idx);
     saveColumnConfig(newColumns);
   };
 
   const moveColumnDown = (index: number) => {
-    if (index === columns.length - 1) return;
-    const newColumns = [...columns];
-    [newColumns[index], newColumns[index + 1]] = [newColumns[index + 1], newColumns[index]];
+    if (index >= columns.length - 2) return;
+    const newColumns = columns.filter(c => c.id !== UNASSIGNED_COLUMN_ID);
+    const current = newColumns[index];
+    const below = newColumns[index + 1];
+    if (!current || !below) return;
+    newColumns[index] = below;
+    newColumns[index + 1] = current;
     newColumns.forEach((col, idx) => col.order = idx);
     saveColumnConfig(newColumns);
   };
@@ -142,7 +147,7 @@ export function KanbanView({ contacts, onContactClick }: KanbanViewProps) {
           </span>
         </div>
         <ModernButton
-          variant="secondary"
+          variant="outline"
           onClick={() => setShowColumnConfig(!showColumnConfig)}
           icon={Settings}
         >
@@ -183,7 +188,7 @@ export function KanbanView({ contacts, onContactClick }: KanbanViewProps) {
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => moveColumnUp(index)}
-                      disabled={index === 0}
+                      disabled={index === 0 || column.id === UNASSIGNED_COLUMN_ID}
                       className="p-1 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed"
                       title="Move column up"
                     >
@@ -191,7 +196,7 @@ export function KanbanView({ contacts, onContactClick }: KanbanViewProps) {
                     </button>
                     <button
                       onClick={() => moveColumnDown(index)}
-                      disabled={index === columns.length - 1}
+                      disabled={index >= columns.length - 2 || column.id === UNASSIGNED_COLUMN_ID}
                       className="p-1 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed"
                       title="Move column down"
                     >
@@ -217,9 +222,10 @@ export function KanbanView({ contacts, onContactClick }: KanbanViewProps) {
                              alt={contact.name}
                              className="w-10 h-10 rounded-full object-cover"
                              onError={(e) => {
-                               e.target.onerror = null;
-                               e.target.src = 'https://images.pexels.com/photos/735911/pexels-photo-735911.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2';
-                               e.target.style.opacity = '0.7';
+                               const target = e.currentTarget;
+                               target.onerror = null;
+                               target.src = 'https://images.pexels.com/photos/735911/pexels-photo-735911.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2';
+                               target.style.opacity = '0.7';
                              }}
                              loading="lazy"
                            />

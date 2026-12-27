@@ -26,6 +26,12 @@ interface CrmResponse {
   step?: Json;
 }
 
+interface CrmSetupResponse {
+  product?: Json;
+  opportunity?: Json;
+  workflow?: Json;
+}
+
 export class CRMIntegrationService {
   private static instance: CRMIntegrationService;
 
@@ -130,11 +136,7 @@ export class CRMIntegrationService {
         analysisId: analysis.analysisId
       };
 
-      const product = await this.createProduct(productData);
-
-      // Create sales opportunity
-      const opportunityData: Omit<CRMSalesOpportunity, 'id'> = {
-        productId: product.id,
+      const opportunityData: Omit<CRMSalesOpportunity, 'id' | 'productId'> = {
         contactIds,
         value: context?.expectedValue || this.estimateDealValue(analysis),
         probability: this.calculateInitialProbability(analysis),
@@ -143,18 +145,23 @@ export class CRMIntegrationService {
         analysisId: analysis.analysisId
       };
 
-      const opportunity = await this.createSalesOpportunity(opportunityData);
-
-      // Create automated workflow
-      const workflowSteps = this.generateWorkflowSteps(generatedContent);
-      const workflowData: Omit<AutomatedWorkflow, 'id' | 'createdAt' | 'updatedAt'> = {
-        opportunityId: opportunity.id,
-        status: 'active',
-        steps: workflowSteps,
+      const workflowData = {
+        status: 'active' as const,
+        steps: this.generateWorkflowSteps(generatedContent),
         currentStep: 0
       };
 
-      const workflow = await this.createAutomatedWorkflow(workflowData);
+      // One request, one database transaction: the product, opportunity and workflow are all
+      // created or none of them are.
+      const data = (await this.call('create-setup', {
+        product: productData,
+        opportunity: opportunityData,
+        workflow: workflowData
+      })) as CrmSetupResponse;
+
+      const product = this.processProductResponse(this.required(data.product));
+      const opportunity = this.processOpportunityResponse(this.required(data.opportunity));
+      const workflow = this.processWorkflowResponse(this.required(data.workflow));
 
       return { product, opportunity, workflow };
     } catch (error) {

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Mail } from 'lucide-react';
 import { emailConnectionService } from '../../services/emailConnectionService';
 import { EMAIL_KEY_CHANGED_EVENT, EMAIL_KEY_REQUIRED_EVENT } from '../../utils/emailKeyRequired';
@@ -57,7 +58,11 @@ export const EmailConnectBanner: React.FC<Props> = ({ active = true }) => {
           </button>
         </div>
       )}
-      <SettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} initialTab="email" />
+      {/* Portalled to <body> so it is not clipped or trapped by a parent modal (e.g. the quick composer). */}
+      {createPortal(
+        <SettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} initialTab="email" />,
+        document.body
+      )}
     </>
   );
 };

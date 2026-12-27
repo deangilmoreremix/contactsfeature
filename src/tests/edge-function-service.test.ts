@@ -5,8 +5,9 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-// Mock Supabase client
-vi.mock('../lib/supabase', () => {
+// Mock the Supabase client the service actually imports (./supabaseClient) so no
+// test touches the network or a real auth session.
+vi.mock('../services/supabaseClient', () => {
   const mockInvoke = vi.fn();
   return {
     supabase: {
@@ -18,7 +19,7 @@ vi.mock('../lib/supabase', () => {
 });
 
 import { edgeFunctionService } from '../services/edgeFunctionService';
-import { supabase } from '../lib/supabase';
+import { supabase } from '../services/supabaseClient';
 
 describe('Edge Function Service', () => {
   beforeEach(() => {
@@ -179,7 +180,8 @@ describe('Edge Function Service', () => {
 
       // Test with invalid contactId
       await expect(edgeFunctionService.getJourneyEvents(''))
-        .rejects.toThrow(); // Should throw due to empty contactId
+        .rejects.toThrow('contactId is required');
+      expect(vi.mocked(supabase, true).functions.invoke).not.toHaveBeenCalled();
     });
   });
 });

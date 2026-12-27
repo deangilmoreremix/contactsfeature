@@ -172,3 +172,28 @@ sent a real email or run against a real provider or database.**
 `email-queue.test.ts` (per-owner keys, scheduler secret, failed vs retryable), send/provider cases in
 `ai-functions.test.ts`, email guards in `byok-guard.test.ts` (no platform email env, no browser calls to the
 providers), and 3 mocked-browser tests (banner, connect with key never shown, disconnect).
+
+## Private contact files and atomic CRM setup
+
+**1. `contact-files` bucket is now private** (`20261216000000_contact_files_private_bucket.sql`, file only; not applied).
+- Bucket `public = false`; public-read and the four earlier policies are dropped and replaced by separate
+  SELECT / INSERT / UPDATE / DELETE policies. New object path: `<auth.uid()>/<contact id>/<file>`
+  (`(storage.foldername(name))[1] = auth.uid()::text`). Legacy `contacts/<contact id>/...` objects stay readable and
+  deletable by the contact's owner only; uploads and updates must use the new convention.
+- App: `src/utils/contactFilePaths.ts` builds paths and signs URLs (`createSignedUrl`, 5 minute expiry);
+  `fileStorage.service.ts` no longer calls `getPublicUrl`, stores no URL (`public_url = ''`), and exposes
+  `getSignedUrl()`. `ContactJourneyTimeline` signs at click time for open/download and for the document summarizer
+  fetch. Stored legacy public URLs and paths are both resolved to a bucket path before signing.
+- Data to migrate by the data owner: existing `contact_files.public_url` and journey `metadata.fileUrl` values are old
+  public URLs and stop working directly; they are signed from their path at read time, so no rewrite is required.
+  Objects still under `contacts/<contact id>/` can optionally be moved to `<owner id>/<contact id>/`.
+- Tests: `src/tests/contactFilePaths.test.ts` (9).
+
+**2. CRM setup is all-or-nothing** (`20261216000100_create_crm_setup_rpc.sql`, file only; not applied).
+- `create_crm_setup(p_product, p_opportunity, p_workflow)` is a SECURITY INVOKER function (RLS applies, `user_id` from
+  `auth.uid()`, EXECUTE only for `authenticated`) inserting the product, opportunity and workflow in one transaction.
+- `crm-integration` has a new `create-setup` action that validates input then calls the RPC with the caller's JWT;
+  errors return a generic `Database error`. `createCompleteCRMSetup` now makes one request instead of three.
+- Tests: `src/tests/netlify/crm-setup.test.ts` (6). SQL checked on a throwaway Postgres 16: both migrations apply
+  twice cleanly; a failing workflow/opportunity insert leaves no product row; other users and anon see no rows and anon
+  cannot execute the function.

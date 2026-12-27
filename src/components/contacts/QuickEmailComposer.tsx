@@ -6,6 +6,7 @@ import { sendContactEmail, buildMailtoLink } from '../../services/contactEmailSe
 import { copyEmailToClipboard } from '../../utils/clipboardUtils';
 import { EmailTemplateSelector } from './EmailTemplateSelector';
 import { EmailForm } from './EmailForm';
+import { EmailConnectBanner } from '../settings/EmailConnectBanner';
 import { Mail, Send, X, Copy, ExternalLink, CheckCircle, AlertCircle } from 'lucide-react';
 
 interface QuickEmailComposerProps {
@@ -216,7 +217,7 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[70] flex items-center justify-center p-4">
       <GlassCard className="w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200">
@@ -239,6 +240,8 @@ export const QuickEmailComposer: React.FC<QuickEmailComposerProps> = ({
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          <EmailConnectBanner active={isOpen} />
+
           {/* Email Form */}
           <EmailForm
             emailData={emailData}

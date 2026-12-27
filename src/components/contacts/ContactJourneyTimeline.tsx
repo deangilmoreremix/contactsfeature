@@ -43,7 +43,7 @@ interface JourneyEvent {
     fileName?: string;
     fileSize?: number;
     fileType?: string;
-    fileUrl?: string;
+    filePath?: string;
   };
 }
 
@@ -52,7 +52,8 @@ interface UploadedFile {
   name: string;
   size: number;
   type: string;
-  url: string;
+  /** Private bucket path; signed on demand. */
+  filePath: string;
   uploadedAt: string;
   uploadedBy: string;
 }
@@ -101,7 +102,7 @@ const transformFileToUploaded = (file: FileMetadata): UploadedFile => ({
   name: file.name,
   size: file.size,
   type: file.type,
-  url: file.url,
+  filePath: file.url,
   uploadedAt: file.uploadedAt,
   uploadedBy: file.uploadedBy
 });
@@ -288,7 +289,7 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
         name: result.fileName,
         size: result.fileSize,
         type: result.fileType,
-        url: result.url,
+        filePath: result.filePath,
         uploadedAt: result.uploadedAt,
         uploadedBy: 'Current User'
       }));
@@ -308,7 +309,7 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
           fileName: result.fileName,
           fileSize: result.fileSize,
           fileType: result.fileType,
-          fileUrl: result.url
+          filePath: result.filePath
         }
       }));
 
@@ -364,9 +365,13 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
     }
   };
 
-  const handleFileDownload = (file: UploadedFile) => {
-    // In a real implementation, this would download from your storage service
-    window.open(file.url, '_blank');
+  const handleFileDownload = async (file: UploadedFile) => {
+    const signedUrl = await fileStorageService.getSignedUrl(file.filePath);
+    if (!signedUrl) {
+      alert('Could not open this file. Please try again.');
+      return;
+    }
+    window.open(signedUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleFileDelete = async (fileId: string) => {
@@ -406,7 +411,11 @@ export const ContactJourneyTimeline: React.FC<ContactJourneyTimelineProps> = ({ 
       clearError();
 
       // Download the real stored file so the summary is based on its actual content
-      const fileResponse = await fetch(file.url);
+      const signedUrl = await fileStorageService.getSignedUrl(file.filePath);
+      if (!signedUrl) {
+        throw new Error(`Could not access ${file.name} for summarization`);
+      }
+      const fileResponse = await fetch(signedUrl);
       if (!fileResponse.ok) {
         throw new Error(`Could not download ${file.name} for summarization (${fileResponse.status})`);
       }

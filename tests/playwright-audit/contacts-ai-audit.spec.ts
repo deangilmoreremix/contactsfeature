@@ -237,6 +237,19 @@ test.describe('BYOK email: the user connects their own provider (mocked network)
     await expect(page.getByTestId('ai-key-banner')).toHaveCount(0);
   });
 
+  test('the quick email composer shows the connect banner, and its settings modal opens above the composer', async ({ page }) => {
+    await installMocks(page, { hasEmail: false });
+    await openDetail(page);
+    await page.getByTitle('Send Email (Ctrl+E)').click();
+    await expect(page.getByRole('heading', { name: 'Compose Email' })).toBeVisible();
+    const banner = page.getByTestId('email-connect-banner');
+    await expect(banner).toBeVisible({ timeout: 15_000 });
+    await banner.getByRole('button', { name: /connect email/i }).click();
+    // Visible and clickable (not covered by the composer) means it renders above it.
+    await expect(page.getByTestId('email-connection-settings')).toBeVisible();
+    await page.getByLabel(/from address/i).click({ trial: true });
+  });
+
   test('connecting Resend in Settings -> Email works, and the key is sent once and never shown', async ({ page }) => {
     const { calls, pageErrors } = await installMocks(page, { hasEmail: false });
     await openDetail(page);
