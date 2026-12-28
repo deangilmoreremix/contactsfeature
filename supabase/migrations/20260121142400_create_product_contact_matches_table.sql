@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create product contact matches table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Create Product Contact Matches Table
 
@@ -32,7 +33,7 @@
 CREATE TABLE IF NOT EXISTS product_contact_matches (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id uuid NOT NULL REFERENCES user_products(id) ON DELETE CASCADE,
-  contact_id uuid NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   match_score integer NOT NULL DEFAULT 0 CHECK (match_score >= 0 AND match_score <= 100),
   match_reasons jsonb DEFAULT '[]'::jsonb,
@@ -60,18 +61,21 @@ CREATE INDEX IF NOT EXISTS idx_product_matches_score
 
 ALTER TABLE product_contact_matches ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can view their own matches" ON product_contact_matches;
 CREATE POLICY "Users can view their own matches"
   ON product_contact_matches
   FOR SELECT
   TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can create their own matches" ON product_contact_matches;
 CREATE POLICY "Users can create their own matches"
   ON product_contact_matches
   FOR INSERT
   TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update their own matches" ON product_contact_matches;
 CREATE POLICY "Users can update their own matches"
   ON product_contact_matches
   FOR UPDATE
@@ -79,6 +83,7 @@ CREATE POLICY "Users can update their own matches"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete their own matches" ON product_contact_matches;
 CREATE POLICY "Users can delete their own matches"
   ON product_contact_matches
   FOR DELETE

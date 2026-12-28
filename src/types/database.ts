@@ -9,7 +9,7 @@ export type Json =
 export interface Database {
   public: {
     Tables: {
-      contacts: {
+      cf_contacts: {
         Row: {
           id: string;
           first_name: string;

@@ -209,7 +209,7 @@ async function updateContactEngagement(from: string, channel: string, message: s
   try {
     // Find contact by email/phone
     const { data: contacts, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('id, engagement_score, last_contacted')
       .or(`email.eq.${from},phone.eq.${from}`);
 
@@ -224,7 +224,7 @@ async function updateContactEngagement(from: string, channel: string, message: s
     const newEngagementScore = Math.min(contact.engagement_score + 5, 100); // Increase by 5 points
     
     await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .update({
         engagement_score: newEngagementScore,
         last_contacted: new Date(timestamp)

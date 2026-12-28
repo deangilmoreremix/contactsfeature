@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create sdr autopilot tables. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # SDR Autopilot Tables Migration
 
@@ -19,7 +20,7 @@
 -- Create emails table if not exists
 CREATE TABLE IF NOT EXISTS emails (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid REFERENCES cf_contacts(id) ON DELETE CASCADE,
   from_email text,
   to_email text,
   subject text,
@@ -43,9 +44,9 @@ CREATE INDEX IF NOT EXISTS emails_status_idx ON emails(status);
 CREATE INDEX IF NOT EXISTS emails_sent_at_idx ON emails(sent_at);
 
 -- Create tasks table if not exists
-CREATE TABLE IF NOT EXISTS tasks (
+CREATE TABLE IF NOT EXISTS cf_tasks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid REFERENCES cf_contacts(id) ON DELETE CASCADE,
   title text,
   description text,
   due_date timestamptz,
@@ -58,14 +59,14 @@ CREATE TABLE IF NOT EXISTS tasks (
   updated_at timestamptz DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS tasks_contact_id_idx ON tasks(contact_id);
-CREATE INDEX IF NOT EXISTS tasks_status_idx ON tasks(status);
-CREATE INDEX IF NOT EXISTS tasks_due_date_idx ON tasks(due_date);
+CREATE INDEX IF NOT EXISTS cf_tasks_contact_id_idx ON cf_tasks(contact_id);
+CREATE INDEX IF NOT EXISTS cf_tasks_status_idx ON cf_tasks(status);
+CREATE INDEX IF NOT EXISTS cf_tasks_due_date_idx ON cf_tasks(due_date);
 
 -- Create notes table if not exists
-CREATE TABLE IF NOT EXISTS notes (
+CREATE TABLE IF NOT EXISTS cf_notes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid REFERENCES cf_contacts(id) ON DELETE CASCADE,
   content text NOT NULL,
   note_type text DEFAULT 'general',
   created_by text,
@@ -73,13 +74,13 @@ CREATE TABLE IF NOT EXISTS notes (
   updated_at timestamptz DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS notes_contact_id_idx ON notes(contact_id);
-CREATE INDEX IF NOT EXISTS notes_created_at_idx ON notes(created_at);
+CREATE INDEX IF NOT EXISTS cf_notes_contact_id_idx ON cf_notes(contact_id);
+CREATE INDEX IF NOT EXISTS cf_notes_created_at_idx ON cf_notes(created_at);
 
 -- Agent Threads table for storing OpenAI thread references
 CREATE TABLE IF NOT EXISTS agent_threads (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  lead_id uuid NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  lead_id uuid NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
   thread_id text NOT NULL,
   agent_type text NOT NULL DEFAULT 'sdr_autopilot',
   metadata jsonb DEFAULT '{}',
@@ -95,7 +96,7 @@ CREATE INDEX IF NOT EXISTS agent_threads_thread_id_idx ON agent_threads(thread_i
 -- Autopilot State table for tracking campaign progress
 CREATE TABLE IF NOT EXISTS autopilot_state (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  lead_id uuid NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  lead_id uuid NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
   agent_type text NOT NULL DEFAULT 'sdr_autopilot',
   state_json jsonb NOT NULL DEFAULT '{}',
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'stopped', 'completed')),
@@ -116,8 +117,8 @@ CREATE INDEX IF NOT EXISTS autopilot_state_next_action_idx ON autopilot_state(ne
 
 -- Enable Row Level Security on new tables
 ALTER TABLE emails ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
-ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cf_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cf_notes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agent_threads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE autopilot_state ENABLE ROW LEVEL SECURITY;
 
@@ -139,30 +140,30 @@ END $$;
 -- Create policies for tasks
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'tasks' AND policyname = 'service_role_all_tasks') THEN
-    CREATE POLICY "service_role_all_tasks" ON tasks FOR ALL USING (auth.role() = 'service_role');
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cf_tasks' AND policyname = 'service_role_all_tasks') THEN
+    CREATE POLICY "service_role_all_tasks" ON cf_tasks FOR ALL USING (auth.role() = 'service_role');
   END IF;
 END $$;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'tasks' AND policyname = 'anon_read_tasks') THEN
-    CREATE POLICY "anon_read_tasks" ON tasks FOR SELECT USING (true);
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cf_tasks' AND policyname = 'anon_read_tasks') THEN
+    CREATE POLICY "anon_read_tasks" ON cf_tasks FOR SELECT USING (true);
   END IF;
 END $$;
 
 -- Create policies for notes
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'notes' AND policyname = 'service_role_all_notes') THEN
-    CREATE POLICY "service_role_all_notes" ON notes FOR ALL USING (auth.role() = 'service_role');
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cf_notes' AND policyname = 'service_role_all_notes') THEN
+    CREATE POLICY "service_role_all_notes" ON cf_notes FOR ALL USING (auth.role() = 'service_role');
   END IF;
 END $$;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'notes' AND policyname = 'anon_read_notes') THEN
-    CREATE POLICY "anon_read_notes" ON notes FOR SELECT USING (true);
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'cf_notes' AND policyname = 'anon_read_notes') THEN
+    CREATE POLICY "anon_read_notes" ON cf_notes FOR SELECT USING (true);
   END IF;
 END $$;
 
@@ -199,25 +200,25 @@ END $$;
 -- Add calendar_events columns for meeting details
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'calendar_events' AND column_name = 'title') THEN
-    ALTER TABLE calendar_events ADD COLUMN title text;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cf_calendar_events' AND column_name = 'title') THEN
+    ALTER TABLE cf_calendar_events ADD COLUMN title text;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'calendar_events' AND column_name = 'description') THEN
-    ALTER TABLE calendar_events ADD COLUMN description text;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cf_calendar_events' AND column_name = 'description') THEN
+    ALTER TABLE cf_calendar_events ADD COLUMN description text;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'calendar_events' AND column_name = 'start_time') THEN
-    ALTER TABLE calendar_events ADD COLUMN start_time timestamptz;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cf_calendar_events' AND column_name = 'start_time') THEN
+    ALTER TABLE cf_calendar_events ADD COLUMN start_time timestamptz;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'calendar_events' AND column_name = 'end_time') THEN
-    ALTER TABLE calendar_events ADD COLUMN end_time timestamptz;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cf_calendar_events' AND column_name = 'end_time') THEN
+    ALTER TABLE cf_calendar_events ADD COLUMN end_time timestamptz;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'calendar_events' AND column_name = 'event_type') THEN
-    ALTER TABLE calendar_events ADD COLUMN event_type text DEFAULT 'meeting';
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cf_calendar_events' AND column_name = 'event_type') THEN
+    ALTER TABLE cf_calendar_events ADD COLUMN event_type text DEFAULT 'meeting';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'calendar_events' AND column_name = 'join_url') THEN
-    ALTER TABLE calendar_events ADD COLUMN join_url text;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cf_calendar_events' AND column_name = 'join_url') THEN
+    ALTER TABLE cf_calendar_events ADD COLUMN join_url text;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'calendar_events' AND column_name = 'created_by') THEN
-    ALTER TABLE calendar_events ADD COLUMN created_by text;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cf_calendar_events' AND column_name = 'created_by') THEN
+    ALTER TABLE cf_calendar_events ADD COLUMN created_by text;
   END IF;
 END $$;

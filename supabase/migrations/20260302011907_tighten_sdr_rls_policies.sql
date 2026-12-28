@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: tighten sdr rls policies. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Tighten RLS Policies on SDR Tables
 
@@ -36,7 +37,7 @@ DO $$ BEGIN
       ON autopilot_state FOR SELECT TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
         )
       );
   END IF;
@@ -48,7 +49,7 @@ DO $$ BEGIN
       ON autopilot_state FOR INSERT TO authenticated
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
         )
       );
   END IF;
@@ -60,12 +61,12 @@ DO $$ BEGIN
       ON autopilot_state FOR UPDATE TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
         )
       )
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
         )
       );
   END IF;
@@ -77,7 +78,7 @@ DO $$ BEGIN
       ON autopilot_state FOR DELETE TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = autopilot_state.lead_id AND c.user_id = auth.uid()
         )
       );
   END IF;
@@ -101,7 +102,7 @@ DO $$ BEGIN
       ON agent_threads FOR SELECT TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = agent_threads.lead_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = agent_threads.lead_id AND c.user_id = auth.uid()
         )
       );
   END IF;
@@ -113,7 +114,7 @@ DO $$ BEGIN
       ON agent_threads FOR INSERT TO authenticated
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = agent_threads.lead_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = agent_threads.lead_id AND c.user_id = auth.uid()
         )
       );
   END IF;
@@ -125,12 +126,12 @@ DO $$ BEGIN
       ON agent_threads FOR UPDATE TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = agent_threads.lead_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = agent_threads.lead_id AND c.user_id = auth.uid()
         )
       )
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = agent_threads.lead_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = agent_threads.lead_id AND c.user_id = auth.uid()
         )
       );
   END IF;
@@ -154,7 +155,7 @@ DO $$ BEGIN
       ON emails FOR SELECT TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = emails.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = emails.contact_id AND c.user_id = auth.uid()
         )
       );
   END IF;
@@ -166,7 +167,7 @@ DO $$ BEGIN
       ON emails FOR INSERT TO authenticated
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = emails.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = emails.contact_id AND c.user_id = auth.uid()
         )
       );
   END IF;
@@ -178,118 +179,118 @@ DO $$ BEGIN
       ON emails FOR UPDATE TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = emails.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = emails.contact_id AND c.user_id = auth.uid()
         )
       )
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = emails.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = emails.contact_id AND c.user_id = auth.uid()
         )
       );
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Authenticated users can access tasks' AND tablename = 'tasks') THEN
-    DROP POLICY "Authenticated users can access tasks" ON tasks;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Authenticated users can access tasks' AND tablename = 'cf_tasks') THEN
+    DROP POLICY "Authenticated users can access tasks" ON cf_tasks;
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tasks_authenticated_access' AND tablename = 'tasks') THEN
-    DROP POLICY "tasks_authenticated_access" ON tasks;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tasks_authenticated_access' AND tablename = 'cf_tasks') THEN
+    DROP POLICY "tasks_authenticated_access" ON cf_tasks;
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can select own tasks' AND tablename = 'tasks') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can select own tasks' AND tablename = 'cf_tasks') THEN
     CREATE POLICY "Users can select own tasks"
-      ON tasks FOR SELECT TO authenticated
+      ON cf_tasks FOR SELECT TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = tasks.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = cf_tasks.contact_id AND c.user_id = auth.uid()
         )
       );
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can insert own tasks' AND tablename = 'tasks') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can insert own tasks' AND tablename = 'cf_tasks') THEN
     CREATE POLICY "Users can insert own tasks"
-      ON tasks FOR INSERT TO authenticated
+      ON cf_tasks FOR INSERT TO authenticated
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = tasks.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = cf_tasks.contact_id AND c.user_id = auth.uid()
         )
       );
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can update own tasks' AND tablename = 'tasks') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can update own tasks' AND tablename = 'cf_tasks') THEN
     CREATE POLICY "Users can update own tasks"
-      ON tasks FOR UPDATE TO authenticated
+      ON cf_tasks FOR UPDATE TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = tasks.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = cf_tasks.contact_id AND c.user_id = auth.uid()
         )
       )
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = tasks.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = cf_tasks.contact_id AND c.user_id = auth.uid()
         )
       );
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Authenticated users can access notes' AND tablename = 'notes') THEN
-    DROP POLICY "Authenticated users can access notes" ON notes;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Authenticated users can access notes' AND tablename = 'cf_notes') THEN
+    DROP POLICY "Authenticated users can access notes" ON cf_notes;
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'notes_authenticated_access' AND tablename = 'notes') THEN
-    DROP POLICY "notes_authenticated_access" ON notes;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'notes_authenticated_access' AND tablename = 'cf_notes') THEN
+    DROP POLICY "notes_authenticated_access" ON cf_notes;
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can select own notes' AND tablename = 'notes') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can select own notes' AND tablename = 'cf_notes') THEN
     CREATE POLICY "Users can select own notes"
-      ON notes FOR SELECT TO authenticated
+      ON cf_notes FOR SELECT TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = notes.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = cf_notes.contact_id AND c.user_id = auth.uid()
         )
       );
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can insert own notes' AND tablename = 'notes') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can insert own notes' AND tablename = 'cf_notes') THEN
     CREATE POLICY "Users can insert own notes"
-      ON notes FOR INSERT TO authenticated
+      ON cf_notes FOR INSERT TO authenticated
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = notes.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = cf_notes.contact_id AND c.user_id = auth.uid()
         )
       );
   END IF;
 END $$;
 
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can update own notes' AND tablename = 'notes') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can update own notes' AND tablename = 'cf_notes') THEN
     CREATE POLICY "Users can update own notes"
-      ON notes FOR UPDATE TO authenticated
+      ON cf_notes FOR UPDATE TO authenticated
       USING (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = notes.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = cf_notes.contact_id AND c.user_id = auth.uid()
         )
       )
       WITH CHECK (
         EXISTS (
-          SELECT 1 FROM contacts c WHERE c.id = notes.contact_id AND c.user_id = auth.uid()
+          SELECT 1 FROM cf_contacts c WHERE c.id = cf_notes.contact_id AND c.user_id = auth.uid()
         )
       );
   END IF;

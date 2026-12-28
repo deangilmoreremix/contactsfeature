@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create view preferences system. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Create View Preferences System
 
@@ -157,36 +158,42 @@ ALTER TABLE timeline_view_preferences ENABLE ROW LEVEL SECURITY;
 -- Create policies for single-user setup (user_id is null)
 -- In production with auth, you would check auth.uid() = user_id
 
+DROP POLICY IF EXISTS "Allow all operations on user_view_preferences" ON user_view_preferences;
 CREATE POLICY "Allow all operations on user_view_preferences"
   ON user_view_preferences
   FOR ALL
   USING (true)
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow all operations on view_filters" ON view_filters;
 CREATE POLICY "Allow all operations on view_filters"
   ON view_filters
   FOR ALL
   USING (true)
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow all operations on kanban_column_configs" ON kanban_column_configs;
 CREATE POLICY "Allow all operations on kanban_column_configs"
   ON kanban_column_configs
   FOR ALL
   USING (true)
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow all operations on table_column_preferences" ON table_column_preferences;
 CREATE POLICY "Allow all operations on table_column_preferences"
   ON table_column_preferences
   FOR ALL
   USING (true)
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow all operations on dashboard_widget_layouts" ON dashboard_widget_layouts;
 CREATE POLICY "Allow all operations on dashboard_widget_layouts"
   ON dashboard_widget_layouts
   FOR ALL
   USING (true)
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow all operations on timeline_view_preferences" ON timeline_view_preferences;
 CREATE POLICY "Allow all operations on timeline_view_preferences"
   ON timeline_view_preferences
   FOR ALL
@@ -194,7 +201,7 @@ CREATE POLICY "Allow all operations on timeline_view_preferences"
   WITH CHECK (true);
 
 -- Create trigger function to update updated_at timestamp
-CREATE OR REPLACE FUNCTION update_view_preferences_updated_at()
+CREATE OR REPLACE FUNCTION cf_update_view_preferences_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
   NEW.updated_at = NOW();
@@ -203,54 +210,60 @@ END;
 $$ language 'plpgsql';
 
 -- Create triggers for all tables
+DROP TRIGGER IF EXISTS update_user_view_preferences_updated_at ON user_view_preferences;
 CREATE TRIGGER update_user_view_preferences_updated_at
   BEFORE UPDATE ON user_view_preferences
   FOR EACH ROW
-  EXECUTE FUNCTION update_view_preferences_updated_at();
+  EXECUTE FUNCTION cf_update_view_preferences_updated_at();
 
+DROP TRIGGER IF EXISTS update_view_filters_updated_at ON view_filters;
 CREATE TRIGGER update_view_filters_updated_at
   BEFORE UPDATE ON view_filters
   FOR EACH ROW
-  EXECUTE FUNCTION update_view_preferences_updated_at();
+  EXECUTE FUNCTION cf_update_view_preferences_updated_at();
 
+DROP TRIGGER IF EXISTS update_kanban_column_configs_updated_at ON kanban_column_configs;
 CREATE TRIGGER update_kanban_column_configs_updated_at
   BEFORE UPDATE ON kanban_column_configs
   FOR EACH ROW
-  EXECUTE FUNCTION update_view_preferences_updated_at();
+  EXECUTE FUNCTION cf_update_view_preferences_updated_at();
 
+DROP TRIGGER IF EXISTS update_table_column_preferences_updated_at ON table_column_preferences;
 CREATE TRIGGER update_table_column_preferences_updated_at
   BEFORE UPDATE ON table_column_preferences
   FOR EACH ROW
-  EXECUTE FUNCTION update_view_preferences_updated_at();
+  EXECUTE FUNCTION cf_update_view_preferences_updated_at();
 
+DROP TRIGGER IF EXISTS update_dashboard_widget_layouts_updated_at ON dashboard_widget_layouts;
 CREATE TRIGGER update_dashboard_widget_layouts_updated_at
   BEFORE UPDATE ON dashboard_widget_layouts
   FOR EACH ROW
-  EXECUTE FUNCTION update_view_preferences_updated_at();
+  EXECUTE FUNCTION cf_update_view_preferences_updated_at();
 
+DROP TRIGGER IF EXISTS update_timeline_view_preferences_updated_at ON timeline_view_preferences;
 CREATE TRIGGER update_timeline_view_preferences_updated_at
   BEFORE UPDATE ON timeline_view_preferences
   FOR EACH ROW
-  EXECUTE FUNCTION update_view_preferences_updated_at();
+  EXECUTE FUNCTION cf_update_view_preferences_updated_at();
 
 -- Insert default preferences for single user setup
 INSERT INTO user_view_preferences (user_id, view_type, last_used_view)
-VALUES (NULL, 'list', 'list')
-ON CONFLICT DO NOTHING;
+SELECT NULL, 'list', 'list'
+WHERE NOT EXISTS (SELECT 1 FROM user_view_preferences WHERE user_id IS NULL);
 
 -- Insert default Kanban configuration with status columns
 INSERT INTO kanban_column_configs (user_id, column_field, columns)
-VALUES (NULL, 'status', '[
+SELECT NULL, 'status', '[
   {"id": "lead", "title": "Lead", "order": 0, "color": "#3B82F6"},
   {"id": "prospect", "title": "Prospect", "order": 1, "color": "#8B5CF6"},
   {"id": "customer", "title": "Customer", "order": 2, "color": "#10B981"},
   {"id": "churned", "title": "Churned", "order": 3, "color": "#EF4444"}
-]'::jsonb)
-ON CONFLICT DO NOTHING;
+]'::jsonb
+WHERE NOT EXISTS (SELECT 1 FROM kanban_column_configs WHERE user_id IS NULL AND column_field = 'status');
 
 -- Insert default dashboard widgets
 INSERT INTO dashboard_widget_layouts (user_id, widgets, date_range)
-VALUES (NULL, '[
+SELECT NULL, '[
   {"id": "kpi-total", "type": "kpi", "title": "Total Contacts", "position": {"x": 0, "y": 0, "w": 3, "h": 2}},
   {"id": "kpi-conversion", "type": "kpi", "title": "Conversion Rate", "position": {"x": 3, "y": 0, "w": 3, "h": 2}},
   {"id": "kpi-score", "type": "kpi", "title": "Avg AI Score", "position": {"x": 6, "y": 0, "w": 3, "h": 2}},
@@ -260,5 +273,5 @@ VALUES (NULL, '[
   {"id": "status-dist", "type": "chart", "title": "Status Distribution", "position": {"x": 0, "y": 6, "w": 4, "h": 3}},
   {"id": "source-breakdown", "type": "chart", "title": "Source Breakdown", "position": {"x": 4, "y": 6, "w": 4, "h": 3}},
   {"id": "top-contacts", "type": "list", "title": "Top Contacts", "position": {"x": 8, "y": 6, "w": 4, "h": 3}}
-]'::jsonb, 'last_30_days')
-ON CONFLICT DO NOTHING;
+]'::jsonb, 'last_30_days'
+WHERE NOT EXISTS (SELECT 1 FROM dashboard_widget_layouts WHERE user_id IS NULL);

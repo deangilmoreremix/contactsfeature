@@ -5,7 +5,7 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- Upgrade contacts table with memory fields
-ALTER TABLE contacts 
+ALTER TABLE cf_contacts 
 ADD COLUMN IF NOT EXISTS last_contacted TIMESTAMP WITH TIME ZONE,
 ADD COLUMN IF NOT EXISTS next_contact_time TIMESTAMP WITH TIME ZONE,
 ADD COLUMN IF NOT EXISTS engagement_score INTEGER DEFAULT 0,
@@ -17,7 +17,7 @@ ADD COLUMN IF NOT EXISTS last_message_id TEXT;
 -- Create engagement_history table
 CREATE TABLE IF NOT EXISTS engagement_history (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    contact_id UUID NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    contact_id UUID NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
     event_type TEXT NOT NULL,
     event_value TEXT,
     timestamp TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS engagement_history (
 -- Create sequence_steps table
 CREATE TABLE IF NOT EXISTS sequence_steps (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    contact_id UUID NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    contact_id UUID NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
     sequence_id TEXT NOT NULL,
     step_number INTEGER NOT NULL,
     completed BOOLEAN DEFAULT false,
@@ -88,7 +88,7 @@ CREATE POLICY "Users can access own engagement history" ON engagement_history
     FOR ALL
     USING (
         EXISTS (
-            SELECT 1 FROM contacts c
+            SELECT 1 FROM cf_contacts c
             WHERE c.id = engagement_history.contact_id
             AND c.created_by = auth.uid()::text
         )
@@ -99,7 +99,7 @@ CREATE POLICY "Users can access own sequence steps" ON sequence_steps
     FOR ALL
     USING (
         EXISTS (
-            SELECT 1 FROM contacts c
+            SELECT 1 FROM cf_contacts c
             WHERE c.id = sequence_steps.contact_id
             AND c.created_by = auth.uid()::text
         )
@@ -110,7 +110,7 @@ CREATE POLICY "Users can access own error logs" ON error_logs
     FOR ALL
     USING (
         EXISTS (
-            SELECT 1 FROM contacts c
+            SELECT 1 FROM cf_contacts c
             WHERE c.id IN (
                 SELECT contact_id FROM sequence_steps WHERE id = error_logs.id
             )

@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: contact files private bucket. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Make the contact-files storage bucket private and owner-scoped
 
@@ -26,32 +27,16 @@
 
 UPDATE storage.buckets SET public = false WHERE id = 'contact-files';
 
--- Remove any public-read or earlier contact-owner policy on this bucket
-DO $$
-DECLARE
-  pol record;
-BEGIN
-  FOR pol IN
-    SELECT policyname FROM pg_policies
-    WHERE schemaname = 'storage' AND tablename = 'objects'
-      AND (
-        policyname IN (
-          'Contact owners can view contact files',
-          'Contact owners can upload contact files',
-          'Contact owners can update contact files',
-          'Contact owners can delete contact files'
-        )
-        OR (
-          'public' = ANY (roles) OR 'anon' = ANY (roles)
-        ) AND (coalesce(qual, '') LIKE '%contact-files%' OR coalesce(with_check, '') LIKE '%contact-files%')
-      )
-  LOOP
-    EXECUTE format('DROP POLICY IF EXISTS %I ON storage.objects', pol.policyname);
-  END LOOP;
-END $$;
+-- Remove the four earlier contact-owner policies created by 20261213000000 (this app's own, cf_-prefixed
+-- names only; policy names on storage.objects are shared with every other app, so no name/role/bucket
+-- pattern sweep is done here).
+DROP POLICY IF EXISTS cf_contact_files_owner_view_legacy ON storage.objects;
+DROP POLICY IF EXISTS cf_contact_files_owner_upload_legacy ON storage.objects;
+DROP POLICY IF EXISTS cf_contact_files_owner_update_legacy ON storage.objects;
+DROP POLICY IF EXISTS cf_contact_files_owner_delete_legacy ON storage.objects;
 
-DROP POLICY IF EXISTS "contact_files_owner_select" ON storage.objects;
-CREATE POLICY "contact_files_owner_select"
+DROP POLICY IF EXISTS cf_contact_files_owner_select ON storage.objects;
+CREATE POLICY cf_contact_files_owner_select
   ON storage.objects FOR SELECT
   TO authenticated
   USING (
@@ -61,28 +46,28 @@ CREATE POLICY "contact_files_owner_select"
       OR (
         (storage.foldername(name))[1] = 'contacts'
         AND EXISTS (
-          SELECT 1 FROM public.contacts c
+          SELECT 1 FROM public.cf_contacts c
           WHERE c.id::text = (storage.foldername(name))[2] AND c.user_id = (select auth.uid())
         )
       )
     )
   );
 
-DROP POLICY IF EXISTS "contact_files_owner_insert" ON storage.objects;
-CREATE POLICY "contact_files_owner_insert"
+DROP POLICY IF EXISTS cf_contact_files_owner_insert ON storage.objects;
+CREATE POLICY cf_contact_files_owner_insert
   ON storage.objects FOR INSERT
   TO authenticated
   WITH CHECK (
     bucket_id = 'contact-files'
     AND (storage.foldername(name))[1] = (select auth.uid())::text
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id::text = (storage.foldername(name))[2] AND c.user_id = (select auth.uid())
     )
   );
 
-DROP POLICY IF EXISTS "contact_files_owner_update" ON storage.objects;
-CREATE POLICY "contact_files_owner_update"
+DROP POLICY IF EXISTS cf_contact_files_owner_update ON storage.objects;
+CREATE POLICY cf_contact_files_owner_update
   ON storage.objects FOR UPDATE
   TO authenticated
   USING (
@@ -93,13 +78,13 @@ CREATE POLICY "contact_files_owner_update"
     bucket_id = 'contact-files'
     AND (storage.foldername(name))[1] = (select auth.uid())::text
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id::text = (storage.foldername(name))[2] AND c.user_id = (select auth.uid())
     )
   );
 
-DROP POLICY IF EXISTS "contact_files_owner_delete" ON storage.objects;
-CREATE POLICY "contact_files_owner_delete"
+DROP POLICY IF EXISTS cf_contact_files_owner_delete ON storage.objects;
+CREATE POLICY cf_contact_files_owner_delete
   ON storage.objects FOR DELETE
   TO authenticated
   USING (
@@ -109,7 +94,7 @@ CREATE POLICY "contact_files_owner_delete"
       OR (
         (storage.foldername(name))[1] = 'contacts'
         AND EXISTS (
-          SELECT 1 FROM public.contacts c
+          SELECT 1 FROM public.cf_contacts c
           WHERE c.id::text = (storage.foldername(name))[2] AND c.user_id = (select auth.uid())
         )
       )

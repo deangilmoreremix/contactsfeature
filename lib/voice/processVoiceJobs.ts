@@ -9,7 +9,7 @@ import { VoiceJobRecord } from "./types";
  */
 export async function processPendingVoiceJobs(limit = 10) {
   const { data: jobs, error } = await supabase
-    .from("voice_jobs")
+    .from("cf_voice_jobs")
     .select("*")
     .eq("status", "pending")
     .order("created_at", { ascending: true })
@@ -33,13 +33,13 @@ export async function processPendingVoiceJobs(limit = 10) {
 
       // Mark as processing
       await supabase
-        .from("voice_jobs")
+        .from("cf_voice_jobs")
         .update({ status: "processing" })
         .eq("id", job.id);
 
       // Lookup contact email
       const { data: contact, error: cErr } = await supabase
-        .from("contacts")
+        .from("cf_contacts")
         .select("*")
         .eq("id", job.contact_id)
         .single();
@@ -50,7 +50,7 @@ export async function processPendingVoiceJobs(limit = 10) {
           cErr
         });
         await supabase
-          .from("voice_jobs")
+          .from("cf_voice_jobs")
           .update({ status: "failed" })
           .eq("id", job.id);
         continue;
@@ -64,7 +64,7 @@ export async function processPendingVoiceJobs(limit = 10) {
 
       // Update job
       await supabase
-        .from("voice_jobs")
+        .from("cf_voice_jobs")
         .update({
           status: "sent",
           audio_base64: audioBase64
@@ -79,7 +79,7 @@ export async function processPendingVoiceJobs(limit = 10) {
     } catch (e) {
       logger.error("Error processing voice job", { jobId: job.id, e });
       await supabase
-        .from("voice_jobs")
+        .from("cf_voice_jobs")
         .update({ status: "failed" })
         .eq("id", job.id);
     }

@@ -60,7 +60,7 @@ Deno.serve(async (req: Request) => {
 
     // The caller must be able to see the contact (RLS on the user-scoped client).
     const { data: contact } = await userClient
-      .from("contacts")
+      .from("cf_contacts")
       .select("id")
       .eq("id", payload.contact_id)
       .maybeSingle();

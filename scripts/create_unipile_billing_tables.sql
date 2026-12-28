@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS billing_history (
 -- Unified conversations (contact-centric)
 CREATE TABLE IF NOT EXISTS unified_conversations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  contact_id UUID REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id UUID REFERENCES cf_contacts(id) ON DELETE CASCADE,
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
   platforms TEXT[] DEFAULT '{}', -- Array of platforms used in this conversation
   last_message_at TIMESTAMP WITH TIME ZONE,
@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS sequence_steps (
 CREATE TABLE IF NOT EXISTS sequence_executions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   sequence_id UUID REFERENCES communication_sequences(id) ON DELETE CASCADE,
-  contact_id UUID REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id UUID REFERENCES cf_contacts(id) ON DELETE CASCADE,
   current_step INTEGER DEFAULT 0,
   total_steps INTEGER NOT NULL,
   status VARCHAR(50) DEFAULT 'active' CHECK (status IN ('active', 'completed', 'paused', 'failed', 'cancelled')),

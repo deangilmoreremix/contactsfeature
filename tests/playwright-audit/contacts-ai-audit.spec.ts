@@ -18,7 +18,7 @@ test.describe('contacts list (mocked network)', () => {
     await expect(page.getByText('Grace Hopper').first()).toBeVisible();
     await expect(page.getByText(/viewing demo contacts/i)).toHaveCount(0);
 
-    const list = calls.find(c => c.method === 'GET' && c.path.endsWith('/rest/v1/contacts'));
+    const list = calls.find(c => c.method === 'GET' && c.path.endsWith('/rest/v1/cf_contacts'));
     expect(list, 'contacts were requested from Supabase').toBeTruthy();
     expect(list!.authorization).toBe(`Bearer ${TOKEN}`);
   });
@@ -40,7 +40,7 @@ test.describe('contact card AI score (mocked network)', () => {
 
     // The score from the (mocked) model is persisted through the contacts table
     await expect.poll(
-      () => calls.some(c => c.method === 'PATCH' && c.path.endsWith('/rest/v1/contacts') && JSON.stringify(c.body).includes('"ai_score":82')),
+      () => calls.some(c => c.method === 'PATCH' && c.path.endsWith('/rest/v1/cf_contacts') && JSON.stringify(c.body).includes('"ai_score":82')),
       { timeout: 15_000 }
     ).toBe(true);
     await expect(page.getByText('82').first()).toBeVisible();
@@ -56,7 +56,7 @@ test.describe('contact card AI score (mocked network)', () => {
     await expect.poll(() => calls.some(c => c.path.endsWith('/ai-proxy')), { timeout: 15_000 }).toBe(true);
     await page.waitForTimeout(1500);
 
-    expect(calls.some(c => c.method === 'PATCH' && c.path.endsWith('/rest/v1/contacts'))).toBe(false);
+    expect(calls.some(c => c.method === 'PATCH' && c.path.endsWith('/rest/v1/cf_contacts'))).toBe(false);
     await expect(page.getByText('AI Score', { exact: true })).toHaveCount(1); // only Grace's existing score label
   });
 });
@@ -72,7 +72,7 @@ test.describe('bulk actions (mocked network)', () => {
     await page.getByRole('button', { name: /^Actions$/ }).click();
     await page.getByRole('button', { name: 'Delete Selected' }).click();
 
-    await expect.poll(() => calls.some(c => c.method === 'DELETE' && c.path.endsWith('/rest/v1/contacts')), { timeout: 10_000 }).toBe(true);
+    await expect.poll(() => calls.some(c => c.method === 'DELETE' && c.path.endsWith('/rest/v1/cf_contacts')), { timeout: 10_000 }).toBe(true);
     await expect(page.getByText('Ada Lovelace')).toHaveCount(0);
   });
 });
@@ -104,7 +104,7 @@ test.describe('contact detail view (mocked network)', () => {
 
     await page.getByRole('button', { name: /Add to Favorites/i }).first().click();
     await expect.poll(
-      () => calls.some(c => c.method === 'PATCH' && c.path.endsWith('/rest/v1/contacts') && JSON.stringify(c.body).includes('is_favorite')),
+      () => calls.some(c => c.method === 'PATCH' && c.path.endsWith('/rest/v1/cf_contacts') && JSON.stringify(c.body).includes('is_favorite')),
       { timeout: 10_000 }
     ).toBe(true);
   });
@@ -168,7 +168,7 @@ test.describe('BYOK: the user brings their own OpenAI key (mocked network)', () 
     await expect.poll(() => calls.some(c => c.path.endsWith('/ai-proxy')), { timeout: 15_000 }).toBe(true);
     // The blocked call must not have produced a score or any PATCH to Supabase.
     await page.waitForTimeout(800);
-    expect(calls.some(c => c.method === 'PATCH' && c.path.includes('/rest/v1/contacts'))).toBe(false);
+    expect(calls.some(c => c.method === 'PATCH' && c.path.includes('/rest/v1/cf_contacts'))).toBe(false);
     await expect(page.getByTestId('ai-key-banner')).toBeVisible();
   });
 
@@ -204,7 +204,7 @@ test.describe('BYOK: the user brings their own OpenAI key (mocked network)', () 
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('ai-key-banner')).toHaveCount(0);
     await page.getByTitle('Score this contact with AI').first().click();
-    await expect.poll(() => calls.some(c => c.method === 'PATCH' && c.path.includes('/rest/v1/contacts')), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => calls.some(c => c.method === 'PATCH' && c.path.includes('/rest/v1/cf_contacts')), { timeout: 15_000 }).toBe(true);
     expect(pageErrors).toEqual([]);
   });
 

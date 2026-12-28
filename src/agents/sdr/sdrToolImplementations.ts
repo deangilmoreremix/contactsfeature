@@ -73,7 +73,7 @@ async function scheduleCalendarMeeting(params: {
     const endTime = new Date(meetingTime.getTime() + 30 * 60 * 1000);
 
     const { data: event, error } = await supabase
-      .from('calendar_events')
+      .from('cf_calendar_events')
       .insert({
         contact_id: params.leadId,
         title: `Discovery Call with ${params.contactName}`,
@@ -115,7 +115,7 @@ export async function getLeadContextFromSmartCRM(leadId: string): Promise<any> {
   try {
     // Fetch lead profile
     const { data: lead, error: leadError } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('id', leadId)
       .maybeSingle();
@@ -138,20 +138,20 @@ export async function getLeadContextFromSmartCRM(leadId: string): Promise<any> {
 
     // Fetch tasks
     const { data: tasks, error: tasksError } = await supabase
-      .from('tasks')
+      .from('cf_tasks')
       .select('*')
       .eq('contact_id', leadId)
       .order('due_date', { ascending: true });
 
     // Fetch deals
     const { data: deals, error: dealsError } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .select('*')
       .eq('contact_id', leadId);
 
     // Fetch notes
     const { data: notes, error: notesError } = await supabase
-      .from('notes')
+      .from('cf_notes')
       .select('*')
       .eq('contact_id', leadId)
       .order('created_at', { ascending: false })
@@ -179,7 +179,7 @@ export async function sendEmailForLead(args: {
 }): Promise<any> {
   try {
     const { data: lead, error: leadError } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('email, first_name, last_name')
       .eq('id', args.lead_id)
       .maybeSingle();
@@ -237,7 +237,7 @@ export async function createTaskInSmartCRM(args: {
 }): Promise<any> {
   try {
     const { data, error } = await supabase
-      .from('tasks')
+      .from('cf_tasks')
       .insert({
         contact_id: args.lead_id,
         description: args.description,
@@ -286,7 +286,7 @@ export async function updateDealStageInSmartCRM(args: {
     }
 
     const { data, error } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .update(updateData)
       .eq('id', args.deal_id)
       .select()
@@ -321,7 +321,7 @@ export async function scheduleMeetingForLead(args: {
 }): Promise<any> {
   try {
     const { data: lead, error: leadError } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('email, first_name, last_name, company')
       .eq('id', args.lead_id)
       .maybeSingle();

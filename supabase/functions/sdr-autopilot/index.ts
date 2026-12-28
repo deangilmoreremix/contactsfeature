@@ -51,7 +51,7 @@ Deno.serve(async (req: Request) => {
     if (action === "status") {
       const { data: states } = await serviceClient
         .from("autopilot_state")
-        .select("*, contacts!autopilot_state_lead_id_fkey(firstname, name, email, company)")
+        .select("*, cf_contacts!autopilot_state_lead_id_fkey(firstname, name, email, company)")
         .eq("user_id", user.id)
         .order("updated_at", { ascending: false });
 
@@ -83,7 +83,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "start" && contactId) {
       const { data: contact } = await serviceClient
-        .from("contacts")
+        .from("cf_contacts")
         .select("*")
         .eq("id", contactId)
         .eq("user_id", user.id)

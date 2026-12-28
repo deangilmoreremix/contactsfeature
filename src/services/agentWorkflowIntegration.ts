@@ -84,7 +84,7 @@ export class AgentWorkflowIntegration {
 
     // Switch to AE agent
     await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .update({
         assigned_agent: 'ae_agent',
         agent_status: 'escalated',
@@ -128,7 +128,7 @@ export class AgentWorkflowIntegration {
 
   private static async getContact(contactId: string) {
     const { data, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('id', contactId)
       .single();
@@ -233,7 +233,7 @@ export class AgentWorkflowIntegration {
 
   private static async switchAgent(contactId: string, agentId: string, personaId: string) {
     await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .update({
         assigned_agent: agentId,
         assigned_persona: personaId,

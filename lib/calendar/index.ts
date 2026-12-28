@@ -9,7 +9,7 @@ import { logger } from "../core/logger";
  */
 export async function scheduleMeeting(contactId: string, datetime: string) {
   const { data: contact, error: cErr } = await supabase
-    .from("contacts")
+    .from("cf_contacts")
     .select("*")
     .eq("id", contactId)
     .single();
@@ -20,7 +20,7 @@ export async function scheduleMeeting(contactId: string, datetime: string) {
   }
 
   const { data: event, error: eErr } = await supabase
-    .from("calendar_events")
+    .from("cf_calendar_events")
     .insert({
       contact_id: contactId,
       datetime,

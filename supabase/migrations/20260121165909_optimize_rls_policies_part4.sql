@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: optimize rls policies part4. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Optimize RLS Policies - Part 4: Contact Files, Journey Events, and Agent Tables
 
@@ -37,6 +38,7 @@ CREATE POLICY "Users can update their own files"
   USING (user_id = (select auth.uid()))
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Users can delete their own files" ON public.contact_files;
 CREATE POLICY "Users can delete their own files"
   ON public.contact_files FOR DELETE
   TO authenticated
@@ -58,12 +60,14 @@ CREATE POLICY "Users can create journey events for their contacts"
   TO authenticated
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Users can update their own journey events" ON public.contact_journey_events;
 CREATE POLICY "Users can update their own journey events"
   ON public.contact_journey_events FOR UPDATE
   TO authenticated
   USING (user_id = (select auth.uid()))
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Users can delete their own journey events" ON public.contact_journey_events;
 CREATE POLICY "Users can delete their own journey events"
   ON public.contact_journey_events FOR DELETE
   TO authenticated
@@ -80,15 +84,17 @@ CREATE POLICY "Authenticated users can read agent metadata"
   USING (true);
 
 -- deals - Remove service_role policy, add proper user check
-DROP POLICY IF EXISTS "service_role_all" ON public.deals;
+DROP POLICY IF EXISTS "service_role_all" ON public.cf_deals;
 
+DROP POLICY IF EXISTS "Users can view deals" ON public.cf_deals;
 CREATE POLICY "Users can view deals"
-  ON public.deals FOR SELECT
+  ON public.cf_deals FOR SELECT
   TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Users can manage deals" ON public.cf_deals;
 CREATE POLICY "Users can manage deals"
-  ON public.deals FOR ALL
+  ON public.cf_deals FOR ALL
   TO authenticated
   USING (true)
   WITH CHECK (true);
@@ -96,11 +102,13 @@ CREATE POLICY "Users can manage deals"
 -- agent_memory - Remove service_role policy, add authenticated access
 DROP POLICY IF EXISTS "service_role_all" ON public.agent_memory;
 
+DROP POLICY IF EXISTS "Users can view agent memory" ON public.agent_memory;
 CREATE POLICY "Users can view agent memory"
   ON public.agent_memory FOR SELECT
   TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Users can manage agent memory" ON public.agent_memory;
 CREATE POLICY "Users can manage agent memory"
   ON public.agent_memory FOR ALL
   TO authenticated
@@ -108,70 +116,76 @@ CREATE POLICY "Users can manage agent memory"
   WITH CHECK (true);
 
 -- calendar_events - Remove service_role policy, add authenticated access
-DROP POLICY IF EXISTS "service_role_all" ON public.calendar_events;
+DROP POLICY IF EXISTS "service_role_all" ON public.cf_calendar_events;
 
+DROP POLICY IF EXISTS "Users can view calendar events" ON public.cf_calendar_events;
 CREATE POLICY "Users can view calendar events"
-  ON public.calendar_events FOR SELECT
+  ON public.cf_calendar_events FOR SELECT
   TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Users can manage calendar events" ON public.cf_calendar_events;
 CREATE POLICY "Users can manage calendar events"
-  ON public.calendar_events FOR ALL
+  ON public.cf_calendar_events FOR ALL
   TO authenticated
   USING (true)
   WITH CHECK (true);
 
 -- voice_jobs - Use contact ownership for security
-DROP POLICY IF EXISTS "service_role_all" ON public.voice_jobs;
-DROP POLICY IF EXISTS "Users can manage their voice jobs" ON public.voice_jobs;
+DROP POLICY IF EXISTS "service_role_all" ON public.cf_voice_jobs;
+DROP POLICY IF EXISTS "Users can manage their voice jobs" ON public.cf_voice_jobs;
 
+DROP POLICY IF EXISTS "Users can view voice jobs for their contacts" ON public.cf_voice_jobs;
 CREATE POLICY "Users can view voice jobs for their contacts"
-  ON public.voice_jobs FOR SELECT
+  ON public.cf_voice_jobs FOR SELECT
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.contacts c
-      WHERE c.id = voice_jobs.contact_id
+      SELECT 1 FROM public.cf_contacts c
+      WHERE c.id = cf_voice_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )
   );
 
+DROP POLICY IF EXISTS "Users can create voice jobs for their contacts" ON public.cf_voice_jobs;
 CREATE POLICY "Users can create voice jobs for their contacts"
-  ON public.voice_jobs FOR INSERT
+  ON public.cf_voice_jobs FOR INSERT
   TO authenticated
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.contacts c
-      WHERE c.id = voice_jobs.contact_id
+      SELECT 1 FROM public.cf_contacts c
+      WHERE c.id = cf_voice_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )
   );
 
+DROP POLICY IF EXISTS "Users can update voice jobs for their contacts" ON public.cf_voice_jobs;
 CREATE POLICY "Users can update voice jobs for their contacts"
-  ON public.voice_jobs FOR UPDATE
+  ON public.cf_voice_jobs FOR UPDATE
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.contacts c
-      WHERE c.id = voice_jobs.contact_id
+      SELECT 1 FROM public.cf_contacts c
+      WHERE c.id = cf_voice_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )
   )
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.contacts c
-      WHERE c.id = voice_jobs.contact_id
+      SELECT 1 FROM public.cf_contacts c
+      WHERE c.id = cf_voice_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )
   );
 
+DROP POLICY IF EXISTS "Users can delete voice jobs for their contacts" ON public.cf_voice_jobs;
 CREATE POLICY "Users can delete voice jobs for their contacts"
-  ON public.voice_jobs FOR DELETE
+  ON public.cf_voice_jobs FOR DELETE
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.contacts c
-      WHERE c.id = voice_jobs.contact_id
+      SELECT 1 FROM public.cf_contacts c
+      WHERE c.id = cf_voice_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )
   );
@@ -180,52 +194,56 @@ CREATE POLICY "Users can delete voice jobs for their contacts"
 DROP POLICY IF EXISTS "service_role_all" ON public.video_jobs;
 DROP POLICY IF EXISTS "Users can manage their video jobs" ON public.video_jobs;
 
+DROP POLICY IF EXISTS "Users can view video jobs for their contacts" ON public.video_jobs;
 CREATE POLICY "Users can view video jobs for their contacts"
   ON public.video_jobs FOR SELECT
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id = video_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )
   );
 
+DROP POLICY IF EXISTS "Users can create video jobs for their contacts" ON public.video_jobs;
 CREATE POLICY "Users can create video jobs for their contacts"
   ON public.video_jobs FOR INSERT
   TO authenticated
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id = video_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )
   );
 
+DROP POLICY IF EXISTS "Users can update video jobs for their contacts" ON public.video_jobs;
 CREATE POLICY "Users can update video jobs for their contacts"
   ON public.video_jobs FOR UPDATE
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id = video_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )
   )
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id = video_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )
   );
 
+DROP POLICY IF EXISTS "Users can delete video jobs for their contacts" ON public.video_jobs;
 CREATE POLICY "Users can delete video jobs for their contacts"
   ON public.video_jobs FOR DELETE
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id = video_jobs.contact_id
       AND c.user_id = (select auth.uid())
     )

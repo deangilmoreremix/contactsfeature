@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: drop unused indexes. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Drop Unused Indexes
 
@@ -12,38 +13,38 @@
 */
 
 -- generated_images indexes
-DROP INDEX IF EXISTS idx_generated_images_user_id;
-DROP INDEX IF EXISTS idx_generated_images_created_at;
-DROP INDEX IF EXISTS idx_generated_images_metadata;
+DROP INDEX IF EXISTS idx_cf_generated_images_user_id;
+DROP INDEX IF EXISTS idx_cf_generated_images_created_at;
+DROP INDEX IF EXISTS idx_cf_generated_images_metadata;
 
 -- agent_memory indexes
 DROP INDEX IF EXISTS agent_memory_contact_idx;
 DROP INDEX IF EXISTS agent_memory_type_idx;
 
 -- calendar_events indexes
-DROP INDEX IF EXISTS calendar_events_contact_idx;
+DROP INDEX IF EXISTS cf_calendar_events_contact_idx;
 
 -- contacts indexes (keeping user_id for RLS performance)
-DROP INDEX IF EXISTS idx_contacts_email;
-DROP INDEX IF EXISTS idx_contacts_company;
-DROP INDEX IF EXISTS idx_contacts_interestlevel;
-DROP INDEX IF EXISTS idx_contacts_status;
-DROP INDEX IF EXISTS idx_contacts_aiscore;
-DROP INDEX IF EXISTS idx_contacts_createdat;
-DROP INDEX IF EXISTS idx_contacts_updatedat;
-DROP INDEX IF EXISTS idx_contacts_isfavorite;
-DROP INDEX IF EXISTS idx_contacts_industry;
-DROP INDEX IF EXISTS idx_contacts_sources;
-DROP INDEX IF EXISTS idx_contacts_tags;
-DROP INDEX IF EXISTS idx_contacts_socialprofiles;
-DROP INDEX IF EXISTS idx_contacts_customfields;
-DROP INDEX IF EXISTS idx_contacts_user_id;
+DROP INDEX IF EXISTS idx_cf_contacts_email;
+DROP INDEX IF EXISTS idx_cf_contacts_company;
+DROP INDEX IF EXISTS idx_cf_contacts_interestlevel;
+DROP INDEX IF EXISTS idx_cf_contacts_status;
+DROP INDEX IF EXISTS idx_cf_contacts_aiscore;
+DROP INDEX IF EXISTS idx_cf_contacts_createdat;
+DROP INDEX IF EXISTS idx_cf_contacts_updatedat;
+DROP INDEX IF EXISTS idx_cf_contacts_isfavorite;
+DROP INDEX IF EXISTS idx_cf_contacts_industry;
+DROP INDEX IF EXISTS idx_cf_contacts_sources;
+DROP INDEX IF EXISTS idx_cf_contacts_tags;
+DROP INDEX IF EXISTS idx_cf_contacts_socialprofiles;
+DROP INDEX IF EXISTS idx_cf_contacts_customfields;
+DROP INDEX IF EXISTS idx_cf_contacts_user_id;
 
 -- voice_jobs and video_jobs indexes
-DROP INDEX IF EXISTS voice_jobs_status_idx;
+DROP INDEX IF EXISTS cf_voice_jobs_status_idx;
 DROP INDEX IF EXISTS video_jobs_status_idx;
 DROP INDEX IF EXISTS idx_video_jobs_contact_id;
-DROP INDEX IF EXISTS idx_voice_jobs_contact_id;
+DROP INDEX IF EXISTS idx_cf_voice_jobs_contact_id;
 
 -- tooltip_configurations indexes
 DROP INDEX IF EXISTS idx_tooltip_configurations_feature_id;
@@ -56,8 +57,8 @@ DROP INDEX IF EXISTS idx_email_compositions_user_id;
 DROP INDEX IF EXISTS idx_email_compositions_created_at;
 
 -- deals indexes
-DROP INDEX IF EXISTS deals_contact_idx;
-DROP INDEX IF EXISTS deals_stage_idx;
+DROP INDEX IF EXISTS cf_deals_contact_idx;
+DROP INDEX IF EXISTS cf_deals_stage_idx;
 
 -- email_analyses indexes
 DROP INDEX IF EXISTS idx_email_analyses_contact_id;
@@ -92,9 +93,9 @@ DROP INDEX IF EXISTS idx_outbound_agents_enabled;
 DROP INDEX IF EXISTS contact_agent_settings_contact_id_idx;
 
 -- ai_usage_logs indexes
-DROP INDEX IF EXISTS idx_ai_usage_logs_user_id;
-DROP INDEX IF EXISTS idx_ai_usage_logs_created_at;
-DROP INDEX IF EXISTS idx_ai_usage_logs_feature;
+DROP INDEX IF EXISTS idx_cf_ai_usage_logs_user_id;
+DROP INDEX IF EXISTS idx_cf_ai_usage_logs_created_at;
+DROP INDEX IF EXISTS idx_cf_ai_usage_logs_feature;
 
 -- agent_threads indexes
 DROP INDEX IF EXISTS agent_threads_thread_id_idx;
@@ -119,13 +120,13 @@ DROP INDEX IF EXISTS emails_status_idx;
 DROP INDEX IF EXISTS emails_sent_at_idx;
 
 -- tasks indexes
-DROP INDEX IF EXISTS tasks_contact_id_idx;
-DROP INDEX IF EXISTS tasks_status_idx;
-DROP INDEX IF EXISTS tasks_due_date_idx;
+DROP INDEX IF EXISTS cf_tasks_contact_id_idx;
+DROP INDEX IF EXISTS cf_tasks_status_idx;
+DROP INDEX IF EXISTS cf_tasks_due_date_idx;
 
 -- notes indexes
-DROP INDEX IF EXISTS notes_contact_id_idx;
-DROP INDEX IF EXISTS notes_created_at_idx;
+DROP INDEX IF EXISTS cf_notes_contact_id_idx;
+DROP INDEX IF EXISTS cf_notes_created_at_idx;
 
 -- product_drafts indexes
 DROP INDEX IF EXISTS idx_product_drafts_product;

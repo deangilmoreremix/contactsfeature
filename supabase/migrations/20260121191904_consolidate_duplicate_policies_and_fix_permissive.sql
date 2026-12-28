@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: consolidate duplicate policies and fix permissive. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Consolidate Duplicate Policies and Fix Overly Permissive RLS
 
@@ -26,6 +27,7 @@
 DROP POLICY IF EXISTS "Users can view agent memory" ON public.agent_memory;
 DROP POLICY IF EXISTS "Users can manage agent memory" ON public.agent_memory;
 
+DROP POLICY IF EXISTS "Authenticated users can access agent memory" ON public.agent_memory;
 CREATE POLICY "Authenticated users can access agent memory"
   ON public.agent_memory FOR ALL
   TO authenticated
@@ -38,6 +40,7 @@ CREATE POLICY "Authenticated users can access agent memory"
 DROP POLICY IF EXISTS "Users can read agent threads" ON public.agent_threads;
 DROP POLICY IF EXISTS "Users can manage agent threads" ON public.agent_threads;
 
+DROP POLICY IF EXISTS "Authenticated users can access agent threads" ON public.agent_threads;
 CREATE POLICY "Authenticated users can access agent threads"
   ON public.agent_threads FOR ALL
   TO authenticated
@@ -50,6 +53,7 @@ CREATE POLICY "Authenticated users can access agent threads"
 DROP POLICY IF EXISTS "Users can read autopilot state" ON public.autopilot_state;
 DROP POLICY IF EXISTS "Users can manage autopilot state" ON public.autopilot_state;
 
+DROP POLICY IF EXISTS "Authenticated users can access autopilot state" ON public.autopilot_state;
 CREATE POLICY "Authenticated users can access autopilot state"
   ON public.autopilot_state FOR ALL
   TO authenticated
@@ -59,11 +63,12 @@ CREATE POLICY "Authenticated users can access autopilot state"
 -- ============================================
 -- calendar_events - Remove duplicates and fix
 -- ============================================
-DROP POLICY IF EXISTS "Users can view calendar events" ON public.calendar_events;
-DROP POLICY IF EXISTS "Users can manage calendar events" ON public.calendar_events;
+DROP POLICY IF EXISTS "Users can view calendar events" ON public.cf_calendar_events;
+DROP POLICY IF EXISTS "Users can manage calendar events" ON public.cf_calendar_events;
 
+DROP POLICY IF EXISTS "Authenticated users can access calendar events" ON public.cf_calendar_events;
 CREATE POLICY "Authenticated users can access calendar events"
-  ON public.calendar_events FOR ALL
+  ON public.cf_calendar_events FOR ALL
   TO authenticated
   USING (true)
   WITH CHECK (true);
@@ -71,11 +76,12 @@ CREATE POLICY "Authenticated users can access calendar events"
 -- ============================================
 -- deals - Remove duplicates and fix
 -- ============================================
-DROP POLICY IF EXISTS "Users can view deals" ON public.deals;
-DROP POLICY IF EXISTS "Users can manage deals" ON public.deals;
+DROP POLICY IF EXISTS "Users can view deals" ON public.cf_deals;
+DROP POLICY IF EXISTS "Users can manage deals" ON public.cf_deals;
 
+DROP POLICY IF EXISTS "Authenticated users can access deals" ON public.cf_deals;
 CREATE POLICY "Authenticated users can access deals"
-  ON public.deals FOR ALL
+  ON public.cf_deals FOR ALL
   TO authenticated
   USING (true)
   WITH CHECK (true);
@@ -86,6 +92,7 @@ CREATE POLICY "Authenticated users can access deals"
 DROP POLICY IF EXISTS "Users can read emails" ON public.emails;
 DROP POLICY IF EXISTS "Users can manage emails" ON public.emails;
 
+DROP POLICY IF EXISTS "Authenticated users can access emails" ON public.emails;
 CREATE POLICY "Authenticated users can access emails"
   ON public.emails FOR ALL
   TO authenticated
@@ -95,11 +102,12 @@ CREATE POLICY "Authenticated users can access emails"
 -- ============================================
 -- notes - Remove duplicates and fix
 -- ============================================
-DROP POLICY IF EXISTS "Users can read notes" ON public.notes;
-DROP POLICY IF EXISTS "Users can manage notes" ON public.notes;
+DROP POLICY IF EXISTS "Users can read notes" ON public.cf_notes;
+DROP POLICY IF EXISTS "Users can manage notes" ON public.cf_notes;
 
+DROP POLICY IF EXISTS "Authenticated users can access notes" ON public.cf_notes;
 CREATE POLICY "Authenticated users can access notes"
-  ON public.notes FOR ALL
+  ON public.cf_notes FOR ALL
   TO authenticated
   USING (true)
   WITH CHECK (true);
@@ -110,6 +118,7 @@ CREATE POLICY "Authenticated users can access notes"
 DROP POLICY IF EXISTS "Authenticated users can read playbooks" ON public.playbooks;
 DROP POLICY IF EXISTS "Authenticated users can manage playbooks" ON public.playbooks;
 
+DROP POLICY IF EXISTS "Authenticated users can access playbooks" ON public.playbooks;
 CREATE POLICY "Authenticated users can access playbooks"
   ON public.playbooks FOR ALL
   TO authenticated
@@ -119,11 +128,12 @@ CREATE POLICY "Authenticated users can access playbooks"
 -- ============================================
 -- tasks - Remove duplicates and fix
 -- ============================================
-DROP POLICY IF EXISTS "Users can read tasks" ON public.tasks;
-DROP POLICY IF EXISTS "Users can manage tasks" ON public.tasks;
+DROP POLICY IF EXISTS "Users can read tasks" ON public.cf_tasks;
+DROP POLICY IF EXISTS "Users can manage tasks" ON public.cf_tasks;
 
+DROP POLICY IF EXISTS "Authenticated users can access tasks" ON public.cf_tasks;
 CREATE POLICY "Authenticated users can access tasks"
-  ON public.tasks FOR ALL
+  ON public.cf_tasks FOR ALL
   TO authenticated
   USING (true)
   WITH CHECK (true);
@@ -135,6 +145,7 @@ DROP POLICY IF EXISTS "Anyone can view tooltip categories" ON public.tooltip_cat
 DROP POLICY IF EXISTS "Authenticated users can manage tooltip categories" ON public.tooltip_categories;
 DROP POLICY IF EXISTS "Authenticated users can read tooltip categories" ON public.tooltip_categories;
 
+DROP POLICY IF EXISTS "Authenticated users can access tooltip categories" ON public.tooltip_categories;
 CREATE POLICY "Authenticated users can access tooltip categories"
   ON public.tooltip_categories FOR ALL
   TO authenticated
@@ -148,6 +159,7 @@ DROP POLICY IF EXISTS "Anyone can view active tooltips" ON public.tooltip_config
 DROP POLICY IF EXISTS "Authenticated users can manage tooltip configs" ON public.tooltip_configurations;
 DROP POLICY IF EXISTS "Authenticated users can read tooltip configs" ON public.tooltip_configurations;
 
+DROP POLICY IF EXISTS "Authenticated users can access tooltip configs" ON public.tooltip_configurations;
 CREATE POLICY "Authenticated users can access tooltip configs"
   ON public.tooltip_configurations FOR ALL
   TO authenticated
@@ -162,6 +174,7 @@ DROP POLICY IF EXISTS "Authenticated users can insert outbound agents" ON public
 DROP POLICY IF EXISTS "Authenticated users can update outbound agents" ON public.outbound_agents;
 DROP POLICY IF EXISTS "Authenticated users can delete outbound agents" ON public.outbound_agents;
 
+DROP POLICY IF EXISTS "Authenticated users can access outbound agents" ON public.outbound_agents;
 CREATE POLICY "Authenticated users can access outbound agents"
   ON public.outbound_agents FOR ALL
   TO authenticated

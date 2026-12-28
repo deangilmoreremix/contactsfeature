@@ -35,7 +35,7 @@ export async function processPendingVideoJobs(limit = 5) {
 
       // Get contact with email
       const { data: contact, error: cErr } = await supabase
-        .from("contacts")
+        .from("cf_contacts")
         .select("*")
         .eq("id", job.contact_id)
         .single();

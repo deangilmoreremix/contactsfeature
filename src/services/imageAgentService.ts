@@ -183,7 +183,7 @@ class ImageAgentService {
   ): Promise<SavedImage[]> {
     try {
       let query = supabase
-        .from('generated_images')
+        .from('cf_generated_images')
         .select('*')
         .eq('metadata->>agent_id', agentId)
         .order('created_at', { ascending: false })
@@ -220,7 +220,7 @@ class ImageAgentService {
     try {
       // Get original image metadata
       const { data: originalImage, error: fetchError } = await supabase
-        .from('generated_images')
+        .from('cf_generated_images')
         .select('*')
         .eq('id', originalImageId)
         .single();

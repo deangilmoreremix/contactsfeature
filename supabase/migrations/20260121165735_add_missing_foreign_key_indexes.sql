@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: add missing foreign key indexes. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Add Missing Foreign Key Indexes
 
@@ -20,5 +21,5 @@ ON public.contact_journey_events(file_id);
 CREATE INDEX IF NOT EXISTS idx_video_jobs_contact_id 
 ON public.video_jobs(contact_id);
 
-CREATE INDEX IF NOT EXISTS idx_voice_jobs_contact_id 
-ON public.voice_jobs(contact_id);
+CREATE INDEX IF NOT EXISTS idx_cf_voice_jobs_contact_id 
+ON public.cf_voice_jobs(contact_id);

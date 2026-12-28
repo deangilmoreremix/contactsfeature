@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: optimize rls policies part1. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Optimize RLS Policies - Part 1: Core Tables
 
@@ -15,9 +16,9 @@
 */
 
 -- generated_images
-DROP POLICY IF EXISTS "Users can only access their own generated images" ON public.generated_images;
+DROP POLICY IF EXISTS "Users can only access their own generated images" ON public.cf_generated_images;
 CREATE POLICY "Users can only access their own generated images"
-  ON public.generated_images FOR ALL
+  ON public.cf_generated_images FOR ALL
   TO authenticated
   USING (user_id = (select auth.uid()))
   WITH CHECK (user_id = (select auth.uid()));
@@ -38,12 +39,14 @@ CREATE POLICY "Users can insert own email compositions"
   TO authenticated
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Users can update own email compositions" ON public.email_compositions;
 CREATE POLICY "Users can update own email compositions"
   ON public.email_compositions FOR UPDATE
   TO authenticated
   USING (user_id = (select auth.uid()))
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Users can delete own email compositions" ON public.email_compositions;
 CREATE POLICY "Users can delete own email compositions"
   ON public.email_compositions FOR DELETE
   TO authenticated
@@ -85,55 +88,59 @@ CREATE POLICY "Users can insert own templates"
   TO authenticated
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Users can update own non-default templates" ON public.email_templates;
 CREATE POLICY "Users can update own non-default templates"
   ON public.email_templates FOR UPDATE
   TO authenticated
   USING (user_id = (select auth.uid()) AND is_default = false)
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Users can delete own non-default templates" ON public.email_templates;
 CREATE POLICY "Users can delete own non-default templates"
   ON public.email_templates FOR DELETE
   TO authenticated
   USING (user_id = (select auth.uid()) AND is_default = false);
 
 -- contacts
-DROP POLICY IF EXISTS "Authenticated users can view their own contacts" ON public.contacts;
-DROP POLICY IF EXISTS "Authenticated users can insert their own contacts" ON public.contacts;
-DROP POLICY IF EXISTS "Authenticated users can update their own contacts" ON public.contacts;
-DROP POLICY IF EXISTS "Authenticated users can delete their own contacts" ON public.contacts;
+DROP POLICY IF EXISTS "Authenticated users can view their own contacts" ON public.cf_contacts;
+DROP POLICY IF EXISTS "Authenticated users can insert their own contacts" ON public.cf_contacts;
+DROP POLICY IF EXISTS "Authenticated users can update their own contacts" ON public.cf_contacts;
+DROP POLICY IF EXISTS "Authenticated users can delete their own contacts" ON public.cf_contacts;
 
 CREATE POLICY "Authenticated users can view their own contacts"
-  ON public.contacts FOR SELECT
+  ON public.cf_contacts FOR SELECT
   TO authenticated
   USING (user_id = (select auth.uid()));
 
 CREATE POLICY "Authenticated users can insert their own contacts"
-  ON public.contacts FOR INSERT
+  ON public.cf_contacts FOR INSERT
   TO authenticated
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Authenticated users can update their own contacts" ON public.cf_contacts;
 CREATE POLICY "Authenticated users can update their own contacts"
-  ON public.contacts FOR UPDATE
+  ON public.cf_contacts FOR UPDATE
   TO authenticated
   USING (user_id = (select auth.uid()))
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Authenticated users can delete their own contacts" ON public.cf_contacts;
 CREATE POLICY "Authenticated users can delete their own contacts"
-  ON public.contacts FOR DELETE
+  ON public.cf_contacts FOR DELETE
   TO authenticated
   USING (user_id = (select auth.uid()));
 
 -- ai_usage_logs
-DROP POLICY IF EXISTS "Users can insert their own AI usage logs" ON public.ai_usage_logs;
-DROP POLICY IF EXISTS "Users can read their own AI usage logs" ON public.ai_usage_logs;
+DROP POLICY IF EXISTS "Users can insert their own AI usage logs" ON public.cf_ai_usage_logs;
+DROP POLICY IF EXISTS "Users can read their own AI usage logs" ON public.cf_ai_usage_logs;
 
 CREATE POLICY "Users can insert their own AI usage logs"
-  ON public.ai_usage_logs FOR INSERT
+  ON public.cf_ai_usage_logs FOR INSERT
   TO authenticated
   WITH CHECK (user_id = (select auth.uid()));
 
 CREATE POLICY "Users can read their own AI usage logs"
-  ON public.ai_usage_logs FOR SELECT
+  ON public.cf_ai_usage_logs FOR SELECT
   TO authenticated
   USING (user_id = (select auth.uid()));
 
@@ -159,6 +166,7 @@ CREATE POLICY "Users can update their own playbooks"
   USING (user_id = (select auth.uid()))
   WITH CHECK (user_id = (select auth.uid()));
 
+DROP POLICY IF EXISTS "Users can delete their own playbooks" ON public.adaptive_playbooks;
 CREATE POLICY "Users can delete their own playbooks"
   ON public.adaptive_playbooks FOR DELETE
   TO authenticated

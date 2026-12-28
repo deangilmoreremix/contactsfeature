@@ -55,7 +55,7 @@ export async function handleInboundEmail(payload: InboundEmailPayload): Promise<
 async function findLeadByEmail(email: string): Promise<string | null> {
   try {
     const { data, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('id')
       .eq('email', email.toLowerCase().trim())
       .maybeSingle();

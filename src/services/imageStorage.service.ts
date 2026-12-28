@@ -32,8 +32,8 @@ export interface ImageUploadResult {
 }
 
 class ImageStorageService {
-  private readonly BUCKET_NAME = 'generated-images';
-  private readonly THUMBNAIL_BUCKET_NAME = 'generated-thumbnails';
+  private readonly BUCKET_NAME = 'cf-generated-images';
+  private readonly THUMBNAIL_BUCKET_NAME = 'cf-generated-thumbnails';
 
   /**
    * Initialize storage buckets (call this once during app setup)
@@ -147,7 +147,7 @@ class ImageStorageService {
       };
 
       const { data: savedImage, error: dbError } = await supabase
-        .from('generated_images')
+        .from('cf_generated_images')
         .insert(imageRecord)
         .select()
         .single();
@@ -188,7 +188,7 @@ class ImageStorageService {
       }
 
       const { data, error } = await supabase
-        .from('generated_images')
+        .from('cf_generated_images')
         .select('*')
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
@@ -217,7 +217,7 @@ class ImageStorageService {
 
       // Get image record first
       const { data: image, error: fetchError } = await supabase
-        .from('generated_images')
+        .from('cf_generated_images')
         .select('*')
         .eq('id', imageId)
         .eq('user_id', user.id)
@@ -236,7 +236,7 @@ class ImageStorageService {
 
       // Delete from database
       const { error: deleteError } = await supabase
-        .from('generated_images')
+        .from('cf_generated_images')
         .delete()
         .eq('id', imageId)
         .eq('user_id', user.id);
@@ -265,7 +265,7 @@ class ImageStorageService {
       }
 
       const { error } = await supabase
-        .from('generated_images')
+        .from('cf_generated_images')
         .update({
           metadata: updates,
           updated_at: new Date().toISOString()

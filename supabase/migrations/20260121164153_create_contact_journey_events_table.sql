@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create contact journey events table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Create Contact Journey Events Table
   
@@ -33,7 +34,7 @@
 -- Create contact_journey_events table
 CREATE TABLE IF NOT EXISTS contact_journey_events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  contact_id uuid NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
   user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   event_type text NOT NULL CHECK (event_type IN ('interaction', 'milestone', 'status_change', 'ai_insight', 'file_upload')),
   title text NOT NULL,
@@ -54,34 +55,37 @@ CREATE TABLE IF NOT EXISTS contact_journey_events (
 ALTER TABLE contact_journey_events ENABLE ROW LEVEL SECURITY;
 
 -- Policy: Users can view events for contacts they own
+DROP POLICY IF EXISTS "Users can view journey events for their contacts" ON contact_journey_events;
 CREATE POLICY "Users can view journey events for their contacts"
   ON contact_journey_events
   FOR SELECT
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM contacts
-      WHERE contacts.id = contact_journey_events.contact_id
-      AND contacts.user_id = auth.uid()
+      SELECT 1 FROM cf_contacts
+      WHERE cf_contacts.id = contact_journey_events.contact_id
+      AND cf_contacts.user_id = auth.uid()
     )
     OR user_id = auth.uid()
   );
 
 -- Policy: Users can insert events for contacts they own
+DROP POLICY IF EXISTS "Users can create journey events for their contacts" ON contact_journey_events;
 CREATE POLICY "Users can create journey events for their contacts"
   ON contact_journey_events
   FOR INSERT
   TO authenticated
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM contacts
-      WHERE contacts.id = contact_journey_events.contact_id
-      AND contacts.user_id = auth.uid()
+      SELECT 1 FROM cf_contacts
+      WHERE cf_contacts.id = contact_journey_events.contact_id
+      AND cf_contacts.user_id = auth.uid()
     )
     OR user_id = auth.uid()
   );
 
 -- Policy: Users can update their own events
+DROP POLICY IF EXISTS "Users can update their own journey events" ON contact_journey_events;
 CREATE POLICY "Users can update their own journey events"
   ON contact_journey_events
   FOR UPDATE
@@ -90,6 +94,7 @@ CREATE POLICY "Users can update their own journey events"
   WITH CHECK (user_id = auth.uid());
 
 -- Policy: Users can delete their own events
+DROP POLICY IF EXISTS "Users can delete their own journey events" ON contact_journey_events;
 CREATE POLICY "Users can delete their own journey events"
   ON contact_journey_events
   FOR DELETE

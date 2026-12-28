@@ -1,5 +1,6 @@
+-- [app: contactsfeature] SmartCRM migration: create agent runs table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 -- Create agent_runs table for logging agent execution history
-CREATE TABLE agent_runs (
+CREATE TABLE IF NOT EXISTS agent_runs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     agent_id TEXT NOT NULL,
     contact_id UUID,
@@ -16,8 +17,8 @@ CREATE TABLE agent_runs (
     completed_at TIMESTAMP WITH TIME ZONE,
 
     -- Foreign key constraints
-    FOREIGN KEY (contact_id) REFERENCES contacts(id) ON DELETE CASCADE,
-    FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE CASCADE,
+    FOREIGN KEY (contact_id) REFERENCES cf_contacts(id) ON DELETE CASCADE,
+    FOREIGN KEY (deal_id) REFERENCES cf_deals(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
 );
 
@@ -34,17 +35,21 @@ CREATE INDEX idx_agent_runs_created_at ON agent_runs(created_at DESC);
 
 -- RLS policies for user access
 -- Allow users to read their own agent runs
+DROP POLICY IF EXISTS "Users can read their own agent runs" ON agent_runs;
 CREATE POLICY "Users can read their own agent runs" ON agent_runs
     FOR SELECT USING (auth.uid() = user_id);
 
 -- Allow users to insert their own agent runs
+DROP POLICY IF EXISTS "Users can insert their own agent runs" ON agent_runs;
 CREATE POLICY "Users can insert their own agent runs" ON agent_runs
     FOR INSERT WITH CHECK (auth.uid() = user_id);
 
 -- Allow users to update their own agent runs
+DROP POLICY IF EXISTS "Users can update their own agent runs" ON agent_runs;
 CREATE POLICY "Users can update their own agent runs" ON agent_runs
     FOR UPDATE USING (auth.uid() = user_id);
 
 -- Allow service role to manage all agent runs (for background processing)
+DROP POLICY IF EXISTS "Service role can manage all agent runs" ON agent_runs;
 CREATE POLICY "Service role can manage all agent runs" ON agent_runs
     FOR ALL USING (auth.role() = 'service_role');

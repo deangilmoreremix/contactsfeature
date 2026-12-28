@@ -192,7 +192,7 @@ describe('contact-research', () => {
 
 describe('send-contact-email', () => {
   it('returns 428 email_key_required and sends nothing when the user has not connected email', async () => {
-    tables['contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
+    tables['cf_contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
     tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
     const { handler } = require(fnPath('send-contact-email.js'));
     const res = await handler(authed({ contact: { id: 'c1' }, templateId: 't1' }));
@@ -205,7 +205,7 @@ describe('send-contact-email', () => {
   it('does not read a platform-wide provider key', async () => {
     process.env['RESEND_API_KEY'] = 'platform-key';
     try {
-      tables['contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
+      tables['cf_contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
       tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
       const { handler } = require(fnPath('send-contact-email.js'));
       const res = await handler(authed({ contact: { id: 'c1' }, templateId: 't1' }));
@@ -224,7 +224,7 @@ describe('send-contact-email', () => {
 
   it('mails the address stored in the database, not one supplied by the client', async () => {
     connectEmail();
-    tables['contacts'] = { id: 'c1', name: 'Ada Lovelace', email: 'ada@real.example', company: 'Analytical' };
+    tables['cf_contacts'] = { id: 'c1', name: 'Ada Lovelace', email: 'ada@real.example', company: 'Analytical' };
     tables['email_templates'] = { id: 't1', subject: 'Hi {{first_name}}', body: 'Hello {{name}} at {{company}}' };
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'msg-1' }), text: async () => '' });
 
@@ -245,7 +245,7 @@ describe('send-contact-email', () => {
 
   it('sends through SendGrid when the user connected SendGrid', async () => {
     connectEmail('sendgrid');
-    tables['contacts'] = { id: 'c1', name: 'Ada Lovelace', email: 'ada@real.example' };
+    tables['cf_contacts'] = { id: 'c1', name: 'Ada Lovelace', email: 'ada@real.example' };
     tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
     fetchMock.mockResolvedValue({ ok: true, status: 202, headers: new Headers({ 'x-message-id': 'sg-1' }), json: async () => ({}), text: async () => '' });
     const { handler } = require(fnPath('send-contact-email.js'));
@@ -257,7 +257,7 @@ describe('send-contact-email', () => {
 
   it('reports a provider rejection without leaking the key', async () => {
     connectEmail();
-    tables['contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
+    tables['cf_contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
     tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
     fetchMock.mockResolvedValue({
       ok: false,
@@ -274,7 +274,7 @@ describe('send-contact-email', () => {
 
   it('flags a rejected API key so the UI asks the user to reconnect', async () => {
     connectEmail();
-    tables['contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
+    tables['cf_contacts'] = { id: 'c1', name: 'Ada', email: 'ada@real.example' };
     tables['email_templates'] = { id: 't1', subject: 'Hi', body: 'Hello' };
     fetchMock.mockResolvedValue({ ok: false, status: 401, json: async () => ({ message: 'API key is invalid' }), text: async () => '' });
     const { handler } = require(fnPath('send-contact-email.js'));
@@ -304,7 +304,7 @@ describe('playbooks-ai', () => {
   });
 
   it('returns the generated playbook', async () => {
-    tables['contacts'] = { id: 'c1', name: 'Ada', company: 'Analytical' };
+    tables['cf_contacts'] = { id: 'c1', name: 'Ada', company: 'Analytical' };
     fetchMock.mockResolvedValue(
       openAiReply({ top_scripts: ['s1'], objections: ['o1'], followups: ['f1'], summary: 'Sum' })
     );

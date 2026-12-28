@@ -70,7 +70,7 @@ exports.handler = withAiAuth(async (event, user) => {
   try {
     // Fetch contact with activities for context
     const { data: contactData, error: contactError } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('id', contact.id)
       .eq('user_id', user.id)
@@ -83,7 +83,7 @@ exports.handler = withAiAuth(async (event, user) => {
     let activities = [];
     if (includeActivities) {
       const { data: activitiesData } = await supabase
-        .from('activities')
+        .from('cf_activities')
         .select('*')
         .eq('contact_id', contact.id)
         .order('created_at', { ascending: false })
@@ -93,7 +93,7 @@ exports.handler = withAiAuth(async (event, user) => {
 
     // Fetch related deals
     const { data: deals } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .select('*')
       .eq('contact_id', contact.id)
       .order('created_at', { ascending: false })

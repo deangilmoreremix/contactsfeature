@@ -197,3 +197,37 @@ providers), and 3 mocked-browser tests (banner, connect with key never shown, di
 - Tests: `src/tests/netlify/crm-setup.test.ts` (6). SQL checked on a throwaway Postgres 16: both migrations apply
   twice cleanly; a failing workflow/opportunity insert leaves no product row; other users and anon see no rows and anon
   cannot execute the function.
+
+
+## Shared Supabase project: `cf_` tables and live migration (applied)
+
+The app's database is the shared "VideoRemix Product" project (`bzxohkrxcwodllketcpz`), which also hosts other apps.
+
+**Why a prefix.** Nine of this app's table names already existed there as other apps' tables, and four of them
+(`contacts`, `deals`, `activities`, `calendar_events`) had `open_all_*` policies (`USING (true)`) for `anon`.
+This app's versions are therefore `cf_contacts`, `cf_deals`, `cf_activities`, `cf_calendar_events`, `cf_tasks`,
+`cf_notes`, `cf_generated_images`, `cf_voice_jobs` and `cf_ai_usage_logs`. Every other table keeps its name.
+`src/tests/table-names-guard.test.ts` fails if code uses an old name as a table again. Generic helper functions
+(`update_updated_at_column` and similar) and every storage policy on `storage.objects` also carry a `cf_` prefix.
+
+**Dedicated buckets.** Three buckets with this app's names already belonged to other apps. This app uses
+`cf-contact-attachments` (private, owner-only, signed URLs), `cf-generated-images` and `cf-generated-thumbnails`
+(public, as before), plus its own `contact-files` (private).
+
+**Labelling.** Every migration file starts with `-- [app: contactsfeature]`; every table carries the comment
+`[app: contactsfeature] ...`; all 52 files are recorded in `supabase_migrations.schema_migrations` as
+`contactsfeature_<file name>`.
+
+**What was applied (2026-12-28).** All 52 files, in file-name order, one transaction each, after a read-only
+preflight (`scripts/db/preflight_live_collisions.sql`) found no name collisions. A before/after snapshot of the
+project's relations, columns, policies, functions, triggers, indexes, grants, buckets and row security showed
+0 objects removed and 0 changed; only this app's 69 tables, 9 functions, 4 buckets and 15 storage policies were
+added. The chain was also replayed twice on a throwaway Postgres first (all files ok both times).
+
+**Live checks.** All 69 tables have row security. The only always-true policies are two service-role policies and
+a read-only `agent_metadata` SELECT. `anon` has SELECT only on the two tooltip tables. `emails_contact_id_fkey`
+and `autopilot_state_lead_id_fkey` point at `cf_contacts`. The other app's `contacts` table is unchanged.
+
+**Not yet verified live.** Behaviour of the running app against these tables (no real user has signed in), RLS as
+a second real user, and storage uploads. `authenticated` still holds the default TRUNCATE grant on this app's
+tables. `supabase/schema.sql` and a few `scripts/*.sql` still use the old table names.

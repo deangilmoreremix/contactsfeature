@@ -9,7 +9,7 @@ const log = createLogger('inbound-email-webhook');
 
 async function findContactByEmail(fromEmail) {
   const { data } = await supabase
-    .from('contacts')
+    .from('cf_contacts')
     .select('*')
     .eq('email', fromEmail)
     .maybeSingle();
@@ -191,7 +191,7 @@ exports.handler = async (event) => {
         bodyLower.includes('call');
 
       if (isPositive) {
-        await supabase.from('contacts').update({
+        await supabase.from('cf_contacts').update({
           interestlevel: 'hot',
           status: 'prospect',
           updatedat: new Date().toISOString(),

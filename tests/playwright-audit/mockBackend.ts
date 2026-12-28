@@ -190,7 +190,7 @@ export async function installMocks(page: Page, options: MockOptions = {}) {
     await record(request);
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
     const path = new URL(request.url()).pathname;
-    if (path.endsWith('/contacts')) {
+    if (path.endsWith('/cf_contacts')) {
       if (request.method() === 'GET') {
         return json(route, contactRows, 200, { 'content-range': `0-${contactRows.length - 1}/${contactRows.length}` });
       }

@@ -35,7 +35,7 @@ Deno.serve(async (req: Request) => {
     let deal: unknown = null;
     if (hasDealId) {
       const { data, error: dealError } = await auth.supabase
-        .from("deals")
+        .from("cf_deals")
         .select("*")
         .eq("id", dealId)
         .maybeSingle();

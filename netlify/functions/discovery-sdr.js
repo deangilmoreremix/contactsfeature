@@ -22,7 +22,7 @@ exports.handler = withAiAuth(async (event, user) => {
 
   try {
     const { data: contact, error: contactError } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('id', contactId)
       .eq('user_id', user.id)
@@ -32,7 +32,7 @@ exports.handler = withAiAuth(async (event, user) => {
     if (!contact) return errorResponse(404, 'Contact not found');
 
     const { data: activities } = await supabase
-      .from('activities')
+      .from('cf_activities')
       .select('*')
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false })

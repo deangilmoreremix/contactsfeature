@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create sdr preferences and fix columns. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # SDR Preferences Tables and Column Fixes
 
@@ -92,19 +93,23 @@ CREATE INDEX IF NOT EXISTS idx_sdr_user_prefs_agent_id ON sdr_user_preferences(a
 
 ALTER TABLE sdr_user_preferences ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can select own sdr_user_preferences" ON sdr_user_preferences;
 CREATE POLICY "Users can select own sdr_user_preferences"
   ON sdr_user_preferences FOR SELECT TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can insert own sdr_user_preferences" ON sdr_user_preferences;
 CREATE POLICY "Users can insert own sdr_user_preferences"
   ON sdr_user_preferences FOR INSERT TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update own sdr_user_preferences" ON sdr_user_preferences;
 CREATE POLICY "Users can update own sdr_user_preferences"
   ON sdr_user_preferences FOR UPDATE TO authenticated
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete own sdr_user_preferences" ON sdr_user_preferences;
 CREATE POLICY "Users can delete own sdr_user_preferences"
   ON sdr_user_preferences FOR DELETE TO authenticated
   USING (auth.uid() = user_id);
@@ -131,19 +136,23 @@ CREATE INDEX IF NOT EXISTS idx_sdr_campaign_templates_public ON sdr_campaign_tem
 
 ALTER TABLE sdr_campaign_templates ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can select own sdr_campaign_templates" ON sdr_campaign_templates;
 CREATE POLICY "Users can select own sdr_campaign_templates"
   ON sdr_campaign_templates FOR SELECT TO authenticated
   USING (auth.uid() = user_id OR is_public = true);
 
+DROP POLICY IF EXISTS "Users can insert own sdr_campaign_templates" ON sdr_campaign_templates;
 CREATE POLICY "Users can insert own sdr_campaign_templates"
   ON sdr_campaign_templates FOR INSERT TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update own sdr_campaign_templates" ON sdr_campaign_templates;
 CREATE POLICY "Users can update own sdr_campaign_templates"
   ON sdr_campaign_templates FOR UPDATE TO authenticated
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete own sdr_campaign_templates" ON sdr_campaign_templates;
 CREATE POLICY "Users can delete own sdr_campaign_templates"
   ON sdr_campaign_templates FOR DELETE TO authenticated
   USING (auth.uid() = user_id);
@@ -170,19 +179,23 @@ CREATE INDEX IF NOT EXISTS idx_sdr_agent_perf_agent_id ON sdr_agent_performance(
 
 ALTER TABLE sdr_agent_performance ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can select own sdr_agent_performance" ON sdr_agent_performance;
 CREATE POLICY "Users can select own sdr_agent_performance"
   ON sdr_agent_performance FOR SELECT TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can insert own sdr_agent_performance" ON sdr_agent_performance;
 CREATE POLICY "Users can insert own sdr_agent_performance"
   ON sdr_agent_performance FOR INSERT TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update own sdr_agent_performance" ON sdr_agent_performance;
 CREATE POLICY "Users can update own sdr_agent_performance"
   ON sdr_agent_performance FOR UPDATE TO authenticated
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete own sdr_agent_performance" ON sdr_agent_performance;
 CREATE POLICY "Users can delete own sdr_agent_performance"
   ON sdr_agent_performance FOR DELETE TO authenticated
   USING (auth.uid() = user_id);
@@ -192,7 +205,7 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'contact_agent_settings' AND column_name = 'escalated_to_ae'
+    WHERE table_schema = 'public' AND table_name = 'contact_agent_settings' AND column_name = 'escalated_to_ae'
   ) THEN
     ALTER TABLE contact_agent_settings ADD COLUMN escalated_to_ae boolean DEFAULT false;
   END IF;
@@ -203,7 +216,7 @@ DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'contact_agent_settings' AND column_name = 'persona_id' AND is_nullable = 'NO'
+    WHERE table_schema = 'public' AND table_name = 'contact_agent_settings' AND column_name = 'persona_id' AND is_nullable = 'NO'
   ) THEN
     ALTER TABLE contact_agent_settings ALTER COLUMN persona_id DROP NOT NULL;
   END IF;
@@ -214,8 +227,11 @@ DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'contacts' AND column_name = 'autopilot_state'
+    WHERE table_schema = 'public' AND table_name = 'cf_contacts' AND column_name = 'autopilot_state'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'cf_contacts' AND column_name = 'pipeline_stage'
   ) THEN
-    ALTER TABLE contacts RENAME COLUMN autopilot_state TO pipeline_stage;
+    ALTER TABLE cf_contacts RENAME COLUMN autopilot_state TO pipeline_stage;
   END IF;
 END $$;

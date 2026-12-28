@@ -33,7 +33,7 @@ const handler = async (event, user) => {
 
     const supabase = getUserClient(event.headers?.authorization || event.headers?.Authorization);
 
-    const { data: contact, error: cErr } = await supabase.from('contacts').select('*').eq('id', contactId).maybeSingle();
+    const { data: contact, error: cErr } = await supabase.from('cf_contacts').select('*').eq('id', contactId).maybeSingle();
     if (cErr) throw new AiError(500, 'Could not load contact', cErr);
     if (!contact) throw new AiError(404, 'Contact not found');
     if (!EMAIL_RE.test(String(contact.email || ''))) throw new AiError(422, 'Contact has no valid email address');

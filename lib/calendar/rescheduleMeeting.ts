@@ -3,7 +3,7 @@ import { executeTool } from "../core/mcpExecutor";
 
 export async function rescheduleMeeting(eventId: string, newDatetime: string) {
   await supabase
-    .from("calendar_events")
+    .from("cf_calendar_events")
     .update({ scheduled_for: newDatetime })
     .eq("id", eventId);
 

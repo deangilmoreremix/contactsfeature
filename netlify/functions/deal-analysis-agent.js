@@ -24,7 +24,7 @@ exports.handler = withAiAuth(async (event, user) => {
 
   try {
     const { data: deal, error: dealError } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .select('*')
       .eq('id', dealId)
       .eq('user_id', user.id)
@@ -34,7 +34,7 @@ exports.handler = withAiAuth(async (event, user) => {
     if (!deal) return errorResponse(404, 'Deal not found');
 
     const { data: contact } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('id', deal.contact_id)
       .maybeSingle();

@@ -123,7 +123,7 @@ export default function GTMPromptHub() {
 
   const loadContacts = async () => {
     const { data } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('id, firstname, lastname, email, company, title')
       .order('created_at', { ascending: false })
       .limit(100);

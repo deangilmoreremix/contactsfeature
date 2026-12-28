@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create product drafts table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Create Product Drafts Table
 
@@ -31,7 +32,7 @@
 CREATE TABLE IF NOT EXISTS product_drafts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id uuid NOT NULL REFERENCES user_products(id) ON DELETE CASCADE,
-  contact_id uuid NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   draft_type text NOT NULL CHECK (draft_type IN ('email', 'call_script', 'sms', 'linkedin')),
   subject text,
@@ -58,18 +59,21 @@ CREATE INDEX IF NOT EXISTS idx_product_drafts_sent
 
 ALTER TABLE product_drafts ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can view their own drafts" ON product_drafts;
 CREATE POLICY "Users can view their own drafts"
   ON product_drafts
   FOR SELECT
   TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can create their own drafts" ON product_drafts;
 CREATE POLICY "Users can create their own drafts"
   ON product_drafts
   FOR INSERT
   TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update their own drafts" ON product_drafts;
 CREATE POLICY "Users can update their own drafts"
   ON product_drafts
   FOR UPDATE
@@ -77,6 +81,7 @@ CREATE POLICY "Users can update their own drafts"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete their own drafts" ON product_drafts;
 CREATE POLICY "Users can delete their own drafts"
   ON product_drafts
   FOR DELETE

@@ -28,7 +28,7 @@ exports.handler = withAiAuth(async (event, user) => {
 
     if (contactId) {
       const { data: contactData, error: contactError } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .select('*')
         .eq('id', contactId)
         .eq('user_id', user.id)

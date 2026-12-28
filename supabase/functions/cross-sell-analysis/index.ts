@@ -305,7 +305,7 @@ serve(async (req) => {
 
     // Log the analysis generation
     await supabaseClient
-      .from('ai_usage_logs')
+      .from('cf_ai_usage_logs')
       .insert({
         user_id: user.user.id,
         feature_used: 'cross-sell-analysis',

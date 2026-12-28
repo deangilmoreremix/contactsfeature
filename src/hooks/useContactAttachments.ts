@@ -1,6 +1,9 @@
 import { supabase } from '../../lib/supabase';
 import { logger } from '../../services/logger.service';
 
+const ATTACHMENTS_BUCKET = 'cf-contact-attachments';
+const SIGNED_URL_SECONDS = 3600;
+
 export interface ContactAttachment {
   id: string;
   contactId: string;
@@ -33,10 +36,12 @@ export function useContactAttachments(contactId: string | undefined) {
 
       if (fetchError) throw fetchError;
 
-      const withUrls = (data || []).map((att: any) => ({
-        ...att,
-        publicUrl: getPublicUrl(att.file_path)
-      }));
+      const withUrls = await Promise.all(
+        (data || []).map(async (att: any) => ({
+          ...att,
+          publicUrl: await getSignedUrl(att.file_path)
+        }))
+      );
 
       setAttachments(withUrls as ContactAttachment[]);
     } catch (err) {
@@ -48,12 +53,16 @@ export function useContactAttachments(contactId: string | undefined) {
     }
   };
 
-  const getPublicUrl = (filePath: string): string => {
-    const { data } = supabase.storage
-      .from('contact-attachments')
-      .getPublicUrl(filePath);
+  // The bucket is private: every read goes through a short-lived signed URL.
+  const getSignedUrl = async (filePath: string): Promise<string> => {
+    const { data, error: signError } = await supabase.storage
+      .from(ATTACHMENTS_BUCKET)
+      .createSignedUrl(filePath, SIGNED_URL_SECONDS);
 
-    return data.publicUrl;
+    if (signError || !data?.signedUrl) {
+      throw signError ?? new Error('Could not create a download link');
+    }
+    return data.signedUrl;
   };
 
   const uploadFile = async (file: File): Promise<ContactAttachment> => {
@@ -67,7 +76,7 @@ export function useContactAttachments(contactId: string | undefined) {
       const filePath = `${contactId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${fileExt}`;
 
       const { error: uploadError } = await supabase.storage
-        .from('contact-attachments')
+        .from(ATTACHMENTS_BUCKET)
         .upload(filePath, file, {
           cacheControl: '3600',
           upsert: false,
@@ -100,7 +109,7 @@ export function useContactAttachments(contactId: string | undefined) {
 
       const attachment = {
         ...data,
-        publicUrl: getPublicUrl(filePath)
+        publicUrl: await getSignedUrl(filePath)
       } as ContactAttachment;
 
       setAttachments(prev => [attachment, ...prev]);
@@ -120,7 +129,7 @@ export function useContactAttachments(contactId: string | undefined) {
     if (!confirm(`Delete ${attachment.fileName}?`)) return;
     try {
       const { error: storageError } = await supabase.storage
-        .from('contact-attachments')
+        .from(ATTACHMENTS_BUCKET)
         .remove([attachment.filePath]);
 
       if (storageError) throw storageError;
@@ -140,8 +149,9 @@ export function useContactAttachments(contactId: string | undefined) {
     }
   };
 
-  const downloadAttachment = (attachment: ContactAttachment) => {
-    const url = attachment.publicUrl || getPublicUrl(attachment.filePath);
+  const downloadAttachment = async (attachment: ContactAttachment) => {
+    // Sign again at click time: the link stored on the row may have expired.
+    const url = await getSignedUrl(attachment.filePath);
     const link = document.createElement('a');
     link.href = url;
     link.download = attachment.fileName;

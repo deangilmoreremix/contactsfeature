@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: fix function search paths. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Fix Function Search Paths
 
@@ -5,18 +6,18 @@
   All functions are updated with SET search_path = public for security.
 
   ## Functions Updated
-  - rpc_compute_deal_risk
-  - write_score
-  - update_view_preferences_updated_at
-  - update_updated_at_column
-  - update_tooltip_updated_at
-  - update_timestamp
-  - save_activity
-  - update_contact_status
+  - cf_rpc_compute_deal_risk
+  - cf_write_score
+  - cf_update_view_preferences_updated_at
+  - cf_update_updated_at_column
+  - cf_update_tooltip_updated_at
+  - cf_update_timestamp
+  - cf_save_activity
+  - cf_update_contact_status
 */
 
--- Fix rpc_compute_deal_risk function
-CREATE OR REPLACE FUNCTION public.rpc_compute_deal_risk(did uuid)
+-- Fix cf_rpc_compute_deal_risk function
+CREATE OR REPLACE FUNCTION public.cf_rpc_compute_deal_risk(did uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -30,29 +31,29 @@ BEGIN
     'updated_at', now()
   )
   INTO result
-  FROM deals
+  FROM cf_deals
   WHERE id = did;
   
   RETURN result;
 END;
 $$;
 
--- Fix write_score function
-CREATE OR REPLACE FUNCTION public.write_score(cid uuid, score integer)
+-- Fix cf_write_score function
+CREATE OR REPLACE FUNCTION public.cf_write_score(cid uuid, score integer)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  UPDATE contacts
+  UPDATE cf_contacts
   SET lead_score = score
   WHERE id = cid;
 END;
 $$;
 
--- Fix update_view_preferences_updated_at function
-CREATE OR REPLACE FUNCTION public.update_view_preferences_updated_at()
+-- Fix cf_update_view_preferences_updated_at function
+CREATE OR REPLACE FUNCTION public.cf_update_view_preferences_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -64,8 +65,8 @@ BEGIN
 END;
 $$;
 
--- Fix update_updated_at_column function
-CREATE OR REPLACE FUNCTION public.update_updated_at_column()
+-- Fix cf_update_updated_at_column function
+CREATE OR REPLACE FUNCTION public.cf_update_updated_at_column()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -77,8 +78,8 @@ BEGIN
 END;
 $$;
 
--- Fix update_tooltip_updated_at function
-CREATE OR REPLACE FUNCTION public.update_tooltip_updated_at()
+-- Fix cf_update_tooltip_updated_at function
+CREATE OR REPLACE FUNCTION public.cf_update_tooltip_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -90,8 +91,8 @@ BEGIN
 END;
 $$;
 
--- Fix update_timestamp function
-CREATE OR REPLACE FUNCTION public.update_timestamp()
+-- Fix cf_update_timestamp function
+CREATE OR REPLACE FUNCTION public.cf_update_timestamp()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -103,8 +104,8 @@ BEGIN
 END;
 $$;
 
--- Fix save_activity function
-CREATE OR REPLACE FUNCTION public.save_activity(contact_id uuid, activity jsonb)
+-- Fix cf_save_activity function
+CREATE OR REPLACE FUNCTION public.cf_save_activity(contact_id uuid, activity jsonb)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -116,15 +117,15 @@ BEGIN
 END;
 $$;
 
--- Fix update_contact_status function
-CREATE OR REPLACE FUNCTION public.update_contact_status(cid uuid, new_status text)
+-- Fix cf_update_contact_status function
+CREATE OR REPLACE FUNCTION public.cf_update_contact_status(cid uuid, new_status text)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  UPDATE contacts
+  UPDATE cf_contacts
   SET status = new_status
   WHERE id = cid;
 END;

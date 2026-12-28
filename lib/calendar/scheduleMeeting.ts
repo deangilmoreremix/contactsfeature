@@ -2,7 +2,7 @@ import { supabase } from "../core/supabaseClient";
 import { executeTool } from "../core/mcpExecutor";
 
 export async function scheduleMeeting(contactId: string, datetime: string) {
-  const { error } = await supabase.from("calendar_events").insert({
+  const { error } = await supabase.from("cf_calendar_events").insert({
     contact_id: contactId,
     scheduled_for: datetime,
     status: "scheduled"

@@ -4,7 +4,7 @@ import { updateDealRisk } from "./updateDealRisk";
 
 export async function recomputeAllDealRisks(limit = 50) {
   const { data, error } = await supabase
-    .from("deals")
+    .from("cf_deals")
     .select("id, stage")
     .neq("stage", "closed_won")
     .neq("stage", "closed_lost")

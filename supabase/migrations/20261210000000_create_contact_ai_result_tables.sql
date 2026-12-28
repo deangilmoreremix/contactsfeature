@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create contact ai result tables. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Contact AI result tables
 
@@ -19,7 +20,7 @@
 CREATE TABLE IF NOT EXISTS contact_insights (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
-  contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid REFERENCES cf_contacts(id) ON DELETE CASCADE,
   insight_type text,
   title text,
   description text,
@@ -55,7 +56,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS communication_optimizations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
-  contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid REFERENCES cf_contacts(id) ON DELETE CASCADE,
   optimization_type text,
   optimal_timing jsonb,
   communication_style jsonb,
@@ -88,7 +89,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS deal_health_analyses (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
-  deal_id uuid REFERENCES deals(id) ON DELETE CASCADE,
+  deal_id uuid REFERENCES cf_deals(id) ON DELETE CASCADE,
   analysis_depth text,
   health_score numeric,
   risk_level text,
@@ -122,7 +123,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS discovery_questions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
-  contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid REFERENCES cf_contacts(id) ON DELETE CASCADE,
   question_type text,
   questions jsonb,
   meeting_context text,
@@ -153,7 +154,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS sales_forecasts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
-  contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid REFERENCES cf_contacts(id) ON DELETE CASCADE,
   prediction_type text,
   timeframe text,
   conversion_probability numeric,
@@ -187,7 +188,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS lead_nurturing_strategies (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
-  contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid REFERENCES cf_contacts(id) ON DELETE CASCADE,
   nurture_strategy text,
   nurture_sequence jsonb,
   content_calendar jsonb,

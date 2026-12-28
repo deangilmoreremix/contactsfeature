@@ -33,7 +33,7 @@ export function RecordPicker({ isOpen, onClose, onSelect, title = 'Select Contac
     setLoading(true);
     try {
       let dbQuery = supabase
-        .from('contacts')
+        .from('cf_contacts')
         .select('*')
         .or(`name.ilike.%${trimmed}%,email.ilike.%${trimmed}%,company.ilike.%${trimmed}%,title.ilike.%${trimmed}%`)
         .order('created_at', { ascending: false })

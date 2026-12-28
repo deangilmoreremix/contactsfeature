@@ -36,7 +36,7 @@ export function useContactPicker({ isOpen, onClose, onSelect, filterFn }: Contac
     setLoading(true);
     try {
       const { data, error } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .select('*')
         .or(`name.ilike.%${trimmed}%,email.ilike.%${trimmed}%,company.ilike.%${trimmed}%,title.ilike.%${trimmed}%`)
         .order('created_at', { ascending: false })

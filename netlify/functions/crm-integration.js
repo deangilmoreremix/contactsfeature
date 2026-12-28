@@ -163,7 +163,7 @@ async function createSetup(db, user, body) {
   if (!w) throw new AiError(400, 'workflow is required');
   // user_id is not sent: the function takes it from auth.uid() under the caller's JWT.
   const withoutUser = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'user_id'));
-  const { data, error } = await db.rpc('create_crm_setup', {
+  const { data, error } = await db.rpc('cf_create_crm_setup', {
     p_product: withoutUser(productRow(user, body)),
     p_opportunity: withoutUser(opportunityFields(user, o)),
     p_workflow: withoutUser(workflowFields(user, w)),

@@ -337,7 +337,7 @@ class ContactAPIService {
       // Use Supabase
       logger.info('Using Supabase for contact creation');
       const { data, error } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .insert([toDbRow(sanitized)])
         .select()
         .maybeSingle();
@@ -432,7 +432,7 @@ class ContactAPIService {
       logger.info('Using Supabase for contact update');
       try {
         const { data, error } = await supabase
-          .from('contacts')
+          .from('cf_contacts')
           .update(toDbRow(sanitized))
           .eq('id', contactId)
           .select()
@@ -486,7 +486,7 @@ class ContactAPIService {
       this.saveLocalContacts(remaining);
     } else {
       const { data, error } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .delete()
         .in('id', contactIds)
         .select('id');
@@ -517,7 +517,7 @@ class ContactAPIService {
         throw new Error('Not authenticated. Please sign in and try again.');
       }
       const { error } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .delete()
         .eq('user_id', session.user.id);
 
@@ -598,7 +598,7 @@ class ContactAPIService {
       logger.info('Using Supabase for contacts list');
 
       let query = supabase
-        .from('contacts')
+        .from('cf_contacts')
         .select('*', { count: 'exact' });
 
       // Apply filters to query
@@ -820,7 +820,7 @@ class ContactAPIService {
       // Use Supabase
       logger.info('Using Supabase for batch contact creation');
       const { data, error } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .insert(validatedContacts.map(toDbRow))
         .select();
 

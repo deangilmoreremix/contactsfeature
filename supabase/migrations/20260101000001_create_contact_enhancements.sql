@@ -1,9 +1,10 @@
+-- [app: contactsfeature] SmartCRM migration: create contact enhancements. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 -- Twenty CRM Feature Port: Contact Enhancements
 -- Creates tables for custom fields, attachments, timeline, and view presets
 -- Compatible with Supabase + SmartCRM stack
 
 -- Enable UUID extension if not already enabled
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;
 
 -- Custom field definitions
 CREATE TABLE IF NOT EXISTS custom_field_definitions (
@@ -27,7 +28,7 @@ CREATE TABLE IF NOT EXISTS custom_field_definitions (
 -- Custom field values per contact
 CREATE TABLE IF NOT EXISTS custom_field_values (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  contact_id UUID NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id UUID NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
   field_id UUID NOT NULL REFERENCES custom_field_definitions(id) ON DELETE CASCADE,
   value JSONB,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -39,7 +40,7 @@ CREATE TABLE IF NOT EXISTS custom_field_values (
 -- Contact attachments (polymorphic storage)
 CREATE TABLE IF NOT EXISTS contact_attachments (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  contact_id UUID NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id UUID NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
   file_name TEXT NOT NULL,
   file_path TEXT NOT NULL,
   file_size INTEGER,
@@ -52,7 +53,7 @@ CREATE TABLE IF NOT EXISTS contact_attachments (
 -- Contact activity timeline
 CREATE TABLE IF NOT EXISTS contact_timeline (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  contact_id UUID NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id UUID NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
   activity_type TEXT NOT NULL,
   description TEXT NOT NULL,
   metadata JSONB,
@@ -120,49 +121,69 @@ ALTER TABLE kanban_configs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE view_preferences ENABLE ROW LEVEL SECURITY;
 
 -- RLS Policies
+DROP POLICY IF EXISTS "Users can manage their own custom field definitions" ON custom_field_definitions;
 CREATE POLICY "Users can manage their own custom field definitions" ON custom_field_definitions
   FOR ALL USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can manage their own custom field values" ON custom_field_values;
 CREATE POLICY "Users can manage their own custom field values" ON custom_field_values
   FOR ALL USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can manage their own attachments" ON contact_attachments;
 CREATE POLICY "Users can manage their own attachments" ON contact_attachments
   FOR ALL USING (auth.uid() = uploaded_by);
 
+DROP POLICY IF EXISTS "Users can view timeline for their contacts" ON contact_timeline;
 CREATE POLICY "Users can view timeline for their contacts" ON contact_timeline
   FOR SELECT USING (
     EXISTS (
-      SELECT 1 FROM contacts c
+      SELECT 1 FROM cf_contacts c
       WHERE c.id = contact_timeline.contact_id
     )
   );
 
+DROP POLICY IF EXISTS "Users can manage their own view presets" ON view_presets;
 CREATE POLICY "Users can manage their own view presets" ON view_presets
   FOR ALL USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can manage their own kanban configs" ON kanban_configs;
 CREATE POLICY "Users can manage their own kanban configs" ON kanban_configs
   FOR ALL USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can manage their own view preferences" ON view_preferences;
 CREATE POLICY "Users can manage their own view preferences" ON view_preferences
   FOR ALL USING (auth.uid() = user_id);
 
--- Storage bucket for contact attachments
+-- Storage bucket for contact attachments. Dedicated to this app and PRIVATE: the shared project already has
+-- a bucket called contact-attachments that belongs to another app, which this chain must not read or alter.
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES ('contact-attachments', 'contact-attachments', true, 52428800, ARRAY['image/*', 'application/pdf', 'text/*', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
+VALUES ('cf-contact-attachments', 'cf-contact-attachments', false, 52428800, ARRAY['image/*', 'application/pdf', 'text/*', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
 ON CONFLICT (id) DO NOTHING;
 
--- Storage policies
-CREATE POLICY "Public can view contact attachments" ON storage.objects
-  FOR SELECT USING (bucket_id = 'contact-attachments');
-
-CREATE POLICY "Authenticated users can upload contact attachments" ON storage.objects
-  FOR INSERT WITH CHECK (
-    bucket_id = 'contact-attachments' 
-    AND auth.role() = 'authenticated'
+-- Storage policies: object path is <contact id>/<file>; only the owner of that contact may touch it.
+DROP POLICY IF EXISTS cf_contact_attachments_select_own ON storage.objects;
+CREATE POLICY cf_contact_attachments_select_own ON storage.objects
+  FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'cf-contact-attachments'
+    AND EXISTS (SELECT 1 FROM public.cf_contacts c
+                WHERE c.id::text = (storage.foldername(name))[1] AND c.user_id = (select auth.uid()))
   );
 
-CREATE POLICY "Users can delete their own attachments" ON storage.objects
-  FOR DELETE USING (
-    bucket_id = 'contact-attachments' 
-    AND auth.uid()::text = (storage.objects.metadata->>'uploaded_by')::text
+DROP POLICY IF EXISTS cf_contact_attachments_insert_own ON storage.objects;
+CREATE POLICY cf_contact_attachments_insert_own ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'cf-contact-attachments'
+    AND EXISTS (SELECT 1 FROM public.cf_contacts c
+                WHERE c.id::text = (storage.foldername(name))[1] AND c.user_id = (select auth.uid()))
+  );
+
+DROP POLICY IF EXISTS cf_contact_attachments_delete_own ON storage.objects;
+CREATE POLICY cf_contact_attachments_delete_own ON storage.objects
+  FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'cf-contact-attachments'
+    AND EXISTS (SELECT 1 FROM public.cf_contacts c
+                WHERE c.id::text = (storage.foldername(name))[1] AND c.user_id = (select auth.uid()))
   );

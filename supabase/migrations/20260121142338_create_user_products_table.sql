@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create user products table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Create User Products Table
 
@@ -62,18 +63,21 @@ CREATE INDEX IF NOT EXISTS idx_user_products_category ON user_products(category)
 
 ALTER TABLE user_products ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can view their own products" ON user_products;
 CREATE POLICY "Users can view their own products"
   ON user_products
   FOR SELECT
   TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can create their own products" ON user_products;
 CREATE POLICY "Users can create their own products"
   ON user_products
   FOR INSERT
   TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update their own products" ON user_products;
 CREATE POLICY "Users can update their own products"
   ON user_products
   FOR UPDATE
@@ -81,6 +85,7 @@ CREATE POLICY "Users can update their own products"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete their own products" ON user_products;
 CREATE POLICY "Users can delete their own products"
   ON user_products
   FOR DELETE

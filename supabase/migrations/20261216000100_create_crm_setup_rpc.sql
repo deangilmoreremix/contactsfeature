@@ -1,8 +1,9 @@
+-- [app: contactsfeature] SmartCRM migration: create crm setup rpc. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Atomic CRM setup (product + opportunity + workflow)
 
   1. New function
-    - `public.create_crm_setup(p_product jsonb, p_opportunity jsonb, p_workflow jsonb) RETURNS jsonb`
+    - `public.cf_create_crm_setup(p_product jsonb, p_opportunity jsonb, p_workflow jsonb) RETURNS jsonb`
       inserts one `crm_products` row, one `crm_sales_opportunities` row (linked to the new product)
       and one `crm_automated_workflows` row (linked to the new opportunity) in a single statement
       transaction. If any insert fails, nothing is kept (no half-created CRM setup).
@@ -14,7 +15,7 @@
     - Input shape and limits are validated by the `crm-integration` Netlify function before the call.
 */
 
-CREATE OR REPLACE FUNCTION public.create_crm_setup(
+CREATE OR REPLACE FUNCTION public.cf_create_crm_setup(
   p_product jsonb,
   p_opportunity jsonb,
   p_workflow jsonb
@@ -71,5 +72,5 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.create_crm_setup(jsonb, jsonb, jsonb) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.create_crm_setup(jsonb, jsonb, jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.cf_create_crm_setup(jsonb, jsonb, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cf_create_crm_setup(jsonb, jsonb, jsonb) TO authenticated;

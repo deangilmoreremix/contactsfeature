@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create product ai intelligence tables. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # AI-Enhanced Product Intelligence Schema
 
@@ -68,56 +69,56 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'product_contact_matches' AND column_name = 'ai_confidence'
+    WHERE table_schema = 'public' AND table_name = 'product_contact_matches' AND column_name = 'ai_confidence'
   ) THEN
     ALTER TABLE product_contact_matches ADD COLUMN ai_confidence numeric(5,2) DEFAULT 0;
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'product_contact_matches' AND column_name = 'ai_reasoning'
+    WHERE table_schema = 'public' AND table_name = 'product_contact_matches' AND column_name = 'ai_reasoning'
   ) THEN
     ALTER TABLE product_contact_matches ADD COLUMN ai_reasoning text;
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'product_contact_matches' AND column_name = 'ai_enrichment_data'
+    WHERE table_schema = 'public' AND table_name = 'product_contact_matches' AND column_name = 'ai_enrichment_data'
   ) THEN
     ALTER TABLE product_contact_matches ADD COLUMN ai_enrichment_data jsonb DEFAULT '{}';
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'product_contact_matches' AND column_name = 'ai_talking_points'
+    WHERE table_schema = 'public' AND table_name = 'product_contact_matches' AND column_name = 'ai_talking_points'
   ) THEN
     ALTER TABLE product_contact_matches ADD COLUMN ai_talking_points jsonb DEFAULT '[]';
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'product_contact_matches' AND column_name = 'ai_objections'
+    WHERE table_schema = 'public' AND table_name = 'product_contact_matches' AND column_name = 'ai_objections'
   ) THEN
     ALTER TABLE product_contact_matches ADD COLUMN ai_objections jsonb DEFAULT '[]';
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'product_contact_matches' AND column_name = 'predicted_conversion'
+    WHERE table_schema = 'public' AND table_name = 'product_contact_matches' AND column_name = 'predicted_conversion'
   ) THEN
     ALTER TABLE product_contact_matches ADD COLUMN predicted_conversion numeric(5,2) DEFAULT 0;
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'product_contact_matches' AND column_name = 'optimal_outreach_time'
+    WHERE table_schema = 'public' AND table_name = 'product_contact_matches' AND column_name = 'optimal_outreach_time'
   ) THEN
     ALTER TABLE product_contact_matches ADD COLUMN optimal_outreach_time text;
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'product_contact_matches' AND column_name = 'ai_processed_at'
+    WHERE table_schema = 'public' AND table_name = 'product_contact_matches' AND column_name = 'ai_processed_at'
   ) THEN
     ALTER TABLE product_contact_matches ADD COLUMN ai_processed_at timestamptz;
   END IF;
@@ -128,18 +129,21 @@ ALTER TABLE product_ai_suggestions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE product_ai_enrichments ENABLE ROW LEVEL SECURITY;
 
 -- RLS Policies for product_ai_suggestions
+DROP POLICY IF EXISTS "Users can view own AI suggestions" ON product_ai_suggestions;
 CREATE POLICY "Users can view own AI suggestions"
   ON product_ai_suggestions
   FOR SELECT
   TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can insert own AI suggestions" ON product_ai_suggestions;
 CREATE POLICY "Users can insert own AI suggestions"
   ON product_ai_suggestions
   FOR INSERT
   TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update own AI suggestions" ON product_ai_suggestions;
 CREATE POLICY "Users can update own AI suggestions"
   ON product_ai_suggestions
   FOR UPDATE
@@ -147,6 +151,7 @@ CREATE POLICY "Users can update own AI suggestions"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete own AI suggestions" ON product_ai_suggestions;
 CREATE POLICY "Users can delete own AI suggestions"
   ON product_ai_suggestions
   FOR DELETE
@@ -154,18 +159,21 @@ CREATE POLICY "Users can delete own AI suggestions"
   USING (auth.uid() = user_id);
 
 -- RLS Policies for product_ai_enrichments
+DROP POLICY IF EXISTS "Users can view own AI enrichments" ON product_ai_enrichments;
 CREATE POLICY "Users can view own AI enrichments"
   ON product_ai_enrichments
   FOR SELECT
   TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can insert own AI enrichments" ON product_ai_enrichments;
 CREATE POLICY "Users can insert own AI enrichments"
   ON product_ai_enrichments
   FOR INSERT
   TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update own AI enrichments" ON product_ai_enrichments;
 CREATE POLICY "Users can update own AI enrichments"
   ON product_ai_enrichments
   FOR UPDATE
@@ -173,6 +181,7 @@ CREATE POLICY "Users can update own AI enrichments"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete own AI enrichments" ON product_ai_enrichments;
 CREATE POLICY "Users can delete own AI enrichments"
   ON product_ai_enrichments
   FOR DELETE

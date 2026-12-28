@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create gtm prompt hub tables. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 -- GTM Prompt Hub Database Tables
 -- Custom prompts and generation logs for the Prompt Hub feature
 
@@ -24,8 +25,8 @@ CREATE TABLE IF NOT EXISTS prompt_generation_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   prompt_id TEXT,
-  contact_id UUID REFERENCES contacts(id) ON DELETE SET NULL,
-  deal_id UUID REFERENCES deals(id) ON DELETE SET NULL,
+  contact_id UUID REFERENCES cf_contacts(id) ON DELETE SET NULL,
+  deal_id UUID REFERENCES cf_deals(id) ON DELETE SET NULL,
   success BOOLEAN DEFAULT true,
   error_message TEXT,
   tokens_used INTEGER DEFAULT 0,
@@ -72,7 +73,7 @@ CREATE INDEX IF NOT EXISTS idx_prompt_logs_created_at ON prompt_generation_logs(
 CREATE INDEX IF NOT EXISTS idx_prompt_logs_prompt_id ON prompt_generation_logs(prompt_id);
 
 -- Add updated_at trigger function
-CREATE OR REPLACE FUNCTION update_updated_at_column()
+CREATE OR REPLACE FUNCTION cf_update_updated_at_column()
 RETURNS TRIGGER AS $$
 BEGIN
   NEW.updated_at = NOW();
@@ -85,8 +86,8 @@ DROP TRIGGER IF EXISTS update_custom_prompts_updated_at ON custom_prompts;
 CREATE TRIGGER update_custom_prompts_updated_at
   BEFORE UPDATE ON custom_prompts
   FOR EACH ROW
-  EXECUTE FUNCTION update_updated_at_column();
+  EXECUTE FUNCTION cf_update_updated_at_column();
 
 -- Comments
-COMMENT ON TABLE custom_prompts IS 'User-created custom prompts for AI content generation';
-COMMENT ON TABLE prompt_generation_logs IS 'Log of AI content generations for analytics';
+COMMENT ON TABLE custom_prompts IS '[app: contactsfeature] User-created custom prompts for AI content generation';
+COMMENT ON TABLE prompt_generation_logs IS '[app: contactsfeature] Log of AI content generations for analytics';

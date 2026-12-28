@@ -43,7 +43,7 @@ export const ContactSalesIntelligenceTab: React.FC<ContactSalesIntelligenceTabPr
     setDealLoading(true);
     void (async () => {
       const { data, error } = await supabase
-        .from('deals')
+        .from('cf_deals')
         .select('id, stage, value, updated_at')
         .eq('contact_id', contact.id)
         .order('updated_at', { ascending: false })

@@ -9,7 +9,7 @@ export async function queueVoiceJob(payload: VoiceJobPayload) {
   const { contact_id, script } = payload;
 
   const { data, error } = await supabase
-    .from("voice_jobs")
+    .from("cf_voice_jobs")
     .insert({
       contact_id,
       script,

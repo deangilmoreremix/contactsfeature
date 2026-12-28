@@ -4,7 +4,7 @@ import { AutopilotState } from "./state";
 
 export async function getContactAndDeal(contactId: string) {
   const { data: contact, error: cErr } = await supabase
-    .from("contacts")
+    .from("cf_contacts")
     .select("*")
     .eq("id", contactId)
     .maybeSingle();
@@ -15,7 +15,7 @@ export async function getContactAndDeal(contactId: string) {
   }
 
   const { data: deal, error: dErr } = await supabase
-    .from("deals")
+    .from("cf_deals")
     .select("*")
     .eq("contact_id", contactId)
     .maybeSingle();
@@ -32,7 +32,7 @@ export async function updateAutopilotState(
   newState: AutopilotState
 ) {
   const { error } = await supabase
-    .from("contacts")
+    .from("cf_contacts")
     .update({ autopilot_state: newState })
     .eq("id", contactId);
 

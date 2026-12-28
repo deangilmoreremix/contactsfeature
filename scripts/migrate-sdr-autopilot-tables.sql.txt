@@ -62,7 +62,7 @@ CREATE POLICY "Users can access agent threads for their leads"
     ON agent_threads FOR ALL
     USING (
         EXISTS (
-            SELECT 1 FROM contacts c
+            SELECT 1 FROM cf_contacts c
             WHERE c.id = agent_threads.lead_id
             AND c.created_by = auth.uid()::text
         )
@@ -73,7 +73,7 @@ CREATE POLICY "Users can access autopilot state for their leads"
     ON autopilot_state FOR ALL
     USING (
         EXISTS (
-            SELECT 1 FROM contacts c
+            SELECT 1 FROM cf_contacts c
             WHERE c.id = autopilot_state.lead_id
             AND c.created_by = auth.uid()::text
         )
@@ -108,7 +108,7 @@ SELECT
     a.updated_at as last_updated,
     t.thread_id
 FROM autopilot_state a
-LEFT JOIN contacts c ON c.id = a.lead_id
+LEFT JOIN cf_contacts c ON c.id = a.lead_id
 LEFT JOIN agent_threads t ON t.lead_id = a.lead_id AND t.agent_type = 'sdr_autopilot'
 WHERE a.agent_type = 'sdr_autopilot'
 ORDER BY a.updated_at DESC;

@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create outbound agents tables. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 -- Create outbound_agents table
 CREATE TABLE IF NOT EXISTS outbound_agents (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -34,5 +35,7 @@ ALTER TABLE outbound_agents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contact_agent_settings ENABLE ROW LEVEL SECURITY;
 
 -- Create policies
+DROP POLICY IF EXISTS "Allow all operations on outbound_agents" ON outbound_agents;
 CREATE POLICY "Allow all operations on outbound_agents" ON outbound_agents FOR ALL USING (true);
+DROP POLICY IF EXISTS "Allow all operations on contact_agent_settings" ON contact_agent_settings;
 CREATE POLICY "Allow all operations on contact_agent_settings" ON contact_agent_settings FOR ALL USING (true);

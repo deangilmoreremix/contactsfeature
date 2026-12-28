@@ -239,7 +239,7 @@ class AgentFramework {
       // Load contact data
       if (contactId) {
         const { data: contact } = await supabase
-          .from('contacts')
+          .from('cf_contacts')
           .select('*')
           .eq('id', contactId)
           .single();
@@ -249,7 +249,7 @@ class AgentFramework {
       // Load deal data
       if (dealId) {
         const { data: deal } = await supabase
-          .from('deals')
+          .from('cf_deals')
           .select('*')
           .eq('id', dealId)
           .single();

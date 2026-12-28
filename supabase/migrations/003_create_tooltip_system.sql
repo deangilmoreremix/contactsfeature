@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create tooltip system. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Tooltip System Database Schema
 
@@ -69,51 +70,59 @@ ALTER TABLE tooltip_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tooltip_configurations ENABLE ROW LEVEL SECURITY;
 
 -- RLS Policies for tooltip_categories
+DROP POLICY IF EXISTS "Anyone can view tooltip categories" ON tooltip_categories;
 CREATE POLICY "Anyone can view tooltip categories"
   ON tooltip_categories FOR SELECT
   TO public
   USING (true);
 
+DROP POLICY IF EXISTS "Authenticated users can insert tooltip categories" ON tooltip_categories;
 CREATE POLICY "Authenticated users can insert tooltip categories"
   ON tooltip_categories FOR INSERT
   TO authenticated
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can update tooltip categories" ON tooltip_categories;
 CREATE POLICY "Authenticated users can update tooltip categories"
   ON tooltip_categories FOR UPDATE
   TO authenticated
   USING (true)
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can delete tooltip categories" ON tooltip_categories;
 CREATE POLICY "Authenticated users can delete tooltip categories"
   ON tooltip_categories FOR DELETE
   TO authenticated
   USING (true);
 
 -- RLS Policies for tooltip_configurations
+DROP POLICY IF EXISTS "Anyone can view active tooltips" ON tooltip_configurations;
 CREATE POLICY "Anyone can view active tooltips"
   ON tooltip_configurations FOR SELECT
   TO public
   USING (is_active = true);
 
+DROP POLICY IF EXISTS "Authenticated users can insert tooltips" ON tooltip_configurations;
 CREATE POLICY "Authenticated users can insert tooltips"
   ON tooltip_configurations FOR INSERT
   TO authenticated
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can update tooltips" ON tooltip_configurations;
 CREATE POLICY "Authenticated users can update tooltips"
   ON tooltip_configurations FOR UPDATE
   TO authenticated
   USING (true)
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can delete tooltips" ON tooltip_configurations;
 CREATE POLICY "Authenticated users can delete tooltips"
   ON tooltip_configurations FOR DELETE
   TO authenticated
   USING (true);
 
 -- Function to update updated_at timestamp
-CREATE OR REPLACE FUNCTION update_tooltip_updated_at()
+CREATE OR REPLACE FUNCTION cf_update_tooltip_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
   NEW.updated_at = now();
@@ -126,7 +135,7 @@ DROP TRIGGER IF EXISTS trigger_update_tooltip_timestamp ON tooltip_configuration
 CREATE TRIGGER trigger_update_tooltip_timestamp
   BEFORE UPDATE ON tooltip_configurations
   FOR EACH ROW
-  EXECUTE FUNCTION update_tooltip_updated_at();
+  EXECUTE FUNCTION cf_update_tooltip_updated_at();
 
 -- Seed tooltip categories
 INSERT INTO tooltip_categories (category_name, category_description, display_order) VALUES

@@ -35,7 +35,7 @@ async function processQueue({ ownerId } = {}) {
 
   let query = supabase
     .from('emails')
-    .select('*, contacts!emails_contact_id_fkey(firstname, name, email, company)')
+    .select('*, cf_contacts!emails_contact_id_fkey(firstname, name, email, company)')
     .eq('status', 'queued')
     .or(`scheduled_for.is.null,scheduled_for.lte.${now}`)
     .lt('send_attempts', MAX_RETRIES)

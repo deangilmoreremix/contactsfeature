@@ -46,7 +46,7 @@ async function cleanupOldThreads(daysOld, userId) {
   cutoffDate.setDate(cutoffDate.getDate() - daysOld);
 
   const { data: ownContacts, error: ownError } = await supabase
-    .from('contacts')
+    .from('cf_contacts')
     .select('id')
     .eq('user_id', userId);
   if (ownError) throw new Error('Failed to load contacts');
@@ -121,7 +121,7 @@ exports.handler = async (event) => {
         return { statusCode: 400, headers: corsHeaders, body: JSON.stringify({ error: 'leadId is required' }) };
       }
       const { data: ownedContact } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .select('id')
         .eq('id', leadId)
         .eq('user_id', user.id)

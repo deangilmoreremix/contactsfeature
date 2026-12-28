@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create ai usage logs table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Create AI Usage Logs Table
 
@@ -27,7 +28,7 @@
     - Index on feature for analytics
 */
 
-CREATE TABLE IF NOT EXISTS ai_usage_logs (
+CREATE TABLE IF NOT EXISTS cf_ai_usage_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
   feature text NOT NULL,
@@ -42,20 +43,22 @@ CREATE TABLE IF NOT EXISTS ai_usage_logs (
   created_at timestamptz DEFAULT now()
 );
 
-ALTER TABLE ai_usage_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cf_ai_usage_logs ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can insert their own AI usage logs" ON cf_ai_usage_logs;
 CREATE POLICY "Users can insert their own AI usage logs"
-  ON ai_usage_logs
+  ON cf_ai_usage_logs
   FOR INSERT
   TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can read their own AI usage logs" ON cf_ai_usage_logs;
 CREATE POLICY "Users can read their own AI usage logs"
-  ON ai_usage_logs
+  ON cf_ai_usage_logs
   FOR SELECT
   TO authenticated
   USING (auth.uid() = user_id);
 
-CREATE INDEX IF NOT EXISTS idx_ai_usage_logs_user_id ON ai_usage_logs(user_id);
-CREATE INDEX IF NOT EXISTS idx_ai_usage_logs_created_at ON ai_usage_logs(created_at);
-CREATE INDEX IF NOT EXISTS idx_ai_usage_logs_feature ON ai_usage_logs(feature);
+CREATE INDEX IF NOT EXISTS idx_cf_ai_usage_logs_user_id ON cf_ai_usage_logs(user_id);
+CREATE INDEX IF NOT EXISTS idx_cf_ai_usage_logs_created_at ON cf_ai_usage_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_cf_ai_usage_logs_feature ON cf_ai_usage_logs(feature);

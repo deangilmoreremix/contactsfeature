@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create tooltip tables. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 -- Create Tooltip System Tables
 -- 
 -- 1. New Tables
@@ -33,17 +34,24 @@ CREATE TABLE IF NOT EXISTS tooltip_configurations (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- 003_create_tooltip_system.sql already created these two tables with a different shape
+-- (tooltip_categories has no is_active column). Add it so the policies below can be created.
+ALTER TABLE tooltip_categories ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+ALTER TABLE tooltip_configurations ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+
 -- Enable RLS
 ALTER TABLE tooltip_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tooltip_configurations ENABLE ROW LEVEL SECURITY;
 
 -- Create policies for public read access (allows anon users to read)
+DROP POLICY IF EXISTS "Allow public read access to tooltip categories" ON tooltip_categories;
 CREATE POLICY "Allow public read access to tooltip categories"
   ON tooltip_categories
   FOR SELECT
   TO anon, authenticated
   USING (is_active = true);
 
+DROP POLICY IF EXISTS "Allow public read access to tooltip configurations" ON tooltip_configurations;
 CREATE POLICY "Allow public read access to tooltip configurations"
   ON tooltip_configurations
   FOR SELECT

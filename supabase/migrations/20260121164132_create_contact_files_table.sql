@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create contact files table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Create Contact Files Table
   
@@ -32,7 +33,7 @@
 -- Create contact_files table
 CREATE TABLE IF NOT EXISTS contact_files (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  contact_id uuid NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id uuid NOT NULL REFERENCES cf_contacts(id) ON DELETE CASCADE,
   user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   file_name text NOT NULL,
   file_size bigint NOT NULL DEFAULT 0,
@@ -52,34 +53,37 @@ CREATE TABLE IF NOT EXISTS contact_files (
 ALTER TABLE contact_files ENABLE ROW LEVEL SECURITY;
 
 -- Policy: Users can view files for contacts they own
+DROP POLICY IF EXISTS "Users can view files for their contacts" ON contact_files;
 CREATE POLICY "Users can view files for their contacts"
   ON contact_files
   FOR SELECT
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM contacts
-      WHERE contacts.id = contact_files.contact_id
-      AND contacts.user_id = auth.uid()
+      SELECT 1 FROM cf_contacts
+      WHERE cf_contacts.id = contact_files.contact_id
+      AND cf_contacts.user_id = auth.uid()
     )
     OR user_id = auth.uid()
   );
 
 -- Policy: Users can insert files for contacts they own
+DROP POLICY IF EXISTS "Users can upload files for their contacts" ON contact_files;
 CREATE POLICY "Users can upload files for their contacts"
   ON contact_files
   FOR INSERT
   TO authenticated
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM contacts
-      WHERE contacts.id = contact_files.contact_id
-      AND contacts.user_id = auth.uid()
+      SELECT 1 FROM cf_contacts
+      WHERE cf_contacts.id = contact_files.contact_id
+      AND cf_contacts.user_id = auth.uid()
     )
     OR user_id = auth.uid()
   );
 
 -- Policy: Users can update their own files
+DROP POLICY IF EXISTS "Users can update their own files" ON contact_files;
 CREATE POLICY "Users can update their own files"
   ON contact_files
   FOR UPDATE
@@ -88,6 +92,7 @@ CREATE POLICY "Users can update their own files"
   WITH CHECK (user_id = auth.uid());
 
 -- Policy: Users can delete their own files
+DROP POLICY IF EXISTS "Users can delete their own files" ON contact_files;
 CREATE POLICY "Users can delete their own files"
   ON contact_files
   FOR DELETE

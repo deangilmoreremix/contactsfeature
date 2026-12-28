@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: contact automations and storage. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Contact automations, playbook runs, agent-settings uniqueness and contact-files storage
 
@@ -31,7 +32,7 @@
 CREATE TABLE IF NOT EXISTS public.contact_automations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
-  contact_id uuid NOT NULL REFERENCES public.contacts(id) ON DELETE CASCADE,
+  contact_id uuid NOT NULL REFERENCES public.cf_contacts(id) ON DELETE CASCADE,
   name text NOT NULL,
   description text NOT NULL DEFAULT '',
   category text,
@@ -62,7 +63,7 @@ CREATE POLICY "Users can insert own contact automations"
   WITH CHECK (
     user_id = (select auth.uid())
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id = contact_automations.contact_id
         AND c.user_id = (select auth.uid())
     )
@@ -76,7 +77,7 @@ CREATE POLICY "Users can update own contact automations"
   WITH CHECK (
     user_id = (select auth.uid())
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id = contact_automations.contact_id
         AND c.user_id = (select auth.uid())
     )
@@ -94,7 +95,7 @@ CREATE POLICY "Users can delete own contact automations"
 CREATE TABLE IF NOT EXISTS public.contact_playbook_runs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
-  contact_id uuid NOT NULL REFERENCES public.contacts(id) ON DELETE CASCADE,
+  contact_id uuid NOT NULL REFERENCES public.cf_contacts(id) ON DELETE CASCADE,
   playbook_id text NOT NULL,
   completed_phases int[] NOT NULL DEFAULT '{}',
   status text NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'completed')),
@@ -123,7 +124,7 @@ CREATE POLICY "Users can insert own playbook runs"
   WITH CHECK (
     user_id = (select auth.uid())
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id = contact_playbook_runs.contact_id
         AND c.user_id = (select auth.uid())
     )
@@ -137,7 +138,7 @@ CREATE POLICY "Users can update own playbook runs"
   WITH CHECK (
     user_id = (select auth.uid())
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id = contact_playbook_runs.contact_id
         AND c.user_id = (select auth.uid())
     )
@@ -195,43 +196,43 @@ VALUES (
 )
 ON CONFLICT (id) DO NOTHING;
 
-DROP POLICY IF EXISTS "Contact owners can view contact files" ON storage.objects;
-CREATE POLICY "Contact owners can view contact files"
+DROP POLICY IF EXISTS cf_contact_files_owner_view_legacy ON storage.objects;
+CREATE POLICY cf_contact_files_owner_view_legacy
   ON storage.objects FOR SELECT
   TO authenticated
   USING (
     bucket_id = 'contact-files'
     AND (storage.foldername(name))[1] = 'contacts'
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id::text = (storage.foldername(name))[2]
         AND c.user_id = (select auth.uid())
     )
   );
 
-DROP POLICY IF EXISTS "Contact owners can upload contact files" ON storage.objects;
-CREATE POLICY "Contact owners can upload contact files"
+DROP POLICY IF EXISTS cf_contact_files_owner_upload_legacy ON storage.objects;
+CREATE POLICY cf_contact_files_owner_upload_legacy
   ON storage.objects FOR INSERT
   TO authenticated
   WITH CHECK (
     bucket_id = 'contact-files'
     AND (storage.foldername(name))[1] = 'contacts'
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id::text = (storage.foldername(name))[2]
         AND c.user_id = (select auth.uid())
     )
   );
 
-DROP POLICY IF EXISTS "Contact owners can update contact files" ON storage.objects;
-CREATE POLICY "Contact owners can update contact files"
+DROP POLICY IF EXISTS cf_contact_files_owner_update_legacy ON storage.objects;
+CREATE POLICY cf_contact_files_owner_update_legacy
   ON storage.objects FOR UPDATE
   TO authenticated
   USING (
     bucket_id = 'contact-files'
     AND (storage.foldername(name))[1] = 'contacts'
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id::text = (storage.foldername(name))[2]
         AND c.user_id = (select auth.uid())
     )
@@ -240,21 +241,21 @@ CREATE POLICY "Contact owners can update contact files"
     bucket_id = 'contact-files'
     AND (storage.foldername(name))[1] = 'contacts'
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id::text = (storage.foldername(name))[2]
         AND c.user_id = (select auth.uid())
     )
   );
 
-DROP POLICY IF EXISTS "Contact owners can delete contact files" ON storage.objects;
-CREATE POLICY "Contact owners can delete contact files"
+DROP POLICY IF EXISTS cf_contact_files_owner_delete_legacy ON storage.objects;
+CREATE POLICY cf_contact_files_owner_delete_legacy
   ON storage.objects FOR DELETE
   TO authenticated
   USING (
     bucket_id = 'contact-files'
     AND (storage.foldername(name))[1] = 'contacts'
     AND EXISTS (
-      SELECT 1 FROM public.contacts c
+      SELECT 1 FROM public.cf_contacts c
       WHERE c.id::text = (storage.foldername(name))[2]
         AND c.user_id = (select auth.uid())
     )

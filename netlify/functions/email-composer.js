@@ -84,7 +84,7 @@ exports.handler = withAiAuth(async (event, user) => {
   try {
     // Fetch contact for full data
     const { data: contactData, error: contactError } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('id', contact.id)
       .eq('user_id', user.id)

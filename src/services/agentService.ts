@@ -300,7 +300,7 @@ export class AgentService {
       // Load contact data
       if (contactId) {
         const { data: contact } = await supabase
-          .from('contacts')
+          .from('cf_contacts')
           .select('*')
           .eq('id', contactId)
           .single();
@@ -310,7 +310,7 @@ export class AgentService {
       // Load deal data
       if (dealId) {
         const { data: deal } = await supabase
-          .from('deals')
+          .from('cf_deals')
           .select('*')
           .eq('id', dealId)
           .single();
@@ -360,7 +360,7 @@ export class AgentService {
 
   private async updateContact(contactId: string, updates: Record<string, any>): Promise<void> {
     const { error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .update(updates)
       .eq('id', contactId);
 
@@ -372,7 +372,7 @@ export class AgentService {
 
   private async updateDeal(dealId: string, updates: Record<string, any>): Promise<void> {
     const { error } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .update(updates)
       .eq('id', dealId);
 

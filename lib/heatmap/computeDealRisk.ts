@@ -24,7 +24,7 @@ interface ContactRecord {
 export async function computeDealRisk(dealId: string) {
   // Load deal
   const { data: deal, error: dErr } = await supabase
-    .from("deals")
+    .from("cf_deals")
     .select("*")
     .eq("id", dealId)
     .single();
@@ -38,7 +38,7 @@ export async function computeDealRisk(dealId: string) {
 
   // Load contact
   const { data: contact, error: cErr } = await supabase
-    .from("contacts")
+    .from("cf_contacts")
     .select("*")
     .eq("id", typedDeal.contact_id)
     .single();

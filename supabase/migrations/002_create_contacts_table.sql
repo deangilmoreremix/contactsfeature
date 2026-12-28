@@ -1,5 +1,6 @@
+-- [app: contactsfeature] SmartCRM migration: create contacts table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 -- Create contacts table for storing contact information
-CREATE TABLE IF NOT EXISTS contacts (
+CREATE TABLE IF NOT EXISTS cf_contacts (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   firstName TEXT NOT NULL,
   lastName TEXT NOT NULL,
@@ -32,32 +33,33 @@ CREATE TABLE IF NOT EXISTS contacts (
 );
 
 -- Create indexes for better performance
-CREATE INDEX IF NOT EXISTS idx_contacts_email ON contacts(email);
-CREATE INDEX IF NOT EXISTS idx_contacts_company ON contacts(company);
-CREATE INDEX IF NOT EXISTS idx_contacts_interestLevel ON contacts(interestLevel);
-CREATE INDEX IF NOT EXISTS idx_contacts_status ON contacts(status);
-CREATE INDEX IF NOT EXISTS idx_contacts_aiScore ON contacts(aiScore DESC);
-CREATE INDEX IF NOT EXISTS idx_contacts_createdAt ON contacts(createdAt DESC);
-CREATE INDEX IF NOT EXISTS idx_contacts_updatedAt ON contacts(updatedAt DESC);
-CREATE INDEX IF NOT EXISTS idx_contacts_isFavorite ON contacts(isFavorite);
-CREATE INDEX IF NOT EXISTS idx_contacts_industry ON contacts(industry);
-CREATE INDEX IF NOT EXISTS idx_contacts_sources ON contacts USING gin(sources);
-CREATE INDEX IF NOT EXISTS idx_contacts_tags ON contacts USING gin(tags);
-CREATE INDEX IF NOT EXISTS idx_contacts_socialProfiles ON contacts USING gin(socialProfiles);
-CREATE INDEX IF NOT EXISTS idx_contacts_customFields ON contacts USING gin(customFields);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_email ON cf_contacts(email);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_company ON cf_contacts(company);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_interestLevel ON cf_contacts(interestLevel);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_status ON cf_contacts(status);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_aiScore ON cf_contacts(aiScore DESC);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_createdAt ON cf_contacts(createdAt DESC);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_updatedAt ON cf_contacts(updatedAt DESC);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_isFavorite ON cf_contacts(isFavorite);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_industry ON cf_contacts(industry);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_sources ON cf_contacts USING gin(sources);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_tags ON cf_contacts USING gin(tags);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_socialProfiles ON cf_contacts USING gin(socialProfiles);
+CREATE INDEX IF NOT EXISTS idx_cf_contacts_customFields ON cf_contacts USING gin(customFields);
 
 -- Enable Row Level Security
-ALTER TABLE contacts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cf_contacts ENABLE ROW LEVEL SECURITY;
 
 -- Create policy for users to access their own contacts (assuming user_id will be added later if needed)
 -- For now, allow all operations since this is a single-user setup
+DROP POLICY IF EXISTS "Allow all operations on contacts" ON cf_contacts;
 CREATE POLICY "Allow all operations on contacts"
-  ON contacts
+  ON cf_contacts
   FOR ALL
   USING (true);
 
 -- Create function to update updated_at timestamp
-CREATE OR REPLACE FUNCTION update_updated_at_column()
+CREATE OR REPLACE FUNCTION cf_update_updated_at_column()
 RETURNS TRIGGER AS $$
 BEGIN
   NEW.updatedAt = NOW();
@@ -66,7 +68,8 @@ END;
 $$ language 'plpgsql';
 
 -- Create trigger to automatically update updated_at
+DROP TRIGGER IF EXISTS update_contacts_updated_at ON cf_contacts;
 CREATE TRIGGER update_contacts_updated_at
-  BEFORE UPDATE ON contacts
+  BEFORE UPDATE ON cf_contacts
   FOR EACH ROW
-  EXECUTE FUNCTION update_updated_at_column();
+  EXECUTE FUNCTION cf_update_updated_at_column();

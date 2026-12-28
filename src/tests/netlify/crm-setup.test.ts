@@ -68,7 +68,7 @@ describe('crm-integration create-setup', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['Access-Control-Allow-Origin']).toBeDefined();
     expect(rpcCalls).toHaveLength(1);
-    expect(rpcCalls[0]!.fn).toBe('create_crm_setup');
+    expect(rpcCalls[0]!.fn).toBe('cf_create_crm_setup');
     expect(directInserts).toEqual([]);
     const body = JSON.parse(res.body);
     expect(body.product).toMatchObject({ id: 'p1', name: 'Widget' });

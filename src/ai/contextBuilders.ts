@@ -10,7 +10,7 @@ export async function buildContactSnapshot(contactId: string): Promise<CrmContex
   try {
     // Fetch contact with related data
     const { data: contact, error: contactError } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select(`
         *,
         activity_log,
@@ -35,7 +35,7 @@ export async function buildContactSnapshot(contactId: string): Promise<CrmContex
 
     // Fetch recent tasks (last 5)
     const { data: tasks } = await supabase
-      .from('tasks')
+      .from('cf_tasks')
       .select('*')
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false })
@@ -43,7 +43,7 @@ export async function buildContactSnapshot(contactId: string): Promise<CrmContex
 
     // Fetch related deals
     const { data: deals } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .select('*')
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false })
@@ -51,7 +51,7 @@ export async function buildContactSnapshot(contactId: string): Promise<CrmContex
 
     // Fetch recent notes
     const { data: notes } = await supabase
-      .from('notes')
+      .from('cf_notes')
       .select('*')
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false })
@@ -74,7 +74,7 @@ export async function buildDealSnapshot(dealId: string): Promise<CrmContext> {
   try {
     // Fetch deal with related data
     const { data: deal, error: dealError } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .select('*')
       .eq('id', dealId)
       .single();
@@ -85,7 +85,7 @@ export async function buildDealSnapshot(dealId: string): Promise<CrmContext> {
 
     // Fetch related contact
     const { data: contact } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('id', deal.contact_id)
       .single();
@@ -108,7 +108,7 @@ export async function buildDealSnapshot(dealId: string): Promise<CrmContext> {
 
     // Fetch tasks related to this deal
     const { data: tasks } = await supabase
-      .from('tasks')
+      .from('cf_tasks')
       .select('*')
       .eq('deal_id', dealId)
       .order('created_at', { ascending: false })
@@ -131,7 +131,7 @@ export async function buildPipelineSnapshot(workspaceId: string): Promise<CrmCon
   try {
     // Fetch all open deals grouped by stage
     const { data: deals } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .select('*')
       .eq('status', 'open')
       .order('created_at', { ascending: false });
@@ -183,13 +183,13 @@ export async function buildWorkspaceAnalyticsSnapshot(workspaceId: string): Prom
 
     // Fetch contact metrics
     const { data: contacts } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('created_at, status, interest_level')
       .gte('created_at', ninetyDaysAgo.toISOString());
 
     // Fetch deal metrics
     const { data: deals } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .select('created_at, status, value, stage')
       .gte('created_at', ninetyDaysAgo.toISOString());
 

@@ -20,7 +20,7 @@ const handler = async (event) => {
     let deal = null;
     let resolvedContactId = contactId;
     if (dealId) {
-      const { data, error } = await supabase.from('deals').select('*').eq('id', dealId).maybeSingle();
+      const { data, error } = await supabase.from('cf_deals').select('*').eq('id', dealId).maybeSingle();
       if (error) throw new AiError(500, 'Could not load deal', error);
       if (!data) throw new AiError(404, 'Deal not found');
       deal = data;
@@ -29,7 +29,7 @@ const handler = async (event) => {
 
     let contact = null;
     if (resolvedContactId) {
-      const { data, error } = await supabase.from('contacts').select('*').eq('id', resolvedContactId).maybeSingle();
+      const { data, error } = await supabase.from('cf_contacts').select('*').eq('id', resolvedContactId).maybeSingle();
       if (error) throw new AiError(500, 'Could not load contact', error);
       if (!data) throw new AiError(404, 'Contact not found');
       contact = contactSummary(data);

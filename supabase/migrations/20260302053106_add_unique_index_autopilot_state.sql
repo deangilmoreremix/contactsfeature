@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: add unique index autopilot state. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Add unique index on autopilot_state(lead_id, agent_type)
 

@@ -62,7 +62,7 @@ export const ContactAnalytics: React.FC<ContactAnalyticsProps> = memo(({ contact
 
        const [activitiesRes, journeyRes] = await Promise.all([
          supabase
-           .from('activities')
+           .from('cf_activities')
            .select('type, created_at')
            .eq('contact_id', contact.id)
            .gte('created_at', sinceIso)

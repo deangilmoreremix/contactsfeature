@@ -7,7 +7,7 @@ import { HeatmapDeal } from "./types";
  */
 export async function getDealsWithRisk(): Promise<HeatmapDeal[]> {
   const { data, error } = await supabase
-    .from("deals")
+    .from("cf_deals")
     .select(
       `
       id,

@@ -6,7 +6,7 @@ export async function updateDealRisk(dealId: string) {
   const { risk_score, reason, next_action } = await computeDealRisk(dealId);
 
   const { error } = await supabase
-    .from("deals")
+    .from("cf_deals")
     .update({
       risk_score,
       risk_reason: reason,

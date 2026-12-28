@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create adaptive playbooks table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Create Adaptive Playbooks Table
 
@@ -50,18 +51,21 @@ CREATE TABLE IF NOT EXISTS adaptive_playbooks (
 
 ALTER TABLE adaptive_playbooks ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can insert their own playbooks" ON adaptive_playbooks;
 CREATE POLICY "Users can insert their own playbooks"
   ON adaptive_playbooks
   FOR INSERT
   TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can read their own playbooks" ON adaptive_playbooks;
 CREATE POLICY "Users can read their own playbooks"
   ON adaptive_playbooks
   FOR SELECT
   TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update their own playbooks" ON adaptive_playbooks;
 CREATE POLICY "Users can update their own playbooks"
   ON adaptive_playbooks
   FOR UPDATE
@@ -69,6 +73,7 @@ CREATE POLICY "Users can update their own playbooks"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete their own playbooks" ON adaptive_playbooks;
 CREATE POLICY "Users can delete their own playbooks"
   ON adaptive_playbooks
   FOR DELETE

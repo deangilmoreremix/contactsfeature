@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: deduplicate rls policies. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Deduplicate RLS policies
 
@@ -51,24 +52,24 @@ DO $$ BEGIN
   END IF;
 
   -- notes: drop older duplicates
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can insert notes for their contacts' AND tablename = 'notes') THEN
-    DROP POLICY "Users can insert notes for their contacts" ON notes;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can insert notes for their contacts' AND tablename = 'cf_notes') THEN
+    DROP POLICY "Users can insert notes for their contacts" ON cf_notes;
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can view notes for their contacts' AND tablename = 'notes') THEN
-    DROP POLICY "Users can view notes for their contacts" ON notes;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can view notes for their contacts' AND tablename = 'cf_notes') THEN
+    DROP POLICY "Users can view notes for their contacts" ON cf_notes;
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can update notes for their contacts' AND tablename = 'notes') THEN
-    DROP POLICY "Users can update notes for their contacts" ON notes;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can update notes for their contacts' AND tablename = 'cf_notes') THEN
+    DROP POLICY "Users can update notes for their contacts" ON cf_notes;
   END IF;
 
   -- tasks: drop older duplicates
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can insert tasks for their contacts' AND tablename = 'tasks') THEN
-    DROP POLICY "Users can insert tasks for their contacts" ON tasks;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can insert tasks for their contacts' AND tablename = 'cf_tasks') THEN
+    DROP POLICY "Users can insert tasks for their contacts" ON cf_tasks;
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can view tasks for their contacts' AND tablename = 'tasks') THEN
-    DROP POLICY "Users can view tasks for their contacts" ON tasks;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can view tasks for their contacts' AND tablename = 'cf_tasks') THEN
+    DROP POLICY "Users can view tasks for their contacts" ON cf_tasks;
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can update tasks for their contacts' AND tablename = 'tasks') THEN
-    DROP POLICY "Users can update tasks for their contacts" ON tasks;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Users can update tasks for their contacts' AND tablename = 'cf_tasks') THEN
+    DROP POLICY "Users can update tasks for their contacts" ON cf_tasks;
   END IF;
 END $$;

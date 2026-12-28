@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create outbound agents table. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 -- Create outbound_agents table for AgentMail integration
 -- Outbound email agents for SmartCRM + AgentMail
 
@@ -29,8 +30,10 @@ create index if not exists idx_outbound_agents_enabled
 alter table outbound_agents enable row level security;
 
 -- Create policy for authenticated users (adjust as needed for your auth setup)
+DROP POLICY IF EXISTS "Users can view outbound agents" ON outbound_agents;
 create policy "Users can view outbound agents" on outbound_agents
   for select using (auth.role() = 'authenticated');
 
+DROP POLICY IF EXISTS "Users can manage outbound agents" ON outbound_agents;
 create policy "Users can manage outbound agents" on outbound_agents
   for all using (auth.role() = 'authenticated');

@@ -54,7 +54,7 @@ exports.handler = async (event, context) => {
 
     // Get contact and deal data
     const { data: contact, error: contactError } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('id', contactId)
       .eq('user_id', user.id)
@@ -70,7 +70,7 @@ exports.handler = async (event, context) => {
 
     // Get associated deal if exists
     const { data: deal } = await supabase
-      .from('deals')
+      .from('cf_deals')
       .select('*')
       .eq('contact_id', contactId)
       .maybeSingle();
@@ -188,7 +188,7 @@ exports.handler = async (event, context) => {
     }
 
     await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .update({
         pipeline_stage: 'relationship_building',
         updated_at: new Date().toISOString()

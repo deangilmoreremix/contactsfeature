@@ -1,3 +1,4 @@
+-- [app: contactsfeature] SmartCRM migration: create email ai tables. Tables that clashed with other apps on the shared project use the cf_ prefix (cf_contacts, cf_deals, cf_activities, cf_calendar_events, cf_tasks, cf_notes, cf_generated_images, cf_voice_jobs, cf_ai_usage_logs).
 /*
   # Create Email AI Tables
 
@@ -148,6 +149,7 @@ ALTER TABLE email_templates ENABLE ROW LEVEL SECURITY;
 -- RLS Policies for email_compositions
 
 -- Users can view their own email compositions
+DROP POLICY IF EXISTS "Users can view own email compositions" ON email_compositions;
 CREATE POLICY "Users can view own email compositions"
   ON email_compositions
   FOR SELECT
@@ -155,6 +157,7 @@ CREATE POLICY "Users can view own email compositions"
   USING (auth.uid() = user_id);
 
 -- Users can insert their own email compositions
+DROP POLICY IF EXISTS "Users can insert own email compositions" ON email_compositions;
 CREATE POLICY "Users can insert own email compositions"
   ON email_compositions
   FOR INSERT
@@ -162,6 +165,7 @@ CREATE POLICY "Users can insert own email compositions"
   WITH CHECK (auth.uid() = user_id);
 
 -- Users can update their own email compositions
+DROP POLICY IF EXISTS "Users can update own email compositions" ON email_compositions;
 CREATE POLICY "Users can update own email compositions"
   ON email_compositions
   FOR UPDATE
@@ -170,6 +174,7 @@ CREATE POLICY "Users can update own email compositions"
   WITH CHECK (auth.uid() = user_id);
 
 -- Users can delete their own email compositions
+DROP POLICY IF EXISTS "Users can delete own email compositions" ON email_compositions;
 CREATE POLICY "Users can delete own email compositions"
   ON email_compositions
   FOR DELETE
@@ -179,6 +184,7 @@ CREATE POLICY "Users can delete own email compositions"
 -- RLS Policies for email_analyses
 
 -- Users can view their own email analyses
+DROP POLICY IF EXISTS "Users can view own email analyses" ON email_analyses;
 CREATE POLICY "Users can view own email analyses"
   ON email_analyses
   FOR SELECT
@@ -186,6 +192,7 @@ CREATE POLICY "Users can view own email analyses"
   USING (auth.uid() = user_id);
 
 -- Users can insert their own email analyses
+DROP POLICY IF EXISTS "Users can insert own email analyses" ON email_analyses;
 CREATE POLICY "Users can insert own email analyses"
   ON email_analyses
   FOR INSERT
@@ -193,6 +200,7 @@ CREATE POLICY "Users can insert own email analyses"
   WITH CHECK (auth.uid() = user_id);
 
 -- Users can delete their own email analyses
+DROP POLICY IF EXISTS "Users can delete own email analyses" ON email_analyses;
 CREATE POLICY "Users can delete own email analyses"
   ON email_analyses
   FOR DELETE
@@ -202,6 +210,7 @@ CREATE POLICY "Users can delete own email analyses"
 -- RLS Policies for email_templates
 
 -- Users can view their own templates and default templates
+DROP POLICY IF EXISTS "Users can view own and default templates" ON email_templates;
 CREATE POLICY "Users can view own and default templates"
   ON email_templates
   FOR SELECT
@@ -209,6 +218,7 @@ CREATE POLICY "Users can view own and default templates"
   USING (auth.uid() = user_id OR is_default = true);
 
 -- Users can insert their own templates
+DROP POLICY IF EXISTS "Users can insert own templates" ON email_templates;
 CREATE POLICY "Users can insert own templates"
   ON email_templates
   FOR INSERT
@@ -216,6 +226,7 @@ CREATE POLICY "Users can insert own templates"
   WITH CHECK (auth.uid() = user_id);
 
 -- Users can update their own non-default templates
+DROP POLICY IF EXISTS "Users can update own non-default templates" ON email_templates;
 CREATE POLICY "Users can update own non-default templates"
   ON email_templates
   FOR UPDATE
@@ -224,11 +235,15 @@ CREATE POLICY "Users can update own non-default templates"
   WITH CHECK (auth.uid() = user_id AND is_default = false);
 
 -- Users can delete their own non-default templates
+DROP POLICY IF EXISTS "Users can delete own non-default templates" ON email_templates;
 CREATE POLICY "Users can delete own non-default templates"
   ON email_templates
   FOR DELETE
   TO authenticated
   USING (auth.uid() = user_id AND is_default = false);
+
+-- Make the seed inserts below (and the 005 template migrations) idempotent: default template names are unique.
+CREATE UNIQUE INDEX IF NOT EXISTS cf_uq_email_templates_default_name ON email_templates (name) WHERE is_default = true;
 
 -- Insert some default email templates
 INSERT INTO email_templates (name, description, category, subject, body, variables, is_default, is_ai_generated)

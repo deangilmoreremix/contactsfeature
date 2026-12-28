@@ -77,7 +77,7 @@ export function useProductMatches(): UseProductMatchesReturn {
         .from('product_contact_matches')
         .select(`
           *,
-          contact:contacts (
+          contact:cf_contacts (
             id,
             name,
             email,
@@ -151,7 +151,7 @@ export function useProductMatches(): UseProductMatchesReturn {
       }
 
       const { data: contacts, error: contactsError } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .select('*')
         .eq('user_id', user.id);
 
@@ -254,7 +254,7 @@ export function useProductDrafts(): UseProductDraftsReturn {
         .select(`
           *,
           product:user_products (id, name, tagline),
-          contact:contacts (id, name, email, company, title)
+          contact:cf_contacts (id, name, email, company, title)
         `)
         .order('created_at', { ascending: false });
 
@@ -348,7 +348,7 @@ export function useProductDrafts(): UseProductDraftsReturn {
       }
 
       const { data: contacts } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .select('*')
         .in('id', contactIds);
 
@@ -480,7 +480,7 @@ export function useProductDrafts(): UseProductDraftsReturn {
         .single();
 
       const { data: contact } = await supabase
-        .from('contacts')
+        .from('cf_contacts')
         .select('*')
         .eq('id', draft.contact_id)
         .single();

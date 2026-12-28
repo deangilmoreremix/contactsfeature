@@ -48,7 +48,7 @@ Return JSON in this format:
   }
 
   const { error } = await supabase
-    .from("deals")
+    .from("cf_deals")
     .update({
       risk_score: parsed.risk_score,
       summary: parsed.summary,

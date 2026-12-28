@@ -14,7 +14,7 @@ export class ContactService {
   // Create a new contact
   async createContact(contactData: Omit<Contact, 'id' | 'created_at' | 'updated_at'>): Promise<Contact> {
     const { data, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .insert([contactData])
       .select()
       .single()
@@ -30,7 +30,7 @@ export class ContactService {
   // Get all contacts for the current user
   async getContacts(): Promise<Contact[]> {
     const { data, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .order('created_at', { ascending: false })
 
@@ -45,7 +45,7 @@ export class ContactService {
   // Get a single contact by ID
   async getContactById(id: string): Promise<Contact | null> {
     const { data, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('id', id)
       .single()
@@ -64,7 +64,7 @@ export class ContactService {
   // Update a contact
   async updateContact(id: string, updates: Partial<Contact>): Promise<Contact> {
     const { data, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .update(updates)
       .eq('id', id)
       .select()
@@ -81,7 +81,7 @@ export class ContactService {
   // Delete a contact
   async deleteContact(id: string): Promise<void> {
     const { error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .delete()
       .eq('id', id)
 
@@ -94,7 +94,7 @@ export class ContactService {
   // Search contacts
   async searchContacts(query: string): Promise<Contact[]> {
     const { data, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .or(`name.ilike.%${query}%,email.ilike.%${query}%,company.ilike.%${query}%`)
       .order('name')
@@ -110,7 +110,7 @@ export class ContactService {
   // Get contacts by category
   async getContactsByCategory(category: string): Promise<Contact[]> {
     const { data, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('category', category)
       .order('created_at', { ascending: false })
@@ -126,7 +126,7 @@ export class ContactService {
   // Get contacts by status
   async getContactsByStatus(status: string): Promise<Contact[]> {
     const { data, error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .select('*')
       .eq('status', status)
       .order('created_at', { ascending: false })
@@ -142,7 +142,7 @@ export class ContactService {
   // Bulk update contacts
   async bulkUpdateContacts(contactIds: string[], updates: Partial<Contact>): Promise<void> {
     const { error } = await supabase
-      .from('contacts')
+      .from('cf_contacts')
       .update(updates)
       .in('id', contactIds)
 
