@@ -126,9 +126,9 @@ Generate comprehensive forecast with:
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: require('./_userKey').currentAi().model,
+        ...require('./_modelMap').responsesModelFields(require('./_userKey').currentAi().model),
         instructions: systemPrompt,
-        input: userPrompt,
+        input: require('./_responsesText').jsonInput(userPrompt),
         text: {
           format: {
             type: "json_object"

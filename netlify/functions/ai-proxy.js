@@ -13,6 +13,7 @@ const { withAiAuth, CORS_HEADERS, errorResponse } = require('./_auth');
 const { currentAi } = require('./_userKey');
 const { MODEL_CONFIG } = require('./_openaiClient');
 const { createLogger } = require('./_logger');
+const { applyResponsesModel, applyChatModel } = require('./_modelMap');
 
 const log = createLogger('ai-proxy');
 
@@ -59,6 +60,10 @@ function sanitizePayload(api, payload, userModel) {
 
   // Only GPT-5.2 models; anything else (legacy gpt-4o, gpt-4, ...) falls back to the default.
   if (!out.model || !allowedModels().has(out.model)) out.model = userModel || MODEL_CONFIG.default;
+
+  // SmartCRM tier names (gpt-5.2-thinking / -instant) are not API model ids.
+  if (api === 'responses') applyResponsesModel(out);
+  else applyChatModel(out);
 
   // GPT-5.x reasoning models reject sampling parameters.
   delete out.temperature;

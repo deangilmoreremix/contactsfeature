@@ -37,4 +37,14 @@ function getResponsesJson(data) {
   }
 }
 
-module.exports = { DEFAULT_MODEL, THINKING_MODEL, getResponsesText, getResponsesJson };
+/**
+ * `text.format: json_object` is rejected (HTTP 400) unless the word "json" appears in the *input*
+ * messages; `instructions` do not count. Append a one-line reminder when the prompt lacks it.
+ */
+function jsonInput(input) {
+  const text = typeof input === 'string' ? input : JSON.stringify(input ?? '');
+  if (/json/i.test(text)) return input;
+  return `${typeof input === 'string' ? input : text}\n\nRespond with a single valid JSON object.`;
+}
+
+module.exports = { DEFAULT_MODEL, THINKING_MODEL, getResponsesText, getResponsesJson, jsonInput };

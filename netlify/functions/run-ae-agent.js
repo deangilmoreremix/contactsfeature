@@ -155,7 +155,7 @@ exports.handler = async (event, context) => {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model,
+        ...require('./_modelMap').chatModelFields(model),
         messages: [
           {
             role: 'system',

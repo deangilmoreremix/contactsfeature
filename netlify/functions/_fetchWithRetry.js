@@ -85,11 +85,13 @@ async function callOpenAI(messages, config = {}) {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        model,
-        messages,
-        max_completion_tokens: maxTokens,
-      }),
+      body: JSON.stringify(
+        require('./_modelMap').applyChatModel({
+          model,
+          messages,
+          max_completion_tokens: maxTokens,
+        })
+      ),
     },
     { maxRetries: 2, timeoutMs: 45000, baseDelayMs: 2000 }
   );

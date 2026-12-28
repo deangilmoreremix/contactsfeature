@@ -4,6 +4,7 @@
  */
 
 const OpenAI = require('openai');
+const { applyResponsesModel } = require('./_modelMap');
 
 /** Per-request client built from the caller's own key (BYOK). Never a shared module-level key. */
 function getOpenAI() {
@@ -43,13 +44,15 @@ function extractOutputText(response) {
 // `max_output_tokens` (not `max_tokens`). `temperature` is accepted but ignored so
 // existing callers keep working.
 async function* createStreamingResponse({ instructions, input, model = MODEL_CONFIG.default, maxTokens = 2000 }) {
-  const stream = await getOpenAI().responses.create({
-    model,
-    instructions,
-    input,
-    max_output_tokens: maxTokens,
-    stream: true,
-  });
+  const stream = await getOpenAI().responses.create(
+    applyResponsesModel({
+      model,
+      instructions,
+      input,
+      max_output_tokens: maxTokens,
+      stream: true,
+    })
+  );
 
   for await (const event of stream) {
     if (event.type === 'response.output_text.delta') {
@@ -75,13 +78,15 @@ async function* createStreamingResponse({ instructions, input, model = MODEL_CON
  * Create a non-streaming response using the Responses API
  */
 async function createResponse({ instructions, input, model = MODEL_CONFIG.default, maxTokens = 2000 }) {
-  const response = await getOpenAI().responses.create({
-    model,
-    instructions,
-    input,
-    max_output_tokens: maxTokens,
-    stream: false,
-  });
+  const response = await getOpenAI().responses.create(
+    applyResponsesModel({
+      model,
+      instructions,
+      input,
+      max_output_tokens: maxTokens,
+      stream: false,
+    })
+  );
 
   return extractOutputText(response);
 }

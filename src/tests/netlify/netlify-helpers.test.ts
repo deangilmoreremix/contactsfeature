@@ -78,7 +78,9 @@ describe('ai-proxy sanitizePayload', () => {
         { type: 'mcp', server_url: 'https://evil.example' },
       ],
     });
-    expect(out.model).toBe('gpt-5.2-thinking');
+    // The tier name is not an API model id: it is sent as gpt-5.2 with a reasoning effort.
+    expect(out.model).toBe('gpt-5.2');
+    expect(out.reasoning).toEqual({ effort: 'medium' });
     expect(out.max_output_tokens).toBe(2000);
     expect(out.tools).toEqual([
       { type: 'web_search' },

@@ -73,10 +73,14 @@ async function callResponses(opts) {
     input: opts.input,
     max_output_tokens: Math.min(Number(opts.maxOutputTokens) || 2000, 4000),
   };
+  require('./_modelMap').applyResponsesModel(payload);
   if (opts.tools && opts.tools.length) payload.tools = opts.tools;
   // json_object mode cannot be combined with the web_search tool; callers that
   // use tools get JSON through the prompt and the tolerant parser instead.
-  else if (opts.json !== false) payload.text = { format: { type: 'json_object' } };
+  else if (opts.json !== false) {
+    payload.text = { format: { type: 'json_object' } };
+    payload.input = require('./_responsesText').jsonInput(payload.input);
+  }
 
   let res;
   try {

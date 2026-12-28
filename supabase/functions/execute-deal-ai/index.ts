@@ -56,7 +56,7 @@ Deno.serve(async (req: Request) => {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: getFastModel(), input: prompt, max_output_tokens: 2000 }),
+      body: JSON.stringify({ model: getFastModel(), reasoning: { effort: "none" }, input: prompt, max_output_tokens: 2000 }),
     });
     if (response.status === 401) return keyRejectedResponse(corsHeaders);
     if (!response.ok) {

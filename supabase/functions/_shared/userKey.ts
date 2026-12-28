@@ -3,6 +3,8 @@
 // Web Crypto appends the 16-byte tag to the ciphertext, so tag and ct are joined/split here.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 
+import { toApiModel } from "./model.ts";
+
 export const ALLOWED_MODELS = ["gpt-5.2", "gpt-5.2-thinking", "gpt-5.2-instant", "gpt-5.2-pro"];
 
 export class AiKeyRequiredError extends Error {
@@ -70,7 +72,7 @@ export async function getUserAi(
   }
   const { data: settings } = await db.from("user_ai_settings").select("preferred_model").eq("user_id", userId)
     .maybeSingle();
-  return { apiKey, model: pickModel(settings?.preferred_model) };
+  return { apiKey, model: toApiModel(pickModel(settings?.preferred_model)) };
 }
 
 /** JSON Response for a missing key, for use in edge function catch blocks. */
