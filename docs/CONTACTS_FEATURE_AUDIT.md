@@ -231,3 +231,10 @@ and `autopilot_state_lead_id_fkey` point at `cf_contacts`. The other app's `cont
 **Not yet verified live.** Behaviour of the running app against these tables (no real user has signed in), RLS as
 a second real user, and storage uploads. `authenticated` still holds the default TRUNCATE grant on this app's
 tables. `supabase/schema.sql` and a few `scripts/*.sql` still use the old table names.
+
+**Edge functions.** 39 of the 46 function names in this repo already existed in the project as this app's own
+earlier deployments (built from this repo, version 48). The existing `contacts` function belongs to another app,
+so this app's version is now `cf-contacts` (`supabase/functions/cf-contacts`, called from
+`src/services/edgeFunctionService.ts`). `cf-contacts` is deployed and active. `KEY_ENCRYPTION_SECRET` is set in the
+project's edge function secrets (the same value must be set in Netlify). The other 45 functions still need
+deploying; until then the live versions are the old ones, which use the old table names.

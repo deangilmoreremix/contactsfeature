@@ -12,7 +12,7 @@ export class EdgeFunctionService {
 
   // Contact processing functions
   async validateContact(data: any) {
-    const { data: result, error } = await supabase.functions.invoke('contacts', {
+    const { data: result, error } = await supabase.functions.invoke('cf-contacts', {
       body: { action: 'validate', data }
     })
     if (error) throw error
@@ -20,7 +20,7 @@ export class EdgeFunctionService {
   }
 
   async enrichContact(data: any, _type: string = 'comprehensive') {
-    const { data: result, error } = await supabase.functions.invoke('contacts', {
+    const { data: result, error } = await supabase.functions.invoke('cf-contacts', {
       body: { action: 'enrich', data }
     })
     if (error) throw error
@@ -28,7 +28,7 @@ export class EdgeFunctionService {
   }
 
   async processContact(data: any) {
-    const { data: result, error } = await supabase.functions.invoke('contacts', {
+    const { data: result, error } = await supabase.functions.invoke('cf-contacts', {
       body: { action: 'process', data }
     })
     if (error) throw error
