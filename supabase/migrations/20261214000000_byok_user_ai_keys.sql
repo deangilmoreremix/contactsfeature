@@ -40,6 +40,11 @@ CREATE TABLE IF NOT EXISTS user_ai_settings (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- The table may already exist from 20260107220000 with different columns; make sure ours are there.
+ALTER TABLE user_ai_settings ADD COLUMN IF NOT EXISTS key_last4 text;
+ALTER TABLE user_ai_settings ADD COLUMN IF NOT EXISTS key_validated_at timestamptz;
+ALTER TABLE user_ai_settings ADD COLUMN IF NOT EXISTS preferred_model text;
+
 ALTER TABLE user_ai_settings ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Users can view own AI settings" ON user_ai_settings;
