@@ -238,3 +238,44 @@ so this app's version is now `cf-contacts` (`supabase/functions/cf-contacts`, ca
 `src/services/edgeFunctionService.ts`). `cf-contacts` is deployed and active. `KEY_ENCRYPTION_SECRET` is set in the
 project's edge function secrets (the same value must be set in Netlify). The other 45 functions still need
 deploying; until then the live versions are the old ones, which use the old table names.
+
+
+## Live test against real OpenAI and the live project (2026-12-28)
+
+Run with the user's own testing key (spend capped at $2.00; the whole run cost well under $1). The real
+Netlify handlers were executed locally with only login and database lookups stubbed, so these are real
+OpenAI responses. Row-level security was tested on the live project inside a transaction that always rolls
+back.
+
+### Bugs found and fixed
+| Finding | Effect before the fix | Fix |
+| --- | --- | --- |
+| `gpt-5.2-thinking` and `gpt-5.2-instant` are not OpenAI model ids (`model_not_found`) | Every SDR agent, "fast" helper and any user who picked those models in Settings failed | `netlify/functions/_modelMap.js` and `supabase/functions/_shared/model.ts` map them to `gpt-5.2` with reasoning effort `medium` / `none` at every request builder |
+| `text.format: json_object` needs the word "json" in the **input**, not `instructions` | 7 functions (deal health, lead nurturing, sales forecasting, email analyzer, communication optimization, adaptive playbook, discovery questions) returned HTTP 400 on every call | `jsonInput()` in `_responsesText.js`, applied in all 7 plus `_aiJson.js` |
+| `gpt-image-1` and `dall-e-3` do not exist on every account (this one only has `gpt-image-2`) | Image generation failed | `openai-image` and the edge helper try `gpt-image-2`, `gpt-image-1`, `dall-e-3` and move on only when the model is unavailable |
+| `user_ai_settings` already existed with other columns, so the BYOK migration skipped it | Saving the key's last four digits and the preferred model would fail | `20261218000000_user_ai_settings_byok_columns.sql` (applied live) |
+| `authenticated` had no table privileges on this app's tables on the shared project | Every signed-in request failed with "permission denied" before RLS | `20261218000100_grant_authenticated_dml.sql` (applied live; never grants the key tables, TRUNCATE, REFERENCES or TRIGGER) |
+
+### Verified against real OpenAI
+openai-contact-analysis, communication-strategy, discovery-questions, deal-health-analysis, lead-nurturing,
+sales-forecasting, email-analyzer, adaptive-playbook, cold-email-sdr, email-composer, ai-insights,
+openai-email-template, ai-proxy, run-ae-agent, product-intelligence, contact-research (live `web_search`
+with citations) and openai-image (`gpt-image-2`).
+
+### Verified on the live project (rolled back)
+A signed-in user sees and changes only their own contacts and settings, cannot read or write `user_ai_keys`,
+cannot insert rows for another user, cannot TRUNCATE, and `anon` is denied on both tables.
+
+### Still failing or at risk
+- **Voice (`realtime-session`)**: the beta `/v1/realtime/sessions` endpoint returns 403 for this key. The
+  current `/v1/realtime/client_secrets` endpoint works with `gpt-realtime`, but the browser client
+  (`src/services/conversational-ai.service.ts`) speaks the beta WebSocket protocol, so it needs porting to the
+  current Realtime API. Not done: it cannot be verified without a microphone.
+- **Slow responses**: measured end to end (including the proxy): adaptive-playbook 76s, lead-nurturing 43s,
+  discovery-questions 37s, deal-health 24s, ai-insights 22s, sales-forecasting 18s, communication-strategy 13s.
+  Netlify synchronous functions have historically been limited to 10s by default (26s at most), so the slowest
+  of these will time out in production even though OpenAI answers. Check the site's function timeout and
+  consider shorter outputs or streaming for those functions.
+- Not run: the signed-in flow on the deployed site (needs the user's key pasted into Settings), email
+  sending (needs the user's own Resend or SendGrid key), image editing with seed images, `playbooks-ai`,
+  `content-generation`, SMS composer and the Kanban/dashboard views.
