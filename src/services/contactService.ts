@@ -155,7 +155,7 @@ export class ContactService {
   // Add activity to contact
   async addContactActivity(contactId: string, activityType: string, description: string, metadata: any = {}): Promise<void> {
     const { error } = await supabase
-      .from('contact_activities')
+      .from('cf_contact_activities')
       .insert([{
         contact_id: contactId,
         activity_type: activityType,
@@ -172,7 +172,7 @@ export class ContactService {
   // Get contact activities
   async getContactActivities(contactId: string): Promise<any[]> {
     const { data, error } = await supabase
-      .from('contact_activities')
+      .from('cf_contact_activities')
       .select('*')
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false })

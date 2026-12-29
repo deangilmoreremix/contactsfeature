@@ -229,7 +229,9 @@ Generate a detailed sales playbook with the following structure:
     "differentiation": ["Differentiation 1", "Differentiation 2"],
     "winThemes": ["Theme 1", "Theme 2"]
   }
-}`;
+}
+
+Keep it compact so it returns quickly: exactly 3 phases, at most 3 tactics and 2 milestones per phase, at most 3 risks and 3 success indicators, 2-3 items in every other list, every string under 25 words, and no fields beyond this structure.`;
 
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',

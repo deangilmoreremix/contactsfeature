@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const OLD = ['contacts', 'deals', 'activities', 'calendar_events', 'tasks', 'notes', 'generated_images', 'voice_jobs', 'ai_usage_logs'];
+const OLD = ['contacts', 'deals', 'activities', 'calendar_events', 'tasks', 'notes', 'generated_images', 'voice_jobs', 'ai_usage_logs', 'contact_activities'];
 const NAMES = OLD.join('|');
 const Q = `["'\`]`;
 

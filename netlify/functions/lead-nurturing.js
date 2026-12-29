@@ -120,7 +120,9 @@ Generate nurturing strategy with:
   "engagementTriggers": ["trigger1", "trigger2"],
   "successMetrics": ["metric1", "metric2"],
   "personalizationStrategy": "string"
-}`;
+}
+
+Keep it compact so it returns quickly: at most 6 nurtureSequence entries, at most 8 contentCalendar entries, at most 4 triggers and 4 metrics, every string under 20 words, and no fields beyond this structure.`;
 
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',

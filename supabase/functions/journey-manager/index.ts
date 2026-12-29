@@ -111,7 +111,7 @@ async function addJourneyEvent(contactId: string, eventData: any) {
 
   // Log activity
   await supabaseClient
-    .from('contact_activities')
+    .from('cf_contact_activities')
     .insert([{
       contact_id: contactId,
       activity_type: 'journey_event_added',

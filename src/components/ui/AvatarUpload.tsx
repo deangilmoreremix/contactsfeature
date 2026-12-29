@@ -95,12 +95,16 @@ export const AvatarUpload: React.FC<AvatarUploadProps> = ({
       const response = await fetch(processedImageUrl);
       const blob = await response.blob();
 
-      // Generate unique filename
-      const fileName = `avatar_${contactId || 'temp'}_${Date.now()}.png`;
+      // Files live in this app's own bucket, inside a folder named for the signed-in user
+      // (storage policies only allow writes to the caller's own folder).
+      const { data: userData } = await supabase.auth.getUser();
+      const userId = userData?.user?.id;
+      if (!userId) throw new Error('Sign in to upload an avatar.');
 
-      // Upload to Supabase storage
-      const { data, error } = await supabase.storage
-        .from('avatars')
+      const fileName = `${userId}/avatar_${contactId || 'temp'}_${Date.now()}.png`;
+
+      const { error } = await supabase.storage
+        .from('cf-avatars')
         .upload(fileName, blob, {
           cacheControl: '3600',
           upsert: false
@@ -108,9 +112,8 @@ export const AvatarUpload: React.FC<AvatarUploadProps> = ({
 
       if (error) throw error;
 
-      // Get public URL
       const { data: { publicUrl } } = supabase.storage
-        .from('avatars')
+        .from('cf-avatars')
         .getPublicUrl(fileName);
 
       return publicUrl;
