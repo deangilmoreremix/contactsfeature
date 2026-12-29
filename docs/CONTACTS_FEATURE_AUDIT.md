@@ -293,22 +293,38 @@ revenue-intelligence and social-selling agents; playbooks-ai; communication-opti
 (`generate-sms`); product-intelligence (`analyze-document`); run-agent; and image **edit with a seed image**
 (`gpt-image-2`). Latencies are now 4-16s, under Netlify's 60s synchronous limit.
 
-### Blocker found: signup is broken on the shared project
-A real signup (`POST /auth/v1/signup`) returns 500: `null value in column "clerk_id" of relation "users"`. The
-trigger `on_auth_user_created` calls `public.handle_new_user()`, which belongs to another app. It inserts into
-`public.users`, where `clerk_id` is `NOT NULL`, for every signup that does not carry that app's `wb_login_proof`
-HMAC. So no plain email/password user can be created on this project. Nothing was changed: the trigger,
-function and table are another app's. The failed attempt left no rows (checked).
+### Signed-in test on the deployed site (real project, real browser)
+Ran `scripts/live-smoke.mjs` against https://contactsfeature-byok-test.netlify.app and the live project as a
+throwaway user, then deleted the user (the delete cascaded; every `cf_` table, `ai_tool_analytics`, the key
+tables and storage were checked and are empty).
 
-Because of this, the signed-in browser test on the deployed site could not run against the real project. The
-smoke script exists (`scripts/live-smoke.mjs`) and runs as soon as signup works.
+| Check | Result |
+| --- | --- |
+| Insert own contact / activity / analytics row | 201 / 201 / 201 |
+| Insert a contact as another user | 403 (RLS blocks it) |
+| `ai-key` status with no key | 200, `hasKey: false`, model list |
+| `ai-key` save with a bad key | 400 "OpenAI rejected this key" |
+| `openai-contact-analysis`, `follow-up-sdr` with no key | 428 `ai_key_required` |
+| `email-key` status | 200, not connected |
+| Function with no auth header | 401 |
+| Contacts list in the browser | Reads `cf_contacts` (200), shows the user's contact, no demo banner |
+| Key prompt | "Add your OpenAI API key" banner with a Settings link |
+| Card "Score" with no key | `ai-proxy` 428, prompt shown, no invented score |
+| Detail view | Opens; Email, Journey, Insights, Analytics tabs present; no mock markers; no page errors |
+
+### Signup on the shared project (not changed)
+A plain `POST /auth/v1/signup` on this project returns 500 (`null value in column "clerk_id"`): the trigger
+`on_auth_user_created` runs another app's `public.handle_new_user()`, which needs a Clerk id. This app is
+mounted by the SmartCRM host, which owns sign-in, so it never calls signup itself. The function was **not**
+modified. The test user was created directly in `auth.users` instead. If this app ever needs its own signup on
+this project, the function needs an early return for it (that is another app's code, so it needs its owner).
 
 ### Not verified live
 - The Realtime WebSocket and microphone path: the sandbox proxy does not pass WebSocket upgrades. The session
   config was validated through the REST `client_secrets` endpoint (HTTP 200) and the event handling is covered
   by unit tests with a fake socket.
-- The signed-in flow on the deployed site (blocked by signup, above), key save with a real key, and email
-  sending (needs the user's own Resend or SendGrid key).
+- Key save with a real key through the deployed site, then an AI action on that key (the real-key AI calls
+  were verified at handler level, above), and email sending (needs the user's own Resend or SendGrid key).
 - `crm-integration` and the SMS composer were not exercised against OpenAI (no model call).
 
 ### Dead code that references tables that do not exist

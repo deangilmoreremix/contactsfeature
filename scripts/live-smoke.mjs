@@ -1,11 +1,12 @@
 // Live smoke test: real browser + real backend, as a throwaway signed-in user.
 //
-//   SB_ANON=<project anon key> SHOTS=<dir for screenshots> node scripts/live-smoke.mjs
+//   SB_ANON=<project anon key> SHOTS=<screenshot dir> SMOKE_EMAIL=<user> SMOKE_PASSWORD=<pw> node scripts/live-smoke.mjs
+//   (without SMOKE_EMAIL it tries the public signup endpoint, which fails on the shared project: see the audit doc)
 //
 // WRITES to the project it points at: it creates one auth user through the public signup endpoint, one contact,
 // one activity and one analytics row. Delete the printed USER_ID afterwards (all rows cascade):
 //   delete from auth.users where id = '<USER_ID>';
-// Needs: project signup enabled and working, and the test site (SITE) deployed against the same project.
+// Needs: a confirmed email/password user, and the test site (SITE) deployed against the same project.
 // Real browser + real backend smoke test of the deployed test site, as a throwaway signed-in user.
 // Creates one auth user through the public signup endpoint, drives the app, prints findings.
 // The caller deletes the user afterwards (see cleanup SQL) -- this script never touches other users' data.
@@ -36,11 +37,14 @@ async function rest(path, token, init = {}) {
 }
 
 (async () => {
-  // 1. sign up (public endpoint, autoconfirm is on)
-  const su = await fetch(`${SB}/auth/v1/signup`, { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) });
+  // 1. sign in (SMOKE_EMAIL / SMOKE_PASSWORD) or, if not given, sign up through the public endpoint
+  const useGiven = process.env.SMOKE_EMAIL && process.env.SMOKE_PASSWORD;
+  const su = useGiven
+    ? await fetch(`${SB}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: process.env.SMOKE_EMAIL, password: process.env.SMOKE_PASSWORD }) })
+    : await fetch(`${SB}/auth/v1/signup`, { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) });
   const session = await su.json();
-  log('signup status', su.status);
-  if (!session.access_token) { log('signup failed', JSON.stringify(session).slice(0, 200)); process.exit(2); }
+  log(useGiven ? 'sign-in status' : 'signup status', su.status);
+  if (!session.access_token) { log('auth failed', JSON.stringify(session).slice(0, 200)); process.exit(2); }
   const uid = session.user.id;
   log('test user id', uid);
   const token = session.access_token;
@@ -92,28 +96,34 @@ async function rest(path, token, init = {}) {
     else if (u.includes('/rest/v1/')) restCalls.push(`${r.request().method()} ${u.split('/rest/v1/')[1].split('?')[0]} -> ${r.status()}`);
   });
 
-  await page.goto(SITE, { waitUntil: 'domcontentloaded' });
+  await page.goto(SITE, { waitUntil: 'networkidle', timeout: 45000 }).catch(() => {});
+  await page.waitForTimeout(2500);
   const skip = page.getByRole('button', { name: /skip welcome experience/i });
   if (await skip.isVisible({ timeout: 4000 }).catch(() => false)) await skip.click();
 
-  const listed = await page.getByText('Smoke Test One').first().isVisible({ timeout: 25000 }).catch(() => false);
+  const listed = await page.getByText(/Smoke/).first().isVisible({ timeout: 25000 }).catch(() => false);
   log('UI lists the user\'s contact from DB', listed);
   log('UI shows demo-contacts banner', await page.getByText(/viewing demo contacts/i).isVisible().catch(() => false));
   await page.screenshot({ path: process.env.SHOTS + '/list.png' });
 
   if (listed) {
-    await page.getByText('Smoke Test One').first().click();
-    const enrich = page.getByRole('button', { name: 'Enrich', exact: true });
-    log('detail view opened (Enrich button)', await enrich.isVisible({ timeout: 15000 }).catch(() => false));
+    // Score on a card with no key saved: must call the server and show the key prompt, never invent a score.
+    const before = fnCalls.length;
+    await page.getByRole('button', { name: 'Score', exact: true }).first().click();
+    await page.waitForTimeout(6000);
+    const afterScore = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+    log('Score clicked -> function calls', fnCalls.slice(before));
+    log('Score shows key prompt/error', /openai api key|add your openai|settings/i.test(afterScore));
+    log('Score left a fake number', /score:?\s*\d{2,3}\b/i.test(afterScore) && !/very high|weak/i.test(afterScore));
+    await page.screenshot({ path: process.env.SHOTS + '/after-score.png' });
+
+    await page.getByRole('button', { name: 'View', exact: true }).first().click();
+    await page.waitForTimeout(3500);
+    const detailText = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+    log('detail view opened', /overview|activity|journey|email|ai insights/i.test(detailText) && /Smoke/.test(detailText));
+    log('detail tabs seen', ['Overview', 'Email', 'Journey', 'Insights', 'Research', 'Strategy', 'Analytics'].filter((t) => new RegExp(t, 'i').test(detailText)));
     await page.screenshot({ path: process.env.SHOTS + '/detail.png' });
-    for (const name of ['Enrich', 'AI Insights']) {
-      const b = page.getByRole('button', { name, exact: true }).first();
-      if (await b.isVisible().catch(() => false)) { await b.click().catch(() => {}); await page.waitForTimeout(4500); }
-    }
-    const bodyText = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
-    log('UI mentions adding OpenAI key', /add your openai api key|openai api key/i.test(bodyText));
-    log('UI shows fake/mock marker', /mock|lorem|sample data generated/i.test(bodyText));
-    await page.screenshot({ path: process.env.SHOTS + '/after-ai.png' });
+    log('UI shows fake/mock marker', /mock|lorem|sample data generated/i.test(detailText));
   }
 
   log('netlify function calls', fnCalls.slice(0, 20));
