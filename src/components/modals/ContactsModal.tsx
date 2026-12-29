@@ -11,6 +11,8 @@ import { SettingsModal } from './SettingsModal';
 import { AiKeyBanner } from '../settings/AiKeyBanner';
 import { ProductIntelligenceModal } from '../product-intelligence/ProductIntelligenceModal';
 import { EmailAgentsModal } from './EmailAgentsModal';
+import { ConversationalAIWidget } from '../ui/ConversationalAIWidget';
+import GeminiImageModal from '../GeminiImageModal';
 import { SDRModal } from './SDRModal';
 import { PlaybookModal } from '../playbooks/PlaybookModal';
 import { useContactStore } from '../../hooks/useContactStore';
@@ -49,7 +51,9 @@ import {
   Mail,
   Bot,
   Trash2,
-  Package
+  Package,
+  Mic,
+  Image as ImageIcon
 } from 'lucide-react';
 
 interface ContactsModalProps {
@@ -108,6 +112,8 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isProductIntelligenceOpen, setIsProductIntelligenceOpen] = useState(false);
   const [isEmailAgentsModalOpen, setIsEmailAgentsModalOpen] = useState(false);
+  const [isAssistantOpen, setIsAssistantOpen] = useState(false);
+  const [isImageGeneratorOpen, setIsImageGeneratorOpen] = useState(false);
   const [isClearDataModalOpen, setIsClearDataModalOpen] = useState(false);
   const [clearDataConfirmation, setClearDataConfirmation] = useState('');
   const [isClearingData, setIsClearingData] = useState(false);
@@ -788,6 +794,28 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
                 </ModernButton>
               )}
 
+              {/* AI Assistant (typed or spoken, runs on the user's own OpenAI key) */}
+              <ModernButton
+                variant="primary"
+                size="sm"
+                onClick={() => setIsAssistantOpen(true)}
+                className="flex items-center space-x-2 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700"
+              >
+                <Mic className="w-4 h-4" />
+                <span>AI Assistant</span>
+              </ModernButton>
+
+              {/* AI Image Generator */}
+              <ModernButton
+                variant="primary"
+                size="sm"
+                onClick={() => setIsImageGeneratorOpen(true)}
+                className="flex items-center space-x-2 bg-gradient-to-r from-pink-600 to-orange-500 hover:from-pink-700 hover:to-orange-600"
+              >
+                <ImageIcon className="w-4 h-4" />
+                <span>AI Images</span>
+              </ModernButton>
+
               {/* Email Agents Button */}
               <SmartTooltip featureId="email_agents_button">
                 <ModernButton
@@ -1100,6 +1128,20 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
       <ProductIntelligenceModal
         isOpen={isProductIntelligenceOpen}
         onClose={handleProductIntelligenceClose}
+      />
+
+      {/* AI Assistant (voice + text) */}
+      <ConversationalAIWidget
+        isOpen={isAssistantOpen}
+        onClose={() => setIsAssistantOpen(false)}
+        context={{ currentPage: 'contacts', selectedContacts }}
+      />
+
+      {/* AI Image Generator */}
+      <GeminiImageModal
+        open={isImageGeneratorOpen}
+        onClose={() => setIsImageGeneratorOpen(false)}
+        contactData={selectedContact ?? undefined}
       />
 
       {/* Email Agents Modal */}

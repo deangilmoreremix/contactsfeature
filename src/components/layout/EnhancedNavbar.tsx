@@ -266,7 +266,6 @@ export const EnhancedNavbar: React.FC = () => {
         isOpen={isAIWidgetOpen}
         onClose={() => setIsAIWidgetOpen(false)}
         context={{
-          userId: 'user_123', // This should come from auth context
           currentPage: 'dashboard',
           selectedContacts: []
         }}

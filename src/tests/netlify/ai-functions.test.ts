@@ -348,14 +348,17 @@ describe('realtime-session', () => {
     fetchMock.mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ client_secret: { value: 'ek_temp', expires_at: 123 } }),
+      json: async () => ({ value: 'ek_temp', expires_at: 123, session: { type: 'realtime' } }),
       text: async () => '',
     });
     const { handler } = require(fnPath('realtime-session.js'));
     const res = await handler(authed({}));
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body)).toMatchObject({ clientSecret: 'ek_temp', expiresAt: 123 });
+    expect(JSON.parse(res.body)).toMatchObject({ clientSecret: 'ek_temp', expiresAt: 123, model: 'gpt-realtime' });
     expect(res.body).not.toContain('test-key');
+    // GA endpoint and body shape (the beta /realtime/sessions endpoint returns 403 on current accounts)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.openai.com/v1/realtime/client_secrets');
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({ session: { type: 'realtime', model: 'gpt-realtime' } });
   });
 
   it('errors when the provider returns no token', async () => {

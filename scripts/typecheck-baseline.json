@@ -1,5 +1,5 @@
 {
-  "total": 1378,
+  "total": 1373,
   "files": {
     "lib/core/logger.ts": 2,
     "lib/core/responsesClient.ts": 1,
@@ -84,7 +84,6 @@
     "src/components/SkillsPanel.tsx": 1,
     "src/components/TestWebSearch.tsx": 1,
     "src/components/ui/AvatarUpload.tsx": 3,
-    "src/components/ui/ConversationalAIWidget.tsx": 1,
     "src/components/ui/ErrorBoundary.tsx": 1,
     "src/components/ui/MockDataIndicator.tsx": 1,
     "src/components/ui/ResearchStatusOverlay.tsx": 1,
@@ -127,7 +126,7 @@
     "src/services/communication-ai.service.ts": 2,
     "src/services/contact-api.service.ts": 11,
     "src/services/contactService.ts": 7,
-    "src/services/conversational-ai.service.ts": 53,
+    "src/services/conversational-ai.service.ts": 48,
     "src/services/dataSync.service.ts": 4,
     "src/services/draftGenerationService.ts": 34,
     "src/services/enhanced-ai-integration.service.ts": 10,
@@ -167,6 +166,7 @@
     "src/tests/contacts-crud.test.ts": 38,
     "src/tests/contacts-import-export.test.ts": 19,
     "src/tests/contacts-search.test.ts": 38,
+    "src/tests/conversational-widget.test.tsx": 1,
     "src/tests/demo-contact-ai.test.ts": 1,
     "src/tests/discovery-questions.test.ts": 54,
     "src/tests/error-handling.test.ts": 4,

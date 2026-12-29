@@ -48,7 +48,7 @@ import {
 } from 'lucide-react';
 
 /** --- CONFIG --- */
-const MODEL = "gpt-image-1"; // OpenAI image model, run server-side with the user's own key
+const MODEL = "gpt-image-2"; // label only: the server picks the best image model the user's account can use
 
 interface StreamingUpdate {
   type: 'progress' | 'image' | 'complete' | 'error';

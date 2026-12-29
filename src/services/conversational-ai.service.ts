@@ -5,7 +5,6 @@
 
 import { aiOrchestrator } from './ai-orchestrator.service';
 import { logger } from './logger.service';
-import { authedFetch } from '../utils/authedFetch';
 
 export interface ConversationMessage {
   id: string;
@@ -34,7 +33,7 @@ export interface ConversationContext {
 }
 
 export interface RealtimeAIConfig {
-  voice?: 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer';
+  voice?: 'alloy' | 'ash' | 'ballad' | 'coral' | 'echo' | 'sage' | 'shimmer' | 'verse' | 'marin' | 'cedar';
   temperature?: number;
   maxTokens?: number;
 }
@@ -42,209 +41,28 @@ export interface RealtimeAIConfig {
 class ConversationalAIService {
   private config: RealtimeAIConfig;
   private activeConversations: Map<string, ConversationContext> = new Map();
-  private websocket: WebSocket | null = null;
-  private audioContext: AudioContext | null = null;
-  private mediaRecorder: MediaRecorder | null = null;
-  private audioChunks: Blob[] = [];
 
   constructor(config: RealtimeAIConfig) {
     this.config = config;
-    this.initializeAudioContext();
   }
 
-  // Initialize WebSocket connection for real-time communication
-  async connectRealtime(sessionId: string): Promise<void> {
-    // The OpenAI key stays on the server: an authenticated function mints a
-    // short-lived client secret and the browser passes it as a WebSocket subprotocol.
-    const sessionResponse = await authedFetch('/.netlify/functions/realtime-session', {
-      method: 'POST',
-      body: '{}'
-    });
-    if (!sessionResponse.ok) {
-      const detail = await sessionResponse.json().catch(() => null) as { error?: string } | null;
-      throw new Error(detail?.error || `Could not start realtime session (${sessionResponse.status})`);
-    }
-    const { clientSecret, model } = await sessionResponse.json() as { clientSecret: string; model: string };
-
-    const wsUrl = `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`;
-    this.websocket = new WebSocket(wsUrl, [
-      'realtime',
-      `openai-insecure-api-key.${clientSecret}`,
-      'openai-beta.realtime-v1'
-    ]);
-
-    this.websocket.onopen = () => {
-      logger.info('Real-time AI connection established', undefined, {
-        service: 'conversational-ai',
-        operation: 'websocket_connected',
-        sessionId
-      });
-
-      // Send session configuration
-      this.sendMessage({
-        type: 'session.update',
-        session: {
-          modalities: ['text', 'audio'],
-          instructions: this.getSystemInstructions(),
-          voice: this.config.voice || 'alloy',
-          input_audio_format: 'pcm16',
-          output_audio_format: 'pcm16',
-          input_audio_transcription: {
-            model: 'whisper-1'
-          },
-          turn_detection: {
-            type: 'server_vad',
-            threshold: 0.5,
-            prefix_padding_ms: 300,
-            silence_duration_ms: 500
-          },
-          tools: this.getAllFunctionDefinitions(),
-          tool_choice: 'auto',
-          temperature: this.config.temperature || 0.8,
-          max_response_output_tokens: this.config.maxTokens || 4096
-        }
-      });
-    };
-
-    this.websocket.onmessage = (event) => {
-      this.handleRealtimeMessage(event.data, sessionId);
-    };
-
-    this.websocket.onerror = (error) => {
-      logger.error('Real-time AI connection error', error as Error, undefined, {
-        service: 'conversational-ai',
-        operation: 'websocket_error',
-        sessionId
-      });
-    };
-
-    this.websocket.onclose = () => {
-      logger.info('Real-time AI connection closed', undefined, {
-        service: 'conversational-ai',
-        operation: 'websocket_closed',
-        sessionId
-      });
-    };
-  }
-
-  // Handle incoming real-time messages
-  private async handleRealtimeMessage(data: any, sessionId: string): Promise<void> {
-    const message = JSON.parse(data);
-
-    switch (message.type) {
-      case 'session.created':
-        logger.info('AI session created', undefined, {
-          service: 'conversational-ai',
-          operation: 'session_created',
-          sessionId
-        });
-        break;
-
-      case 'conversation.item.created':
-        await this.handleConversationItem(message.item, sessionId);
-        break;
-
-      case 'response.output_item.added':
-        await this.handleResponseItem(message.item, sessionId);
-        break;
-
-      case 'response.function_call_arguments.delta':
-        await this.handleFunctionCallDelta(message.delta, message.item_id, sessionId);
-        break;
-
-      case 'response.output_item.done':
-        await this.handleOutputItemDone(message.item, sessionId);
-        break;
-
-      case 'error':
-        logger.error('Real-time AI error', new Error(message.error.message), undefined, {
-          service: 'conversational-ai',
-          operation: 'realtime_error',
-          sessionId,
-          errorCode: message.error.code
-        });
-        break;
-    }
-  }
-
-  // Handle conversation items
-  private async handleConversationItem(item: any, sessionId: string): Promise<void> {
+  /** Runs one assistant tool call for a conversation and returns its result. */
+  async executeTool(sessionId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
     const context = this.activeConversations.get(sessionId);
-    if (!context) return;
-
-    const message: ConversationMessage = {
-      id: item.id,
-      role: item.role,
-      content: item.content?.[0]?.text || '',
+    if (!context) throw new Error('Conversation context not found');
+    const result = await this.executeCRMFunction({ name, arguments: JSON.stringify(args ?? {}) }, context);
+    context.conversationHistory.push({
+      id: `func_result_${Date.now()}`,
+      role: 'function',
+      content: JSON.stringify(result ?? null),
       timestamp: new Date().toISOString(),
-      metadata: {
-        intent: item.content?.[0]?.intent,
-        confidence: item.content?.[0]?.confidence
-      }
-    };
-
-    context.conversationHistory.push(message);
-  }
-
-  // Handle response items
-  private async handleResponseItem(item: any, sessionId: string): Promise<void> {
-    if (item.type === 'function_call') {
-      await this.handleFunctionCall(item, sessionId);
-    }
-  }
-
-  // Handle function calls
-  private async handleFunctionCall(functionCall: any, sessionId: string): Promise<void> {
-    const context = this.activeConversations.get(sessionId);
-    if (!context) return;
-
-    try {
-      const result = await this.executeCRMFunction(functionCall, context);
-
-      // Send function result back to real-time API
-      this.sendMessage({
-        type: 'conversation.item.create',
-        item: {
-          type: 'function_call_output',
-          call_id: functionCall.call_id,
-          output: JSON.stringify(result)
-        }
-      });
-
-      // Add function result to conversation history
-      context.conversationHistory.push({
-        id: `func_result_${Date.now()}`,
-        role: 'function',
-        content: JSON.stringify(result),
-        timestamp: new Date().toISOString(),
-        metadata: {
-          functionName: functionCall.name,
-          functionResult: result
-        }
-      });
-
-    } catch (error) {
-      logger.error('Function execution failed', error as Error, undefined, {
-        service: 'conversational-ai',
-        operation: 'function_execution_error',
-        sessionId,
-        functionName: functionCall.name
-      });
-
-      // Send error result back
-      this.sendMessage({
-        type: 'conversation.item.create',
-        item: {
-          type: 'function_call_output',
-          call_id: functionCall.call_id,
-          output: JSON.stringify({ error: (error as Error).message })
-        }
-      });
-    }
+      metadata: { functionCalls: [{ name }], functionResults: [result] }
+    });
+    return result;
   }
 
   // Execute CRM functions
-  private async executeCRMFunction(functionCall: any, context: ConversationContext): Promise<any> {
+  private async executeCRMFunction(functionCall: { name: string; arguments: string }, context: ConversationContext): Promise<any> {
     const { name, arguments: args } = functionCall;
     const params = JSON.parse(args);
 
@@ -867,31 +685,9 @@ class ConversationalAIService {
     });
   }
 
-  // Handle completed output items
-  private async handleOutputItemDone(item: any, sessionId: string): Promise<void> {
-    const context = this.activeConversations.get(sessionId);
-    if (!context) return;
-
-    if (item.type === 'message') {
-      const message: ConversationMessage = {
-        id: item.id,
-        role: 'assistant',
-        content: item.content?.[0]?.text || '',
-        timestamp: new Date().toISOString(),
-        metadata: {
-          functionCalls: item.content?.filter((c: any) => c.type === 'function_call') || []
-        }
-      };
-
-      context.conversationHistory.push(message);
-    }
-  }
-
-  // Send message to real-time API
-  private sendMessage(message: any): void {
-    if (this.websocket && this.websocket.readyState === WebSocket.OPEN) {
-      this.websocket.send(JSON.stringify(message));
-    }
+  /** Voice used for spoken replies. */
+  getVoice(): string {
+    return this.config.voice || 'alloy';
   }
 
   // Initialize conversation context
@@ -913,49 +709,6 @@ class ConversationalAIService {
     return context;
   }
 
-  // Send user message
-  async sendUserMessage(sessionId: string, message: string, audioData?: Blob): Promise<void> {
-    const context = this.activeConversations.get(sessionId);
-    if (!context) {
-      throw new Error('Conversation context not found');
-    }
-
-    // Add user message to history
-    context.conversationHistory.push({
-      id: `user_${Date.now()}`,
-      role: 'user',
-      content: message,
-      timestamp: new Date().toISOString()
-    });
-
-    // Send to real-time API
-    if (audioData) {
-      // Handle audio input
-      this.sendMessage({
-        type: 'input_audio_buffer.append',
-        audio: await this.blobToBase64(audioData)
-      });
-    } else {
-      // Handle text input
-      this.sendMessage({
-        type: 'conversation.item.create',
-        item: {
-          type: 'message',
-          role: 'user',
-          content: [{
-            type: 'input_text',
-            text: message
-          }]
-        }
-      });
-    }
-
-    // Trigger response
-    this.sendMessage({
-      type: 'response.create'
-    });
-  }
-
   // Get conversation history
   getConversationHistory(sessionId: string): ConversationMessage[] {
     const context = this.activeConversations.get(sessionId);
@@ -970,64 +723,8 @@ class ConversationalAIService {
     }
   }
 
-  // Initialize audio context for voice input/output
-  private initializeAudioContext(): void {
-    try {
-      this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-    } catch (error) {
-      logger.warn('Audio context not supported', error as Error);
-    }
-  }
-
-  // Start voice recording
-  async startVoiceRecording(): Promise<void> {
-    if (!navigator.mediaDevices || !this.audioContext) {
-      throw new Error('Voice recording not supported');
-    }
-
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    this.mediaRecorder = new MediaRecorder(stream);
-
-    this.audioChunks = [];
-
-    this.mediaRecorder.ondataavailable = (event) => {
-      if (event.data.size > 0) {
-        this.audioChunks.push(event.data);
-      }
-    };
-
-    this.mediaRecorder.onstop = () => {
-      const audioBlob = new Blob(this.audioChunks, { type: 'audio/wav' });
-      // Process audio blob for real-time API
-    };
-
-    this.mediaRecorder.start();
-  }
-
-  // Stop voice recording
-  stopVoiceRecording(): Blob | null {
-    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
-      this.mediaRecorder.stop();
-      return new Blob(this.audioChunks, { type: 'audio/wav' });
-    }
-    return null;
-  }
-
-  // Convert blob to base64 for API
-  private async blobToBase64(blob: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const base64 = (reader.result as string).split(',')[1];
-        resolve(base64);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  }
-
   // Get system instructions for the AI
-  private getSystemInstructions(): string {
+  getInstructions(): string {
     return `You are an intelligent CRM assistant with access to comprehensive contact management features.
 
 You can help users with:
@@ -1048,7 +745,7 @@ When using functions, provide clear explanations of what you're doing and why. I
   }
 
   // Get all function definitions for the real-time API
-  private getAllFunctionDefinitions(): any[] {
+  getToolDefinitions(): any[] {
     return [
       // 🎯 Contact Analysis & Scoring Functions
       {

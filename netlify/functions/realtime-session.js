@@ -9,7 +9,7 @@
 const { withAiAuth } = require('./_auth');
 const { json, errorResponse, AiError } = require('./_aiJson');
 
-const REALTIME_MODEL = () => process.env.SMARTCRM_REALTIME_MODEL || 'gpt-4o-realtime-preview';
+const REALTIME_MODEL = () => process.env.SMARTCRM_REALTIME_MODEL || 'gpt-realtime';
 
 const handler = async () => {
   try {
@@ -18,10 +18,11 @@ const handler = async () => {
     const model = REALTIME_MODEL();
     let res;
     try {
-      res = await fetch('https://api.openai.com/v1/realtime/sessions', {
+      // The beta /v1/realtime/sessions endpoint is gone; the GA endpoint mints the browser secret.
+      res = await fetch('https://api.openai.com/v1/realtime/client_secrets', {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model }),
+        body: JSON.stringify({ session: { type: 'realtime', model } }),
       });
     } catch (err) {
       throw new AiError(502, 'AI provider unreachable', err);
@@ -32,9 +33,8 @@ const handler = async () => {
     }
 
     const data = await res.json();
-    const secret = data && data.client_secret;
-    if (!secret || !secret.value) throw new AiError(502, 'AI provider returned no session token');
-    return json(200, { clientSecret: secret.value, expiresAt: secret.expires_at || null, model });
+    if (!data || !data.value) throw new AiError(502, 'AI provider returned no session token');
+    return json(200, { clientSecret: data.value, expiresAt: data.expires_at || null, model });
   } catch (err) {
     return errorResponse(err);
   }
