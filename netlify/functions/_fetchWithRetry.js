@@ -23,6 +23,8 @@ async function fetchWithRetry(url, options = {}, config = {}) {
   const maxRetries = config.maxRetries ?? DEFAULT_MAX_RETRIES;
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const baseDelayMs = config.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
+  // A request that already used its whole timeout cannot be repeated inside a 60s function limit.
+  const retryOnTimeout = config.retryOnTimeout ?? true;
 
   let lastError;
 
@@ -50,9 +52,12 @@ async function fetchWithRetry(url, options = {}, config = {}) {
     } catch (err) {
       lastError = err;
 
-      if (err.name === 'AbortError') {
+      const timedOut = err.name === 'AbortError';
+      if (timedOut) {
         lastError = new Error(`Request timed out after ${timeoutMs}ms`);
       }
+
+      if (timedOut && !retryOnTimeout) break;
 
       if (attempt < maxRetries) {
         const delay = baseDelayMs * Math.pow(2, attempt) + Math.random() * 500;
@@ -74,8 +79,12 @@ async function callOpenAI(messages, config = {}) {
 
   const model = config.model || userModel || process.env.SMARTCRM_MODEL || 'gpt-5.2';
   // GPT-5.x reasoning models reject temperature/top_p and `max_tokens`; reasoning tokens also
-  // count against the cap, so keep a floor high enough to leave room for the answer.
-  const maxTokens = Math.min(Math.max(Number(config.maxTokens) || 1000, 2000), 8000);
+  // count against the cap. Keep a floor for the answer and, when reasoning is on, add headroom for
+  // the thinking itself: measured live, a 2,000 cap at effort "medium" was spent entirely on
+  // reasoning and returned an empty / cut-off answer.
+  const { effort } = require('./_modelMap').resolveApiModel(model);
+  const reasoningHeadroom = effort && effort !== 'none' ? 3000 : 0;
+  const maxTokens = Math.min(Math.max(Number(config.maxTokens) || 1000, 2000) + reasoningHeadroom, 8000);
 
   const response = await fetchWithRetry(
     'https://api.openai.com/v1/chat/completions',
@@ -90,10 +99,13 @@ async function callOpenAI(messages, config = {}) {
           model,
           messages,
           max_completion_tokens: maxTokens,
+          // These agents return structured JSON; "medium" reasoning measured 30s+ and exhausted the
+          // output budget, so cap the chat path at "low" (plain models keep their default).
+          ...(effort && effort !== 'none' ? { reasoning_effort: 'low' } : {}),
         })
       ),
     },
-    { maxRetries: 2, timeoutMs: 45000, baseDelayMs: 2000 }
+    { maxRetries: 2, timeoutMs: 45000, baseDelayMs: 2000, retryOnTimeout: false }
   );
 
   if (response.status === 401) {
@@ -106,7 +118,12 @@ async function callOpenAI(messages, config = {}) {
   }
 
   const data = await response.json();
-  return data.choices[0]?.message?.content || '';
+  const choice = data.choices?.[0];
+  if (choice?.finish_reason === 'length') {
+    // Never hand a cut-off answer to a JSON parser or show it as a finished result.
+    throw new Error('The AI response was cut off before it finished. Try again.');
+  }
+  return choice?.message?.content || '';
 }
 
 function parseJSONResponse(content, fallback) {

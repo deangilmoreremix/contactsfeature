@@ -61,7 +61,9 @@ Generate:
 4. Strategic recommendations
 5. Risk assessment
 
-Return JSON with "overview", "swot" (object with arrays), "competitiveAdvantages", "vulnerabilities", "recommendations" (array), "riskAssessment".${prefsBlock}`;
+Return JSON with "overview", "swot" (object with arrays), "competitiveAdvantages", "vulnerabilities", "recommendations" (array), "riskAssessment".
+
+Keep the answer compact so it returns quickly: at most 4 items in every list, every string under 25 words, and no fields beyond those listed.${prefsBlock}`;
 
     const content = await callOpenAI(
       [{ role: 'user', content: prompt }],

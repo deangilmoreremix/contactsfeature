@@ -155,3 +155,27 @@ describe('authedFetch BYOK handling', () => {
     expect(out.status).toBe(200);
   });
 });
+
+describe('BYOK guard: every function that calls the model loads the caller key', () => {
+  // Functions that legitimately reach the model (or its helpers) without the standard wrapper:
+  //  - ai-key validates a key supplied in the request body
+  //  - autopilot-run / autopilot-batch only proxy to trigger-autopilot, which is wrapped
+  //  - crm-integration and send-contact-email never call OpenAI (database / email provider only)
+  //  - inbound-email-webhook has no logged-in caller and loads the contact owner's key itself
+  const EXEMPT = new Set([
+    'ai-key.js', 'autopilot-run.js', 'autopilot-batch.js', 'crm-integration.js',
+    'send-contact-email.js', 'inbound-email-webhook.js',
+  ]);
+  const AI_USE = /api\.openai\.com|_openaiClient|_aiJson|_aiClients|_fetchWithRetry|currentAi\(|createStreamingResponse|callResponses|generateJson/;
+
+  it('uses withAiAuth (or enterAi for its own auth) so currentAi() has a key', () => {
+    const dir = path.join(ROOT, 'netlify/functions');
+    const offenders = readdirSync(dir)
+      .filter((n) => !n.startsWith('_') && /\.(js|cjs)$/.test(n) && !EXEMPT.has(n))
+      .filter((n) => {
+        const text = readFileSync(path.join(dir, n), 'utf8');
+        return AI_USE.test(text) && !/withAiAuth|enterAi\(|runWithAi\(/.test(text);
+      });
+    expect(offenders, `These call the model without loading the user's key:\n${offenders.join('\n')}`).toEqual([]);
+  });
+});

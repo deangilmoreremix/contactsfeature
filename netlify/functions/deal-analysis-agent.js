@@ -71,7 +71,9 @@ Analyze and return JSON with:
 4. "recommendedActions" - Array of specific actions to move deal forward
 5. "nextSteps" - What to do in the next call/meeting
 6. "closingTimeline" - Estimated close date and confidence
-7. "competitor intel" - Any competitive insights if available${prefsBlock}`;
+7. "competitor intel" - Any competitive insights if available
+
+Keep the answer compact so it returns quickly: at most 4 items in every list, every string under 25 words, and no fields beyond those listed.${prefsBlock}`;
 
     const content = await callOpenAI(
       [{ role: 'user', content: prompt }],

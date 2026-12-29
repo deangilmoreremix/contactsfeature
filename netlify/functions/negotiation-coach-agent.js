@@ -68,7 +68,9 @@ Generate:
 5. Risk assessment
 6. Next steps
 
-Return JSON with "strategyRecommendations" (array), "objectionHandling" (object), "concessionPlan" (array), "closingTechniques" (array), "riskAssessment" (object), "nextSteps" (array).${prefsBlock}`;
+Return JSON with "strategyRecommendations" (array), "objectionHandling" (object), "concessionPlan" (array), "closingTechniques" (array), "riskAssessment" (object), "nextSteps" (array).
+
+Keep the answer compact so it returns quickly: at most 4 items in every list, every string under 25 words, and no fields beyond those listed.${prefsBlock}`;
 
     const content = await callOpenAI(
       [{ role: 'user', content: prompt }],

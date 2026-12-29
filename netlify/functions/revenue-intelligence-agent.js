@@ -68,7 +68,9 @@ Generate:
 4. Recommendations for revenue growth
 5. Key performance indicators
 
-Return JSON with "forecastSummary", "conversionProbability", "riskFactors" (array), "recommendations" (array), "keyMetrics" (object).${prefsBlock}`;
+Return JSON with "forecastSummary", "conversionProbability", "riskFactors" (array), "recommendations" (array), "keyMetrics" (object).
+
+Keep the answer compact so it returns quickly: at most 4 items in every list, every string under 25 words, and no fields beyond those listed.${prefsBlock}`;
 
     const content = await callOpenAI(
       [{ role: 'user', content: prompt }],
