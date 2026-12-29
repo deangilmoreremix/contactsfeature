@@ -266,16 +266,54 @@ with citations) and openai-image (`gpt-image-2`).
 A signed-in user sees and changes only their own contacts and settings, cannot read or write `user_ai_keys`,
 cannot insert rows for another user, cannot TRUNCATE, and `anon` is denied on both tables.
 
-### Still failing or at risk
-- **Voice (`realtime-session`)**: the beta `/v1/realtime/sessions` endpoint returns 403 for this key. The
-  current `/v1/realtime/client_secrets` endpoint works with `gpt-realtime`, but the browser client
-  (`src/services/conversational-ai.service.ts`) speaks the beta WebSocket protocol, so it needs porting to the
-  current Realtime API. Not done: it cannot be verified without a microphone.
-- **Slow responses**: measured end to end (including the proxy): adaptive-playbook 76s, lead-nurturing 43s,
-  discovery-questions 37s, deal-health 24s, ai-insights 22s, sales-forecasting 18s, communication-strategy 13s.
-  Netlify synchronous functions have historically been limited to 10s by default (26s at most), so the slowest
-  of these will time out in production even though OpenAI answers. Check the site's function timeout and
-  consider shorter outputs or streaming for those functions.
-- Not run: the signed-in flow on the deployed site (needs the user's key pasted into Settings), email
-  sending (needs the user's own Resend or SendGrid key), image editing with seed images, `playbooks-ai`,
-  `content-generation`, SMS composer and the Kanban/dashboard views.
+### Status after the follow-up round (2026-12-29)
+The items that were listed here as failing or at risk are handled in the next section.
+
+## Follow-up round (2026-12-29)
+
+### Fixed
+| Finding | Effect | Fix |
+| --- | --- | --- |
+| `follow-up-sdr` was wrapped in `withAuth`, not `withAiAuth`, so `currentAi()` had no key | Every Follow-up SDR request returned 500 | Switched to `withAiAuth`; `byok-guard.test.ts` now fails if any model-calling function skips the wrapper (verified it catches the old code) |
+| Reasoning models spent the whole 2,000-token cap thinking | `competitive-intelligence` returned an empty overview, `deal-analysis` a cut-off answer | `callOpenAI` adds reasoning headroom, caps chat-path effort at `low`, and throws when `finish_reason` is `length` instead of returning a partial answer |
+| A timed-out request was retried 2 more times (3 x 45s) | A hung call took 142s, far past the 60s function limit | `retryOnTimeout: false` for the model call; the loop now stops on the first timeout |
+| Slow structured agents | adaptive-playbook 76s, lead-nurturing 43s, competitive-intelligence 30s+, deal-analysis 31-45s, negotiation-coach 36s, revenue-intelligence timeout | Compact-output instructions: 31s, 14s, 12s, 10s, 15s, 8s |
+| `contact_activities` exists on the shared project and belongs to another app (different columns, tenant policy, `anon` access) | Every activity-log write from the contact service and `journey-manager` failed | New `cf_contact_activities` (owner RLS); the table-name guard now blocks the old name |
+| `ai_tool_analytics` was written by every AI panel but never created | Silent analytics loss | Created with owner insert/select policies |
+| Avatars went to the `avatars` bucket that belongs to another app | Uploads failed or wrote into another app's bucket | New `cf-avatars` bucket; writes only inside the caller's own `<user id>/` folder |
+| The voice widget answered every message with a canned reply and a hard-coded user id, and was not mounted anywhere | The assistant did nothing | Rebuilt on the GA Realtime API (`realtimeSession.ts`, `useRealtimeAssistant.ts`), mounted in the contacts view next to "AI Images" |
+
+Migration `20261219000000_contact_activities_avatars_analytics.sql` was rehearsed twice on a throwaway Postgres and
+applied to the live project as `contactsfeature_contact_activities_avatars_analytics`.
+
+### Verified against real OpenAI (this round)
+cold-call, discovery, objection-handler, reactivation, win-back and follow-up SDRs; competitive-intelligence,
+content-creation, deal-analysis, email-deliverability, email-personalization, negotiation-coach,
+revenue-intelligence and social-selling agents; playbooks-ai; communication-optimization; content-generation
+(`generate-sms`); product-intelligence (`analyze-document`); run-agent; and image **edit with a seed image**
+(`gpt-image-2`). Latencies are now 4-16s, under Netlify's 60s synchronous limit.
+
+### Blocker found: signup is broken on the shared project
+A real signup (`POST /auth/v1/signup`) returns 500: `null value in column "clerk_id" of relation "users"`. The
+trigger `on_auth_user_created` calls `public.handle_new_user()`, which belongs to another app. It inserts into
+`public.users`, where `clerk_id` is `NOT NULL`, for every signup that does not carry that app's `wb_login_proof`
+HMAC. So no plain email/password user can be created on this project. Nothing was changed: the trigger,
+function and table are another app's. The failed attempt left no rows (checked).
+
+Because of this, the signed-in browser test on the deployed site could not run against the real project. The
+smoke script exists (`scripts/live-smoke.mjs`) and runs as soon as signup works.
+
+### Not verified live
+- The Realtime WebSocket and microphone path: the sandbox proxy does not pass WebSocket upgrades. The session
+  config was validated through the REST `client_secrets` endpoint (HTTP 200) and the event handling is covered
+  by unit tests with a fake socket.
+- The signed-in flow on the deployed site (blocked by signup, above), key save with a real key, and email
+  sending (needs the user's own Resend or SendGrid key).
+- `crm-integration` and the SMS composer were not exercised against OpenAI (no model call).
+
+### Dead code that references tables that do not exist
+`lib/events/*`, `src/services/agentCustomizationService.ts`, `src/services/agentWorkflowIntegration.ts` and
+`src/components/analytics/AgentPerformanceDashboard.tsx` read tables such as `agent_ab_tests`,
+`agent_interactions`, `autopilots`, `engagement_history`, `events`, `sequence_steps` and `workflow_events`.
+Nothing in the app imports these modules, so they never run; they were left in place and should be deleted or
+given a migration before anyone wires them up.
